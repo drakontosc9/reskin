@@ -107,11 +107,12 @@ function __rkPart(el) {
   // ---- how it sat on its page: what was behind it, how wide it was
   var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
   var clear = function (s) { return !s.backgroundImage || s.backgroundImage === 'none' ? /rgba\(\d+,\s*\d+,\s*\d+,\s*0\)|transparent/.test(s.backgroundColor) : false; };
+  // a plain colour keeps light words readable; a card's picture or gradient isn't part of it
   var behind = '';
-  if (clear(cs)) for (var b = el.parentElement; b; b = b.parentElement) { var bs = getComputedStyle(b); if (!clear(bs)) { behind = bs.backgroundImage !== 'none' && /gradient/.test(bs.backgroundImage) ? bs.backgroundImage : bs.backgroundColor; break; } }
+  if (clear(cs) && kind !== 'Button') for (var b = el.parentElement; b; b = b.parentElement) { var bs = getComputedStyle(b); if (!clear(bs)) { behind = /gradient|url/.test(bs.backgroundImage) ? '' : bs.backgroundColor; break; } }
   var narrow = r.width < innerWidth * 0.9 && kind !== 'Navigation' && kind !== 'Footer';
   clone.setAttribute('data-part', kind.toLowerCase());
-  var fit = 'html,body{margin:0}' + (behind ? 'body{background:' + behind + '}' : 'html,body{background:transparent}') +
+  var fit = 'html,body{margin:0}' + 'html,body{background:' + (behind || 'transparent') + '!important}' +
     (narrow ? '\n[data-part]{max-width:' + Math.ceil(r.width) + 'px;margin-left:auto!important;margin-right:auto!important;box-sizing:border-box}' : '\n[data-part]{width:100%}');
   var base = doc.querySelector('base[href^="http"]');
   var htmlAttrs = attrs(doc.documentElement), bodyAttrs = attrs(doc.body);
@@ -124,7 +125,9 @@ function __rkPart(el) {
 // The pick mode inside a page: hover outlines the part under the pointer, ↑ / ↓ make it bigger / smaller,
 // click saves it, Esc stops. Turned on and off by messages ({ rkPick: true | false }).
 function __rkPicker() {
-  var ON = false, cur = null, stack = [], box, lab;
+  var ON = false, cur = null, stack = [], box, lab, inner = null;   // inner: the component frame the pointer is in
+  function frames(m) { for (var i = 0; i < window.length; i++) window[i].postMessage(m, '*'); }
+  function childOf(src) { for (var i = 0; i < window.length; i++) if (window[i] === src) return true; return false; }
   function ui() {
     if (box) return;
     var st = document.createElement('style'); st.setAttribute('data-rk-ui', '');
@@ -144,6 +147,7 @@ function __rkPicker() {
   function meaningful(el) {
     for (var n = el; n && n.nodeType === 1 && n !== document.body && n !== document.documentElement; n = n.parentElement) {
       if (n.hasAttribute('data-rk-ui')) return null;
+      if (n.tagName === 'IFRAME' && (n.hasAttribute('data-rke') || /(^|\s)rk-comp(\s|$)/.test(n.className))) return null;   // its own picker takes over in there
       var r = n.getBoundingClientRect(), t = n.tagName.toLowerCase();
       if (r.width < 24 || r.height < 16) continue;
       if (/^(span|b|i|em|strong|small|code|br)$/.test(t) && !own(n)) continue;
@@ -158,6 +162,7 @@ function __rkPicker() {
     return k + '<small>' + Math.round(r.width) + ' × ' + Math.round(r.height) + ' · click to save · ↑ bigger · ↓ smaller</small>';
   }
   function show(n) {
+    if (n) { inner = null; parent.postMessage({ rkPickHere: true }, '*'); }
     cur = n; if (!n) { box.style.display = lab.style.display = 'none'; return; }
     var r = n.getBoundingClientRect();
     box.style.display = 'block'; box.style.left = r.left + 'px'; box.style.top = r.top + 'px'; box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
@@ -167,7 +172,8 @@ function __rkPicker() {
   }
   function set(on) {
     ON = on; ui(); document.documentElement.classList.toggle('rk-picking', on);
-    if (!on) { show(null); stack = []; }
+    if (!on) { show(null); stack = []; inner = null; }
+    frames({ rkPick: on });
   }
   document.addEventListener('mousemove', function (e) { if (!ON) return; stack = []; show(meaningful(e.target)); }, true);
   addEventListener('scroll', function () { if (ON && cur) show(cur); }, { passive: true });
@@ -181,15 +187,26 @@ function __rkPicker() {
   document.addEventListener('keydown', function (e) {
     if (!ON) return;
     if (e.key === 'Escape') { e.preventDefault(); set(false); parent.postMessage({ rkPickEnd: true }, '*'); }
-    if (e.key === 'ArrowUp' && cur && cur.parentElement && cur.parentElement !== document.body) { e.preventDefault(); stack.push(cur); show(cur.parentElement); }
-    if (e.key === 'ArrowDown' && stack.length) { e.preventDefault(); show(stack.pop()); }
+    if (inner && /^(ArrowUp|ArrowDown|Enter)$/.test(e.key)) { e.preventDefault(); inner.postMessage({ rkPickKey: e.key }, '*'); return; }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault();   // even with nothing bigger or smaller to pick, the page stays put
+    if (e.key === 'ArrowUp' && cur && cur.parentElement && cur.parentElement !== document.body) { stack.push(cur); show(cur.parentElement); }
+    if (e.key === 'ArrowDown' && stack.length) show(stack.pop());
     if (e.key === 'Enter' && cur) { e.preventDefault(); parent.postMessage({ rkPartSaved: __rkPart(cur) }, '*'); }
   }, true);
   addEventListener('message', function (e) {
     var d = e.data || {};
+    if (childOf(e.source)) {   // from a component on this page: pass it on
+      if (d.rkPickReady) e.source.postMessage({ rkPick: ON }, '*');
+      if (d.rkPickHere && ON) { if (cur) show(null); inner = e.source; }
+      if (ON && 'rkPartSaved' in d) parent.postMessage({ rkPartSaved: d.rkPartSaved, why: d.why }, '*');
+      if (ON && d.rkPickEnd) { set(false); parent.postMessage({ rkPickEnd: true }, '*'); }
+      return;
+    }
+    if (e.source !== parent) return;
     if ('rkPick' in d) set(!!d.rkPick);
     if (d.rkPickKey && ON) document.dispatchEvent(new KeyboardEvent('keydown', { key: d.rkPickKey }));
   });
+  parent.postMessage({ rkPickReady: true }, '*');
 }
 
 // Studio's stage: remembers what you right-clicked, saves it (or its whole section) when the app asks
@@ -258,7 +275,8 @@ function openModalPick() {
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox'); f.title = 'Full preview — pick a part to save';
   // only animated remixes run their page's own code; for everything else the page's scripts stay out
-  const html = MPICK.s && MPICK.s.live ? MPICK.html : MPICK.html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  // your own page is built again with the picker inside each component on it, so their parts can be saved too
+  const html = state.current && state.current._built ? composeDoc({ preview: true, pick: true }) : MPICK.s && MPICK.s.live ? MPICK.html : MPICK.html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
   f.srcdoc = injectEnd(injectPreviewCss(html), pickerScript());
   f.onload = () => { f.contentWindow.postMessage({ rkPick: true }, '*'); f.focus(); };
   $('mStage').replaceChildren(f);

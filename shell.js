@@ -8,7 +8,7 @@
    Needs engine.js, app.js, builder.js, studio.js. */
 
 /* ------------------------------------------------------------------ 1. three tabs */
-const LIB = { filter: 'all', detail: null, cat: 'all' };
+const LIB = { filter: 'all', detail: null, cat: 'all', draft: null };   // draft: a saved style being edited
 VIEWS.library = () => renderLibrary();
 {
   const base = setView;
@@ -39,6 +39,7 @@ updateSavedCount = function () { const n = state.saved.length + comps.list.lengt
 function restoreLibraryParts() {
   const r = $('results');
   if ($('comps').parentElement !== r) { r.insertBefore($('comps'), $('compView')); $('comps').hidden = true; }
+  $('compView').replaceChildren();   // moving a frame reloads it, and one left here would keep running
   if ($('compView').parentElement !== r) { r.insertBefore($('compView'), $('buildView')); $('compView').hidden = true; }
 }
 function renderLibrary() {
@@ -46,8 +47,10 @@ function renderLibrary() {
   $('banner').innerHTML = '';
   restoreLibraryParts();
   if (LIB.detail && compById(LIB.detail)) {
+    if (INS.draft) insStop();   // a style being edited waits in LIB.draft
     box.innerHTML = `<div class="lib-head"><button class="ghost" id="libBack">← Library</button><h2>${esc(compById(LIB.detail).name)}</h2></div><div id="libDetail"></div>`;
     $('libBack').onclick = () => { LIB.detail = null; renderLibrary(); };
+    if (B.compSel !== LIB.detail) { insStop(); B.compVar = null; }
     B.compSel = LIB.detail;
     const c = compById(LIB.detail), fz = frozenInfo(c);
     if (fz) {
@@ -72,6 +75,8 @@ function renderLibrary() {
         comps.save(); toast(`“${c.name}” now runs its real code — everywhere it’s used`); renderLibrary();
       };
     }
+    const lost = c.kind === 'tsx' ? missingFiles(c.code) : [];
+    if (lost.length) joinPanel(c, lost);
     $('libDetail').appendChild($('compView')); $('compView').hidden = false;
     renderCompView();
     if (parseProps(c) && parseProps(c).fields.length) {
@@ -82,28 +87,33 @@ function renderLibrary() {
     }
     return;
   }
-  const nS = state.saved.length, nC = comps.list.length;
+  if (LIB.draft) return renderStyleEditor(box);
+  const nS = state.saved.length, nC = comps.list.length, projects = listProjects();
   box.innerHTML = `
     <div class="lib-head"><h2>Library</h2>
-      <div class="chips">${[['all', 'Everything'], ['styles', `Styles <small>${nS}</small>`], ['components', `Components <small>${nC}</small>`]].map(([k, l]) => `<button data-lf="${k}" class="${LIB.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="chips">${[['all', 'Everything'], ['projects', `Projects <small>${projects.length}</small>`], ['styles', `Styles <small>${nS}</small>`], ['components', `Components <small>${nC}</small>`]].map(([k, l]) => `<button data-lf="${k}" class="${LIB.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <span class="sp"></span>
       <button class="ghost" id="libGrab" title="Open a saved page and click the part you want">${ic('scissors')} Grab from a page</button>
       <button class="ghost" id="libIcons" title="A .zip of SVG icons">Import icons (.zip)</button>
     </div>
-    <section class="lib-sec" id="libStylesSec" ${LIB.filter === 'components' ? 'hidden' : ''}><h3>Styles you saved</h3><div class="grid lib-grid" id="libStyles"></div></section>
-    <section class="lib-sec" id="libCompsSec" ${LIB.filter === 'styles' ? 'hidden' : ''}><h3>Components</h3>
+    <section class="lib-sec" id="libProjectsSec" aria-labelledby="libProjectsH" ${['all', 'projects'].includes(LIB.filter) ? '' : 'hidden'}><h3 id="libProjectsH">Projects</h3><div id="libProjects"></div></section>
+    <section class="lib-sec" id="libStylesSec" ${['all', 'styles'].includes(LIB.filter) ? '' : 'hidden'}><h3>Styles you saved</h3><div class="grid lib-grid" id="libStyles"></div></section>
+    <section class="lib-sec" id="libCompsSec" ${['all', 'components'].includes(LIB.filter) ? '' : 'hidden'}><h3>Components</h3>
       <div class="lib-split"><nav class="lib-cats" id="libCats" aria-label="Component categories"></nav><div id="libComps"></div></div></section>`;
   box.querySelectorAll('[data-lf]').forEach(b => b.onclick = () => { LIB.filter = b.dataset.lf; renderLibrary(); });
   $('libGrab').onclick = () => pickTemplateFiles();
   $('libIcons').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.zip'; i.onchange = () => i.files[0] && importIconZip(i.files[0]); i.click(); };
+  renderProjects(projects);
   // styles
   const g = $('libStyles');
   if (!nS) g.innerHTML = '<div class="empty">No saved styles yet. Save one from Studio’s filmstrip and it shows here.</div>';
   state.saved.forEach(s => {
     const t = tile(s);
     const use = document.createElement('button'); use.className = 'primary lib-use'; use.textContent = s.live ? 'Preview' : 'Use in Studio';
-    use.onclick = () => { if (s.live) return openModal(s); ensureProject(); B.project.style = s; saveProject(); setView('studio'); toast(`“${s.name}” is now your site’s style`); };
-    t.querySelector('.meta').appendChild(use);
+    use.onclick = () => { if (s.live) return openModal(s); if (!state.model) return toast('Paste your site on the Explore tab first'); ensureProject(); B.project.style = s; saveProject(); setView('studio'); toast(`“${s.name}” is now your site’s style`); };
+    const edit = document.createElement('button'); edit.className = 'ghost lib-use'; edit.innerHTML = ic('search') + ' Inspect &amp; edit';
+    edit.onclick = () => editStyle(s);
+    t.querySelector('.meta').append(edit, use);
     g.appendChild(t);
   });
   const fit = () => { const t = g.querySelector('.thumb'); if (t && t.clientWidth) g.style.setProperty('--s', t.clientWidth / 1280); };
@@ -112,6 +122,156 @@ function renderLibrary() {
   $('libComps').appendChild($('comps')); $('comps').hidden = false;
   renderCats();
   renderComps();
+}
+/* ---- your projects: open, export or delete any of them ---- */
+const sizeText = n => n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} GB` : (n < 1e6 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1e6).toFixed(1)} MB`);
+function renderProjects(list) {
+  const box = $('libProjects'), few = LIB.filter === 'projects' ? list : list.slice(0, 5), used = store.size();
+  const row = p => {
+    const n = pagesOf(p).length, open = !!B.project && B.project.id === p.id, lost = store.unsaved('reskin.projects', p.id);
+    const when = p.updated ? new Date(p.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    return `<li class="proj" data-p="${esc(p.id)}"><div class="proj-t"><b title="${esc(p.name)}">${esc(p.name)}</b>${open ? '<span class="bx-badge acc">Open</span>' : ''}${lost ? `<span class="bx-badge">${ic('triangle-alert')} Not saved</span>` : ''}
+      <small>${[when && `Edited ${when}`, `${n} page${n > 1 ? 's' : ''}`, sizeText(JSON.stringify(p).length)].filter(Boolean).join(' · ')}</small></div>
+      <button class="primary" data-do="open" aria-label="Open ${esc(p.name)} in Studio">${open ? 'Go to Studio' : 'Open'}</button>
+      <button class="ghost" data-do="export" aria-label="Export ${esc(p.name)}" title="Download the finished site">Export</button>
+      <button class="ghost proj-del" data-do="delete" aria-label="Delete ${esc(p.name)}">Delete</button></li>`;
+  };
+  box.innerHTML = (list.length ? `<ul class="projs">${few.map(row).join('')}</ul>` : '<div class="empty">No projects yet. Paste your site on the Explore tab, and it shows here.</div>') +
+    (few.length < list.length ? `<button class="ghost" id="projAll">Show all ${list.length} projects</button>` : '') +
+    `<p class="found proj-use">There’s no limit on how many projects you keep, only on space. Your projects, components and styles take up ${sizeText(used)} in this browser.<span id="projRoom"></span> To make room, export projects you want a copy of, then delete them. An export is a finished site, so it can’t be opened here as a project again.</p>`;
+  store.room().then(r => { const el = $('projRoom'); if (el && r) el.textContent = ` It has about ${sizeText(Math.max(0, r.quota - r.usage))} free for this site.`; });
+  if ($('projAll')) $('projAll').onclick = () => { LIB.filter = 'projects'; renderLibrary(); };
+  box.querySelectorAll('[data-do]').forEach(b => b.onclick = async () => {
+    const id = b.closest('[data-p]').dataset.p, p = listProjects().find(x => x.id === id); if (!p) return renderLibrary();
+    if (b.dataset.do === 'open') { if (await openProject(p)) setView('studio'); }
+    else if (b.dataset.do === 'export') { await exportProject(p); if (b.isConnected) b.focus(); }
+    else {
+      const y = scrollY, i = [...box.querySelectorAll('.proj')].indexOf(b.closest('.proj'));
+      await deleteProject(id);
+      scrollTo({ top: y, behavior: 'instant' });
+      const left = [...document.querySelectorAll('#libProjects .proj-del')], next = left[Math.min(i, left.length - 1)] || document.querySelector('[data-lf="projects"]');
+      if (next) next.focus({ preventScroll: true });
+    }
+  });
+}
+/* ---- edit a saved style: a draft until you save it, as a new style or over one you choose ---- */
+async function editStyle(s) {
+  if (!state.model) return toast('Paste your site on the Explore tab first');
+  if (s.live && !designFor(s)) {
+    toast('Opening its design…'); await restoreDesign(s);
+    if (!designFor(s)) return toast(`Load “${s.target}” as the design first, then edit this style`, 5000);
+    if (state.view !== 'library' || LIB.detail || LIB.draft) return;   // you've moved on
+  }
+  insStop();
+  const code = JSON.stringify(s.tweaks || {});
+  LIB.draft = { id: 'style:' + s.id, kind: 'style', name: s.name, style: s, from: s.id, code, was: code };
+  renderLibrary(); window.scrollTo({ top: 0, behavior: 'instant' });
+}
+const styleChanged = () => !!LIB.draft && LIB.draft.code !== LIB.draft.was;
+addEventListener('beforeunload', e => { if (styleChanged()) { e.preventDefault(); e.returnValue = ''; } });
+function renderStyleEditor(box) {
+  const d = LIB.draft;
+  box.innerHTML = `<div class="lib-head"><button class="ghost" id="seBack">← Library</button><h2>${esc(d.name)}</h2><span class="sp"></span>
+    <span class="found" id="seState" role="status"></span><button class="primary" id="seSave">Save changes…</button></div>
+    <div class="cv-main"><div class="bx-panel"><div class="bx-frame desktop style-edit" id="seFrame"></div></div></div>`;
+  $('seBack').onclick = async () => {
+    if (styleChanged()) { const go = await askStyleSave(true); if (go === 'stay') return; if (go !== 'discard') return; }
+    closeStyleEditor();
+  };
+  $('seSave').onclick = () => askStyleSave(false);
+  insMount(d, $('seFrame')); INS.on = true;
+  paintStyleEditor();
+}
+function paintStyleEditor() {
+  if (!$('seSave')) return;
+  $('seSave').disabled = !styleChanged();
+  $('seState').textContent = styleChanged() ? 'Not saved yet' : 'No changes yet';
+}
+function closeStyleEditor() { LIB.draft = null; insStop(); if (state.view === 'library') renderLibrary(); }
+// → the styles to keep. target: the id to overwrite (it keeps its name and place), or null for a new one called `name`.
+function stylesWith(saved, style, tweaks, { target, name, id }) {
+  const made = { ...style, tweaks: Object.keys(tweaks).length ? tweaks : undefined };
+  if (target == null) return [{ ...made, id, name }, ...saved];
+  return saved.map(x => (x.id === target ? { ...made, id: x.id, name: x.name } : x));
+}
+// Asks: a new style, or overwrite one (and which). → 'saved', 'discard' or 'stay'
+function askStyleSave(leaving) {
+  const draft = LIB.draft, names = new Set(state.saved.map(x => x.name));
+  let name = `${draft.name} copy`; for (let n = 2; names.has(name); n++) name = `${draft.name} copy ${n}`;
+  return new Promise(done => {
+    const d = document.createElement('dialog'); d.className = 'signin style-save'; d.setAttribute('aria-labelledby', 'ssTitle');
+    d.innerHTML = `<form method="dialog"><h2 id="ssTitle">Save your changes</h2>
+      <p class="si-sub">Save them as a new style, or overwrite one you’ve already saved?</p>
+      <label class="ss-opt"><input type="radio" name="how" value="new" checked><span><b>Save as a new style</b><small>“${esc(draft.name)}” stays as it is.</small></span></label>
+      <label class="ss-field" data-for="new">Name<input id="ssName" maxlength="60" value="${esc(name)}"></label>
+      <label class="ss-opt"><input type="radio" name="how" value="over" ${state.saved.length ? '' : 'disabled'}><span><b>Overwrite a saved style</b><small>It keeps its name, but its look is replaced. Pages that already use it don’t change.</small></span></label>
+      <label class="ss-field" data-for="over" hidden>Style to overwrite<select id="ssWhich">${state.saved.map((x, i) => `<option value="${esc(x.id)}" ${x.id === draft.from ? 'selected' : ''}>${esc(x.name)} · ${esc(x.label || 'Style ' + (i + 1))}${x.id === draft.from ? ' (the one you’re editing)' : ''}</option>`).join('')}</select></label>
+      <p class="si-err" id="ssErr" role="alert" hidden></p>
+      <div class="si-row">${leaving ? '<button type="button" class="ghost" id="ssDrop">Discard changes</button>' : ''}<button type="button" class="ghost" id="ssStay">Keep editing</button><button type="submit" class="primary" id="ssGo">Save new style</button></div></form>`;
+    let out = 'stay'; const q = sel => d.querySelector(sel), how = () => q('[name=how]:checked').value;
+    const paint = () => {
+      d.querySelectorAll('[data-for]').forEach(x => { x.hidden = x.dataset.for !== how(); });
+      const w = state.saved.find(x => x.id === q('#ssWhich').value);
+      q('#ssGo').textContent = how() === 'new' ? 'Save new style' : `Overwrite “${w ? w.name : ''}”`; q('#ssErr').hidden = true;
+    };
+    d.querySelectorAll('[name=how]').forEach(r => r.onchange = paint); q('#ssWhich').onchange = paint;
+    q('#ssStay').onclick = () => d.close();
+    if (leaving) q('#ssDrop').onclick = () => { out = 'discard'; d.close(); };
+    let busySaving = false;
+    q('form').onsubmit = async e => {
+      e.preventDefault(); if (busySaving) return;
+      const fail = m => { q('#ssErr').textContent = m; q('#ssErr').hidden = false; };
+      const over = how() === 'over', target = over ? q('#ssWhich').value : null, called = q('#ssName').value.trim();
+      if (!over && !called) { fail('Give the new style a name.'); return q('#ssName').focus(); }
+      if (over && !state.saved.some(x => x.id === target)) return fail('That style isn’t saved any more. Choose another.');
+      const before = state.saved, next = stylesWith(before, draft.style, JSON.parse(draft.code), { target, name: called, id: newId() });
+      const made = over ? next.find(x => x.id === target) : next[0], old = over ? before.find(x => x.id === target) : null;
+      busySaving = true; q('#ssGo').disabled = true;
+      store.set('reskin.saved', next); await store.flush();
+      busySaving = false; q('#ssGo').disabled = false;
+      if (store.unsaved('reskin.saved', made.id)) {
+        store.set('reskin.saved', before); store.flush();   // back to how it was
+        return fail(`${noRoom() ? 'This browser’s storage is full' : 'Your browser couldn’t save it'}, so nothing was saved. Your changes are still open here. Keep this tab open, and delete something you don’t need from another tab.`);
+      }
+      state.saved = next; updateSavedCount();
+      out = 'saved'; d.close(); closeStyleEditor();
+      pushToast({ text: over ? `Overwrote “${made.name}”` : `Saved “${made.name}” as a new style`, ms: 12000, undo: () => {
+        // only this change is undone: anything saved since stays
+        const back = over ? state.saved.map(x => (x.id === made.id ? old : x)) : state.saved.filter(x => x.id !== made.id);
+        store.set('reskin.saved', back);
+        state.saved = back; updateSavedCount(); if (state.view === 'library' && !LIB.draft && !LIB.detail) renderLibrary();
+        store.flush().then(() => { if (!SAVE.failed.has('styles')) toast('Undone'); });
+      } });
+    };
+    d.addEventListener('close', () => { d.remove(); done(out); }, { once: true });
+    document.body.appendChild(d); d.showModal(); q('[name=how]').focus();
+  });
+}
+// Its code asks for files it didn't come with: add them here and they're joined to it, everywhere it's used. Undo takes them off.
+function joinPanel(c, lost) {
+  $('libDetail').insertAdjacentHTML('beforebegin', `<div class="frozen-help" id="joinHelp"><b>${ic('layers-2')} This component is missing ${lost.length > 1 ? lost.length + ' files' : 'a file'}:</b> ${lost.map(x => `<code>${esc(x)}</code>`).join(', ')}. Simple stand-ins are used for now, so some of it may not work.
+    <div class="bx-row"><button class="primary" id="jnUp">Add files…</button><button class="ghost" id="jnPaste">Paste code</button></div>
+    <textarea id="jnCode" hidden spellcheck="false" aria-label="The missing file’s code" placeholder="Paste a missing file. For more than one, press “Another file” between them."></textarea>
+    <div class="bx-row" id="jnRow" hidden><button class="primary" id="jnSave">Join to this component</button><button class="ghost" id="jnMore">+ Another file</button></div></div>`);
+  const join = async more => {
+    more = more.filter(f => f.code.trim()); if (!more.length) return toast('Choose or paste the missing code first');
+    const b = splitBundle(c.code), was = c.code, marked = /^\/\/ --- .+ ---$/m.test(b.js);
+    // keep the files it's already made of apart, so each one's imports still point at the right file
+    const own = marked ? splitPasted(b.js) : [{ name: (c.file || c.name.trim().toLowerCase().replace(/\s+/g, '-')) + '.tsx', code: b.js }];
+    const next = joinFiles([...own, ...(b.css.trim() ? [{ name: 'styles.css', code: b.css }] : []), ...more]), left = next ? missingFiles(next) : lost;
+    if (!next || left.length >= lost.length) return toast(`Those aren’t the missing files. It needs ${lost.join(', ')}.`, 5000);
+    const put = code => { Object.assign(c, { code, tokens: null, libs: null, catV: 0 }); comps.save(); if (LIB.detail === c.id && state.view === 'library') renderLibrary(); };
+    put(next); await checkLibraries(c); put(c.code);
+    toastUndo(`Joined ${more.length} file${more.length > 1 ? 's' : ''} to “${c.name}”${left.length ? ` — still missing ${left.join(', ')}` : ''}`, () => put(was));
+  };
+  $('jnUp').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.tsx,.jsx,.ts,.js,.css'; i.onchange = async () => join(await readCode([...i.files])); i.click(); };
+  $('jnPaste').onclick = () => { $('jnCode').hidden = $('jnRow').hidden = false; $('jnCode').focus(); };
+  $('jnMore').onclick = () => nextFile($('jnCode'));
+  $('jnSave').onclick = () => {
+    // one pasted file has no name: it takes the one it's most likely to be
+    const got = splitPasted($('jnCode').value), free = [...lost];
+    join(got.map(f => /\.\w+$/.test(f.name) ? f : { name: got.length === 1 && free.length === 1 ? free[0] + '.ts' : '', code: f.code }));
+  };
 }
 // each component tile: open its page, put it on your page, or apply its style
 function libraryPatchComps() {
@@ -136,7 +296,10 @@ function libraryPatchComps() {
     if (c.icon) { th.querySelector('iframe') && th.querySelector('iframe').remove(); th.classList.add('icon'); th.insertAdjacentHTML('beforeend', `<img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(c.svg)}">`); }
     th.style.cursor = 'grab'; th.title = 'Click to open · press and hold to carry it onto your page';
     th.onclick = null;
-    if (!t._carry) { t._carry = true; t.classList.add('carryable'); makeCarryable(t, c, () => { LIB.detail = c.id; renderLibrary(); }); }
+    const open = () => { LIB.detail = c.id; renderLibrary(); };
+    if (!t._carry) { t._carry = true; t.classList.add('carryable'); makeCarryable(t, c, open); }
+    th.tabIndex = 0; th.setAttribute('role', 'button'); th.setAttribute('aria-label', `Open ${c.name}`);
+    th.onkeydown = e => { if (e.target === th && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); $('libBack').focus(); } };
     const use = t.querySelector('[data-use]');
     if (use) { use.textContent = 'Apply style'; use.title = 'Apply its style to your page…'; use.onclick = () => applyStyleDialog(c); }
     const put = document.createElement('button'); put.className = 'primary'; put.textContent = 'Put on my page';
@@ -940,7 +1103,7 @@ document.addEventListener('keydown', e => {
   // a project already exists: Studio is home
   const id = store.get('reskin.currentProject', null), p = store.get('reskin.projects', []).find(x => x.id === id);
   if (p && p.srcText) {
-    $('src').value = p.srcText; state.srcName = p.srcName || ''; state.srcKey = null;
+    $('src').value = p.srcText; $('base').value = p.base || ''; state.srcName = p.srcName || ''; state.srcKey = null;
     setView('studio');
   }
 })();

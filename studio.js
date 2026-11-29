@@ -43,9 +43,28 @@ function __rkElem(D) {
     if (!D.text) return;
     var b = document.querySelector(SEL); if (!b) return;
     if (b.tagName === 'INPUT') { b.value = D.text; return; }
+    if (!b.offsetHeight && performance.now() < 4000) return;   // its frame isn't laid out yet: its own size comes first (called again)
+    if (!b.__rkH) b.__rkH = b.offsetHeight;
     var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), best = null, n;
     while ((n = w.nextNode())) if (n.nodeValue.trim() && (!best || n.nodeValue.trim().length > best.nodeValue.trim().length)) best = n;
     if (best) { if (best.nodeValue.trim() !== D.text) best.nodeValue = D.text; } else b.appendChild(document.createTextNode(D.text));
+    roomFor(b);
+  }
+  // made for an icon or fewer words: let it grow to hold these, keeping its height, its ends and its icon beside them
+  function roomFor(b) {
+    var h = b.__rkH, cs = getComputedStyle(b); if (b.__rkRoom || !h) return;
+    // what's inside, as drawn: a button that centres its contents doesn't report them as overflowing
+    var rg = document.createRange(); rg.selectNodeContents(b); var q = rg.getBoundingClientRect(), r = b.getBoundingClientRect(), round = /%/.test(cs.borderTopLeftRadius) || parseFloat(cs.borderTopLeftRadius) >= h / 2 - 1;
+    var side = round ? Math.min(h * .2, 10) : 0;   // words may not run into a round end
+    if (q.left >= r.left + side && q.right <= r.right - side && q.top >= r.top - 1 && q.bottom <= r.bottom + 1 && b.offsetHeight <= h + 2) return;
+    b.__rkRoom = true;
+    var pad = function (v) { return Math.max(parseFloat(v) || 0, Math.round(h * .38)) + 'px'; }, long = D.text.length > 34;
+    var css = { 'box-sizing': 'border-box', width: 'max-content', 'min-width': h + 'px', 'max-width': long ? '320px' : 'none', height: 'auto', 'min-height': h + 'px', 'max-height': 'none', 'aspect-ratio': 'auto',
+      'padding-left': pad(cs.paddingLeft), 'padding-right': pad(cs.paddingRight), 'white-space': long ? 'normal' : 'nowrap', flex: 'none' };
+    if (/%/.test(cs.borderTopLeftRadius)) css['border-radius'] = '999px';   // a circle becomes a pill
+    if (b.querySelector('svg,img') && !/flex/.test(cs.display)) { css.display = 'inline-flex'; }
+    if (b.querySelector('svg,img')) { css['flex-direction'] = 'row'; css['align-items'] = 'center'; css['justify-content'] = 'center'; css.gap = '8px'; }
+    for (var k in css) b.style.setProperty(k, css[k], 'important');
   }
   // where the content is, ignoring full-screen wrappers (a min-h-screen div is not "content")
   function box() {
@@ -1050,13 +1069,13 @@ function __rkStudio(EDITS, MODE, IC) {
 }
 /* ------------------------------------------------------------------ building the edits into the page */
 // mode: 'crop' (a button: shown at its real size) or 'fit' (a tile or popup: scaled to fit)
-function elemDoc(c, e, mode, act, edit) {
+function elemDoc(c, e, mode, act, edit, pick) {
   const html = compBlockDoc(c, { fill: 'own', recolor: !!e.recolor, props: e.props });
   const css = mode === 'crop'
     ? '<style>html{overflow:hidden!important}html,body{background:transparent!important}</style>'
     : '<style>html{overflow:hidden!important}</style>';
   const links = (e.links || []).map(l => ({ path: l.path, label: l.label }));
-  return injectEnd(html, css + `<script>(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e) : null, edit: !!edit })});<\/script>`);
+  return injectEnd(html, css + `<script>(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e) : null, edit: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
 }
 /* ---- a navigation bar from the Library standing in for the site's own ----
    Navish by structure only: a <nav> / role=navigation in it, or a setting that is a list of links. */
@@ -1114,7 +1133,7 @@ function navFillFor(c, e) {
   return { links: d.links ? [] : m.nav.slice(0, 8), brand: d.brand ? null : m.brand || null, cta: d.cta ? null : m.navCta || null };
 }
 // called by composeDoc (builder.js); mode: edit (Studio editor) · show (Build tab) · try (previews) · live (downloaded site)
-function studioScript(p, mode) {
+function studioScript(p, mode, pick) {
   const edits = (p.edits || []).map(e => {
     const c = e.compId && compById(e.compId), inline = isClicky(e.target.kind);
     if (c && mode === 'edit') ensureLibs(c, () => { if (state.view === 'studio') renderStudioPreview(); });
@@ -1123,7 +1142,7 @@ function studioScript(p, mode) {
       id: e.id, target: e.target, mode: e.mode, inline, action: e.action || null, layout: e.layout || { flow: true, size: 'auto' }, text: e.mode === 'text' ? e.text : undefined, style: e.mode === 'style' ? e.style : undefined,
       besideOf: e.besideOf || null, side: e.side || null, width: e.width || null,
       links: (e.links || []).map((l, i) => { const lc = l.action && l.action.type === 'popup' && compById(l.action.compId); return { action: l.action, popDoc: lc ? elemDoc(lc, { id: 'pop-' + e.id + '-' + i, recolor: e.recolor }, 'fit', false) : null }; }),
-      doc: c && e.mode !== 'action' ? elemDoc(c, { ...e, text: inline ? e.text : null }, inline ? 'crop' : 'fit', !!e.action, mode === 'edit') : null,
+      doc: c && e.mode !== 'action' ? elemDoc(c, { ...e, text: inline ? e.text : null }, inline ? 'crop' : 'fit', !!e.action, mode === 'edit', pick) : null,
       popDoc: pc ? elemDoc(pc, { id: 'pop-' + e.id, recolor: e.recolor }, 'fit', false) : null,
     };
   });
@@ -1182,28 +1201,31 @@ function wireStToolbar() {
     const fr = $('stFrame'); if (fr) fr.className = 'bx-frame ' + S.device;
   };
   $('stGear').onclick = () => openGear();
-  paintSave(false); $('stSave').onclick = () => { if (SAVE.state === 'ok') toast('Your page is saved in this browser'); else $('stDl').click(); };
+  paintSave(false); $('stSave').onclick = () => { if (SAVE.state === 'ok') toast('Your page is saved in this browser'); else if (SAVE.state === 'full' && !SAVE.failed.has('page')) setView('library'); else $('stDl').click(); };
   $('stOpen').onclick = () => {
     state.current = { ...p.style, name: p.name, label: 'Your built page', id: 'built-' + p.id, _built: true };
     $('mName').textContent = p.name; $('mInfo').textContent = 'Your page · buttons work like on the real site';
     $('modal').hidden = false; document.body.style.overflow = 'hidden';
     setModalDoc(composeDoc({ preview: true }), { live: true });
   };
-  $('stDl').onclick = async () => {
-    // components that run code fetch their packages when the page opens: fix today's versions so it keeps working the same
-    const used = usedOnAllPages(p).filter(c => c.kind === 'tsx');   // every page's components
-    let note = '';
-    if (used.length) {
-      toast('Fixing package versions…', 2000);
-      const { pins, missed } = await pinPackages(used.map(c => c.code));
-      EXPORT_PINS = pins;
-      note = ` · its components load React and their packages from the internet when the page opens${missed.length ? ` (couldn’t fix the version of ${missed.join(', ')} — check you’re online)` : ', versions fixed'}`;
-    }
-    let what; try { what = downloadSite(p); } finally { EXPORT_PINS = null; }   // one page: one .html; several: a .zip (pages.js)
-    toast('Downloaded — ' + what + ', with your changes' + note, note ? 7000 : 3000);
-  };
+  $('stDl').onclick = () => exportSite(p);
 }
 
+
+// the finished site as a file, for the project that's open
+async function exportSite(p) {
+  // components that run code fetch their packages when the page opens: fix today's versions so it keeps working the same
+  const used = usedOnAllPages(p).filter(c => c.kind === 'tsx');   // every page's components
+  let note = '';
+  if (used.length) {
+    toast('Fixing package versions…', 2000);
+    const { pins, missed } = await pinPackages(used.map(c => c.code));
+    EXPORT_PINS = pins;
+    note = ` · its components load React and their packages from the internet when the page opens${missed.length ? ` (couldn’t fix the version of ${missed.join(', ')} — check you’re online)` : ', versions fixed'}`;
+  }
+  let what; try { what = downloadSite(p); } finally { EXPORT_PINS = null; }   // one page: one .html; several: a .zip (pages.js)
+  toast('Downloaded — ' + what + ', with your changes' + note, note ? 7000 : 3000);
+}
 
 // the filmstrip: every generated style, live on your page; click one to put it on
 function renderFilm() {
@@ -1285,6 +1307,8 @@ async function adoptCompStyle(c, from = {}) {
 }
 
 function applyStyleDialog(c) {
+  if (!state.model) return toast('Paste your site on the Explore tab first');
+  ensureProject();   // the Library can be open before Studio has been
   const d = document.createElement('div'); d.className = 'st-dlg';
   d.innerHTML = `<div class="st-dlg-box"><h3>Apply “${esc(c.name)}”’s style to…</h3>
     ${c.id && compById(c.id) ? `<button class="st-opt" data-a="btns"><b>Just my buttons</b><span>Every button on your site gets this component’s colour, shape and lettering.</span></button>
@@ -1371,7 +1395,7 @@ function renderEditorWs() {
     if (!/\n/.test(t.trim())) return;
     e.preventDefault(); toast('Adding the pasted code…', 2000); addPasted(t);
   };
-  $('stAddFile').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.html,.htm,.tsx,.jsx,image/*'; i.onchange = async () => { const id = await importDropped([...i.files], ''); if (id) { S.flash = id; renderEditorWs(); toast('Added — drag it onto your page'); } }; i.click(); };
+  $('stAddFile').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.html,.htm,.tsx,.jsx,.ts,.js,.css,image/*'; i.onchange = async () => { const id = await importDropped([...i.files], ''); if (id) { S.flash = id; renderEditorWs(); toast('Added — drag it onto your page'); } }; i.click(); };
   wireStToolbar();
   renderStudioPreview();
 }
@@ -1409,9 +1433,11 @@ function removeComp(id) {
   if (many) { const back = curPageId(p); try { for (const pg of pagesOf(p)) if (pg.id !== back) { loadPage(p, pg.id); const k = strip(); n += k; if (k) onPages++; } } finally { loadPage(p, back); } }
   if (p && n) saveProject();
   comps.save();
-  if (typeof INS !== 'undefined' && INS.compId === id) Object.assign(INS, { compId: null, map: null, pick: null, sel: null });
-  const redraw = () => { if (LIB.detail && !compById(LIB.detail)) LIB.detail = null; if (state.view === 'library') renderLibrary(); else renderComps(); if (n && typeof renderEditorWs === 'function') try { renderEditorWs(); } catch (e) {} };
+  if (INS.compId === id) insStop();
+  const redraw = () => { const y = scrollY; if (LIB.detail && !compById(LIB.detail)) LIB.detail = null; if (state.view === 'library') renderLibrary(); else renderComps(); if (n && typeof renderEditorWs === 'function') try { renderEditorWs(); } catch (e) {} scrollTo({ top: y, behavior: 'instant' }); };
+  const dels = () => [...$('comps').querySelectorAll('.ctile:not([hidden]) [data-del]')], was = dels().indexOf(document.activeElement);
   redraw();
+  if (was >= 0) { const left = dels(), next = left[Math.min(was, left.length - 1)]; if (next) next.focus({ preventScroll: true }); }
   toastUndo(`Removed “${c.name}” from your Library${n ? ` and your ${onPages > 1 ? `pages (${n} places on ${onPages} pages)` : `page${n > 1 ? ` (${n} places)` : ''}`}` : ''}`, () => {
     comps.list.splice(Math.min(at, comps.list.length), 0, c); comps.save();
     if (pageSnap) (many ? pagesRestore : restorePage)(pageSnap);
@@ -1534,8 +1560,10 @@ async function importDropped(files, text) {
       if (/^image\//.test(f.type)) {
         const src = await readDataUrl(f); if (!src) continue;
         items.push({ name: titleCase(f.name.replace(/\.\w+$/, '')), source: 'picture', kind: 'html', code: `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}body{min-height:100vh;display:grid;place-items:center}img{max-width:100%;max-height:100vh;object-fit:contain;border-radius:12px}</style></head><body><img src="${src}" alt=""></body></html>` });
-      } else if (/\.(html?|tsx|jsx)$/i.test(f.name)) { const code = await f.text(); items.push({ name: titleCase(f.name.replace(/\.\w+$/, '')), source: 'file', kind: detectKind(code, f.name), code }); }
+      }
     }
+    const got = await codeItems([...(files || [])]); items.push(...got.items);
+    if (!items.length && got.helpers.length) return null;
     text = (text || '').trim();
     if (!items.length && text && !/^reskin-component:/.test(text)) {
       const first = text.split(/\s+/)[0];

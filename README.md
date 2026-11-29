@@ -23,6 +23,7 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 | File | What it is |
 |---|---|
 | `index.html` | the page and its styles |
+| `storage.js` | where your work is kept (IndexedDB); reads it, then starts the rest |
 | `engine.js` | content extraction, sandbox, animated remix engine, style generator, renderer |
 | `app.js` | Explore, styles, the component library, page settings |
 | `builder.js`, `builder.css` | component page; `composeDoc` builds the finished page |
@@ -50,6 +51,8 @@ python serve.py
 ```
 
 then open http://localhost:8766. (Opening `index.html` directly also works.)
+
+Tests: `node --test`
 
 ## Link import proxy
 

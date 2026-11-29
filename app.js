@@ -4,10 +4,7 @@
    ========================================================= */
 const $ = id => document.getElementById(id);
 const VIEWS = {};   // extra tabs (builder.js registers Component + Build)
-const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
-};
+// store (your work and settings) comes from storage.js
 const state = {
   model: null, srcKey: null, srcName: '', srcAssets: new Map(), base: '',
   tgt: null,  // { name, text, kind, assets, tokens, viewHtml, missing, error }
@@ -203,8 +200,17 @@ function liveStyles(T) {
   return out;
 }
 
-async function loadTarget() {
-  const t = state.tgt;
+// The design a saved remix runs: the one that's loaded now, or one read again from the component it came from.
+const DESIGNS = new Map();
+function designFor(s) { return [state.tgt, DESIGNS.get(s.target)].find(t => t && t.tokens && t.liveBase && t.name === s.target) || null; }
+function restoreDesign(s) {
+  if (!s.live || designFor(s)) return Promise.resolve(false);
+  const c = comps.list.find(x => x.name === s.target); if (!c) return Promise.resolve(false);
+  let t = DESIGNS.get(s.target);
+  if (!t || t.text !== c.code) DESIGNS.set(s.target, t = { name: c.name, text: c.code, kind: c.kind, assets: new Map(), tokens: null });
+  return (t.loading || (t.loading = loadTarget(t))).then(() => !!designFor(s));
+}
+async function loadTarget(t = state.tgt) {
   if (!t || t.tokens || !t.text.trim()) return;
   t.pasting = false; t.error = null;
   let viewHtml, liveHtml;
@@ -315,6 +321,7 @@ function tile(s) {
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', sandboxFor(s)); f.setAttribute('tabindex', '-1'); f.title = s.name;
   f.srcdoc = renderSite(viewModel(), s, { preview: true, thumb: true, base: state.base });
+  restoreDesign(s).then(ok => { if (ok && f.isConnected) f.srcdoc = renderSite(viewModel(), s, { preview: true, thumb: true, base: state.base }); });
   el.querySelector('.thumb').prepend(f);
   el.querySelector('.thumb').onclick = () => openModal(s);
   el.querySelector('.var').onclick = () => showVariations(s);
@@ -403,8 +410,9 @@ function showVariations(s) {
 function toggleSave(s) {
   if (isSaved(s)) state.saved = state.saved.filter(x => x.id !== s.id);
   else state.saved.unshift(s);
-  if (!store.set('reskin.saved', state.saved)) toast('Saved for this session only (too big for browser storage)');
-  else toast(isSaved(s) ? `Saved “${s.name}”` : 'Removed from saved');
+  store.set('reskin.saved', state.saved);
+  const said = isSaved(s) ? `Saved “${s.name}”` : 'Removed from saved';
+  store.flush().then(() => { if (!SAVE.failed.has('styles')) toast(said); });
   updateSavedCount();
   if (state.view === 'saved') renderGrid();
 }
@@ -563,9 +571,27 @@ function renderAdvPreview() {
 const comps = {
   list: store.get('reskin.components', []),
   filter: 'All', pasting: false, busy: false,
-  save() { if (!store.set('reskin.components', comps.list)) toast('Saved for this session only (browser storage is full)'); if (window.Cloud) Cloud.syncComponents(comps.list); },
+  save() {
+    stampComponents(comps.list);
+    store.set('reskin.components', comps.list);
+    if (window.Cloud) Cloud.syncComponents(comps.list);
+  },
   collections() { return [...new Set(['My kit', ...comps.list.map(c => c.collection)])]; },
 };
+
+// When each component was last changed by a person, so syncing can tell which copy is newer. What Reskin works out
+// by itself (colours, category, libraries…) doesn't count: opening an old copy must not make it look newer.
+const compMarks = new Map();
+function compMark(c) {
+  const { updated, tokens, libs, cat, catV, frozen, frozenV, _pp, ...made } = c, s = JSON.stringify(made);
+  let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) | 0;
+  return s.length + ':' + h;
+}
+function markComponents(list) { compMarks.clear(); list.forEach(c => compMarks.set(c.id, compMark(c))); }
+function stampComponents(list) {
+  list.forEach(c => { const m = compMark(c); if (compMarks.get(c.id) !== m) { c.updated = Date.now(); compMarks.set(c.id, m); } });
+}
+markComponents(comps.list);
 
 // Link import goes through a small proxy: the Cloudflare Worker (cloudflare-proxy/), or serve.py's /proxy locally.
 const DEFAULT_PROXY = 'https://reskin-proxy.eyeisivan.workers.dev';   // the Cloudflare Worker in cloudflare-proxy/
@@ -666,15 +692,12 @@ async function fromRegistry(jsonUrl, page) {
   const files = (d && d.files || []).filter(f => f && typeof f.content === 'string');
   const main = files.find(f => /\.(tsx|jsx)$/.test(f.path || '') && /registry:(ui|component|block|example)/.test(f.type || '')) || files.find(f => /\.(tsx|jsx)$/.test(f.path || ''));
   if (!main) return null;
-  // style files ride along the way bundled exports do ("/* ---- x.css ---- */"); other code files can't be resolved yet
-  const css = files.filter(f => /\.css$/.test(f.path || '')).map(f => `\n/* ---- ${f.path.split('/').pop()} ---- */\n${f.content}`).join('');
+  const parts = files.filter(f => /\.(tsx?|jsx?|css)$/.test(f.path || '')).map(f => ({ name: f.path.split('/').pop(), code: f.content }));
   const vars = {};
   if (d.cssVars) { Object.assign(vars, d.cssVars.theme || {}, d.cssVars.light || {}); }
   const cv = {}; Object.entries(vars).forEach(([k, v]) => { cv[k.startsWith('--') ? k : '--' + k] = String(v); });
-  const others = files.filter(f => f !== main && /\.(tsx?|jsx?)$/.test(f.path || '')).length;
   return [{ name: d.title || titleCase(d.name || main.path.split('/').pop().replace(/\.\w+$/, '')), source: new URL(page.href).hostname.replace(/^www\./, ''), url: page.href, kind: 'tsx',
-    code: main.content + css, deps: d.dependencies || [], registry: { json: jsonUrl, origin: new URL(jsonUrl).origin, cssVars: cv, description: d.description || '' },
-    note: others ? `This component comes with ${others} more code file${others > 1 ? 's' : ''} Reskin can't link up yet; parts that depend on them use stand-ins.` : undefined }];
+    code: joinFiles(parts) || main.content, deps: d.dependencies || [], registry: { json: jsonUrl, origin: new URL(jsonUrl).origin, cssVars: cv, description: d.description || '' } }];
 }
 
 /* ---- "Checking our libraries…": what an import needs to look right, worked out once and saved with it ---- */
@@ -779,11 +802,34 @@ function frozenInfo(c) {
   return c.frozen;
 }
 // thumbnails: same page, centred so small pieces (a button, a card) fill the tile
+// Runs in the thumbnail: finds what the component draws and centres it, bigger when it's small. A full page is left as it is.
+function __rkThumbFit() {
+  function fit() {
+    var W = innerWidth, H = innerHeight, b = document.body, box = null; if (!b || !W || !H) return;   // not laid out yet
+    b.style.transform = 'none'; b.style.setProperty('overflow', 'visible', 'important');
+    b.querySelectorAll('*').forEach(function (el) {
+      var r = el.getBoundingClientRect(), s = getComputedStyle(el);
+      if (r.width < 2 || r.height < 2 || s.visibility === 'hidden' || s.opacity === '0' || /^(SCRIPT|STYLE)$/.test(el.tagName)) return;
+      if (r.width >= W * .98 && r.height >= H * .98) return;   // a backdrop behind it
+      var words = [].some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.nodeValue.trim(); });
+      if (!words && !/^(IMG|SVG|CANVAS|VIDEO|INPUT|TEXTAREA|SELECT|BUTTON)$/i.test(el.tagName) && s.backgroundImage === 'none' && /^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor) && s.boxShadow === 'none' && !parseFloat(s.borderTopWidth) && !parseFloat(s.borderBottomWidth)) return;
+      box = box ? [Math.min(box[0], r.left), Math.min(box[1], r.top), Math.max(box[2], r.right), Math.max(box[3], r.bottom)] : [r.left, r.top, r.right, r.bottom];
+    });
+    if (!box) return;
+    var w = box[2] - box[0], h = box[3] - box[1];
+    var k = h > H * 1.6 ? 0 : w >= W * .95 && w <= W * 1.02 ? Math.min(1, H * .9 / h) : Math.max(.3, Math.min(3.5, W * .8 / w, H * .62 / h));
+    if (!k) { b.style.transform = ''; return; }
+    var o = b.getBoundingClientRect(), x = W / 2 - o.left - (box[0] - o.left + w / 2) * k, y = H / 2 - o.top - (box[1] - o.top + h / 2) * k;
+    b.style.transformOrigin = '0 0'; b.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + k + ')';
+  }
+  addEventListener('load', fit); [300, 1200, 3000].forEach(function (t) { setTimeout(fit, t); });
+}
 const compThumbDoc = c => {
   const center = c.kind === 'tsx' ? 'html,body{min-height:100%}body{margin:0}#root{min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box}' : '';
   const style = `<style>${center}${THUMB_CSS}</style>`;
   const html = compDoc(c), i = html.toLowerCase().indexOf('</head>');
-  return i >= 0 ? html.slice(0, i) + style + html.slice(i) : style + html;
+  const out = i >= 0 ? html.slice(0, i) + style + html.slice(i) : style + html;
+  return injectEnd(out, `<script>(${__rkThumbFit})();<\/script>`);
 };
 
 function renderComps() {
@@ -798,7 +844,7 @@ function renderComps() {
       <button class="ghost" id="cPasteBtn">Paste code</button>
       <button class="ghost" id="cFileBtn">Upload</button>
       ${comps.pasting ? `<div class="cpaste"><textarea id="cCode" spellcheck="false" placeholder="Paste HTML (+ <style>) or a React component (TSX/JSX) — one file, or all its files at once, e.g. 21st.dev's “Copy all files”"></textarea>
-        <div class="row"><input id="cName" placeholder="Name (optional)"><button class="primary" id="cSavePaste">Save component</button></div></div>` : ''}
+        <div class="row"><input id="cName" placeholder="Name (optional)"><button class="ghost" id="cMore" title="For a component split into several files: paste one, press this, paste the next">+ Another file</button><button class="primary" id="cSavePaste">Save component</button></div></div>` : ''}
     </div>
     <div class="csrc">Browse: <a href="https://uiverse.io" target="_blank" rel="noopener">uiverse.io</a> · <a href="https://mui.com/material-ui/all-components/" target="_blank" rel="noopener">MUI</a> · <a href="https://21st.dev/community/components" target="_blank" rel="noopener">21st.dev</a> — open a component there, copy its address, paste it above. You can also drop .html / .tsx files here.
       <span style="margin-left:auto">Link proxy <input id="cProxy" value="${esc(store.get('reskin.proxy', '') || DEFAULT_PROXY)}" placeholder="${location.protocol === 'file:' ? 'https://reskin-proxy….workers.dev' : 'serve.py (built in)'}" style="font:inherit;font-size:12px;border:1px solid var(--line);border-radius:7px;padding:3px 8px;width:260px"></span></div>
@@ -834,13 +880,14 @@ function renderComps() {
   $('cLink').onkeydown = e => { if (e.key === 'Enter') $('cAddLink').click(); };
   $('cProxy').onchange = e => { const v = e.target.value.trim(); store.set('reskin.proxy', v === DEFAULT_PROXY ? '' : v); toast(v ? 'Link proxy saved' : 'Using the built-in proxy'); };
   $('cPasteBtn').onclick = () => { comps.pasting = !comps.pasting; renderComps(); if (comps.pasting) $('cCode').focus(); };
+  if (comps.pasting) $('cMore').onclick = () => { nextFile($('cCode')); };
   if (comps.pasting) $('cSavePaste').onclick = () => {
     const code = mergePastedFiles($('cCode').value.trim()); if (!code.trim()) return;   // one file, or all of them at once
     const kind = detectKind(code), name = $('cName').value.trim() || guessCompName(code, kind);
     comps.pasting = false;
     addComps([{ name, source: 'pasted', kind, code: kind === 'html' && !/<html|<body/i.test(code) ? uiverseDoc(code.replace(/<style[\s\S]*?<\/style>/gi, ''), [...code.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m => m[1]).join('\n')) : code }]);
   };
-  $('cFileBtn').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.html,.htm,.tsx,.jsx'; i.onchange = () => addCompFiles([...i.files]); i.click(); };
+  $('cFileBtn').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.html,.htm,.tsx,.jsx,.ts,.js,.css'; i.onchange = () => addCompFiles([...i.files]); i.click(); };
   box.querySelectorAll('[data-coll]').forEach(b => b.onclick = () => { comps.filter = b.dataset.coll; renderComps(); });
   if ($('cUseKit')) $('cUseKit').onclick = () => useKitAsDesign(comps.filter);
   const add = $('cAdd');
@@ -848,10 +895,21 @@ function renderComps() {
   add.ondragleave = () => add.classList.remove('dragover');
   add.ondrop = async e => { e.preventDefault(); e.stopPropagation(); add.classList.remove('dragover'); const fs = await filesFromDrop(e.dataTransfer); if (fs.length) addCompFiles(fs); else { const t = e.dataTransfer.getData('text'); if (t) { $('cLink').value = t; $('cAddLink').click(); } } };
 }
+// a divider after what's pasted so far, ready for the next file
+function nextFile(box) {
+  const t = box.value.trimEnd(); if (!t) return box.focus();
+  const first = /^\s*\/\/ --- file 1 ---/.test(t) ? t : '// --- file 1 ---\n' + t, n = (first.match(/^\/\/ --- file \d+ ---$/gm) || []).length + 1;
+  box.value = `${first}\n\n// --- file ${n} ---\n`; box.focus(); box.selectionStart = box.selectionEnd = box.value.length; box.scrollTop = box.scrollHeight;
+}
+const readCode = files => Promise.all(files.filter(f => /\.(html?|tsx|jsx|ts|js|css|scss)$/i.test(f.name)).map(async f => ({ name: f.name, code: await f.text() })));
+async function codeItems(files) {
+  const { items, helpers } = groupCodeFiles(await readCode(files));
+  if (helpers.length) toast(`${helpers.map(f => f.name).join(', ')} can’t be shown alone. Choose ${helpers.length > 1 ? 'them' : 'it'} together with the component’s other files, or open the component and use “Add files”.`, 7000);
+  return { helpers, items: items.map(x => ({ name: titleCase(x.name), source: 'file', kind: x.kind, code: x.code })) };
+}
 async function addCompFiles(files) {
-  const items = [];
-  for (const f of files.filter(f => /\.(html?|tsx|jsx)$/i.test(f.name))) { const code = await f.text(); items.push({ name: titleCase(f.name.replace(/\.\w+$/, '')), source: 'file', kind: detectKind(code, f.name), code }); }
-  if (items.length) addComps(items); else toast('Drop .html, .htm, .tsx or .jsx files');
+  const { items, helpers } = await codeItems(files);
+  if (items.length) addComps(items); else if (!helpers.length) toast('Drop .html, .tsx, .jsx, .ts, .js or .css files');
 }
 
 // One component -> the target design (animated remix + matched styles)
@@ -924,7 +982,9 @@ function openModal(s) {
   $('mSave').innerHTML = saveLabel(isSaved(s));
   $('modal').hidden = false;
   document.body.style.overflow = 'hidden';
-  setModalDoc(renderSite(viewModel(), s, { preview: true, base: state.base }), s);
+  const show = () => setModalDoc(renderSite(viewModel(), s, { preview: true, base: state.base }), s);
+  show();
+  restoreDesign(s).then(ok => { if (ok && state.current === s && !$('modal').hidden) show(); });
 }
 function closeModal() { $('modal').hidden = true; document.body.style.overflow = ''; $('mStage').replaceChildren(); }
 const fullHtml = () => state.current && state.current._built ? composeDoc({}) : renderSite(viewModel(), state.current, { base: state.base });

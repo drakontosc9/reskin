@@ -7,7 +7,9 @@
    Look edits go into Tailwind classes when the part has them (rounded-md → rounded-xl), else into its style.
    HTML components: the same numbering over the document's elements; edits change the document and save it. */
 
-const INS = { on: false, compId: null, sel: null, map: null, pick: null, undo: [], redo: [], frame: null, panel: null };
+const INS = { on: false, compId: null, sel: null, map: null, pick: null, undo: [], redo: [], frame: null, panel: null, draft: null };
+// what's being inspected: a component, or a saved style being edited (its code is its changes, as text)
+const insItem = () => (INS.draft && INS.draft.id === INS.compId ? INS.draft : compById(INS.compId));
 
 /* ---- the exact text the compiler saw, and how to put the saved code back together ---- */
 function insSource(c) {
@@ -127,11 +129,10 @@ function ruleEdit(r, prop, v) {
 function htmlMap(code) {
   const doc = htmlParse(code);
   return htmlEls(doc).map((el, n) => {
-    const rule = htmlRule(doc, el);
     const texts = [...el.childNodes].filter(x => x.nodeType === 3 && x.nodeValue.trim()).map(x => ({ v: x.nodeValue.trim().replace(/\s+/g, ' ') }));
     const lits = [...el.attributes].filter(a => /^-?[\d.]+$/.test(a.value.trim()) || /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i.test(a.value.trim()))
       .filter(a => !/^(data-|tabindex|id$|class$)/.test(a.name)).map(a => ({ path: a.name, raw: a.value.trim(), kind: /^-?[\d.]+$/.test(a.value.trim()) ? 'num' : 'color' }));
-    return { n, tag: el.tagName.toLowerCase(), use: false, texts, lits, cls: null, rule: rule && rule.sel, comp: '' };
+    return { n, tag: el.tagName.toLowerCase(), use: false, texts, lits, cls: null, comp: '' };
   });
 }
 function htmlEdit(code, part, ed) {
@@ -146,49 +147,152 @@ function htmlEdit(code, part, ed) {
 function htmlInspectDoc(code) {
   const doc = htmlParse(code);
   htmlEls(doc).forEach((el, n) => el.setAttribute('data-rk-part', n));
-  const tag = `<script>window.__RK_MAP=${jsonForScript(htmlMap(code))};(${__rkInspect})();<\/script>`;
+  doc.querySelectorAll('meta[http-equiv="content-security-policy" i]').forEach(m => m.remove());   // a saved page's own policy would block the inspector
+  const tag = `<script>window.__RK_HTML=1;window.__RK_MAP=${jsonForScript(htmlMap(code))};(${__rkInspect})();<\/script>`;
   const out = htmlSerialize(doc, code), i = out.toLowerCase().lastIndexOf('</body>');
   return reviveSaved(i >= 0 ? out.slice(0, i) + tag + out.slice(i) : out + tag);
 }
 
 /* ---- mount: frame + panel ---- */
-function insDoc(c) { return c.kind === 'tsx' ? tsxDoc(c.code, 'comp', typeof mountFor === 'function' ? mountFor(c) : null, { inspect: true, libs: c.libs }) : htmlInspectDoc(c.code); }
+function insDoc(c) { return c.kind === 'style' ? styleInspectDoc(c) : c.kind === 'tsx' ? tsxDoc(c.code, 'comp', typeof mountFor === 'function' ? mountFor(c) : null, { inspect: true, libs: c.libs }) : htmlInspectDoc(c.code); }
+function insStop() { clearTimeout(INS.slow); Object.assign(INS, { on: false, stuck: false, compId: null, sel: null, map: null, pick: null, undo: [], redo: [], frame: null, panel: null, view: null, iso: null, draft: null }); }
+// a page that never answers (its own code stopped it) says so, instead of reading forever
+function insWait() {
+  clearTimeout(INS.slow); INS.stuck = false;
+  const f = INS.frame; INS.slow = setTimeout(() => { if (INS.frame === f && !INS.map) { INS.stuck = true; insRender(); } }, 25000);
+}
+// every step keeps the whole code: drop the oldest ones past ~30 million characters
+function insKeep(step) {
+  INS.undo.push(step);
+  let n = INS.undo.reduce((sum, x) => sum + x.code.length, 0);
+  while (INS.undo.length > 1 && n > 3e7) n -= INS.undo.shift().code.length;
+}
 function insMount(c, box) {
+  INS.draft = c.kind === 'style' ? c : null;
   if (INS.compId !== c.id) Object.assign(INS, { compId: c.id, sel: null, map: null, pick: null, undo: [], redo: [] });
   box.classList.add('ins-on');
   const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.title = 'Inspect ' + c.name;
+  const stage = document.createElement('div'); stage.className = 'ins-stage';
+  stage.innerHTML = '<canvas class="ins-rx" aria-hidden="true"></canvas><canvas class="ins-ry" aria-hidden="true"></canvas><div class="ins-view"></div>';
+  stage.lastElementChild.appendChild(f);
+  new ResizeObserver(() => { if (INS.frame === f) INS.iso ? insPost({ rkInspectShow: true }) : insRulers(); }).observe(stage);
   const panel = document.createElement('aside'); panel.className = 'ins-panel'; panel.setAttribute('aria-live', 'polite');
-  box.replaceChildren(f, panel);
+  INS.view = INS.iso = null;
+  box.replaceChildren(stage, panel);
   INS.frame = f; INS.panel = panel;
-  f.srcdoc = insDoc(c);
+  f.srcdoc = insDoc(c); insWait();
   insRender();
 }
-function insReload() { const c = compById(INS.compId); if (!c || !INS.frame) return; INS.map = null; INS.frame.srcdoc = insDoc(c); insRender(); }
+function insReload() { const c = insItem(); if (!c || !INS.frame) return; INS.map = null; INS.frame.srcdoc = insDoc(c); insWait(); insRender(); }
 function insPost(m) { INS.frame && INS.frame.contentWindow && INS.frame.contentWindow.postMessage(m, '*'); }
 
 addEventListener('message', e => {
   if (!INS.frame || e.source !== INS.frame.contentWindow) return;
   const d = e.data || {};
+  if (d.rkInspectView) { INS.view = d.rkInspectView; insRulers(); return; }
+  if (d.rkInspectShown && INS.iso) return insZoom();
+  if (d.rkInspectWhole) return insIsolate(false);
+  if (d.rkInspectBox) return insBox(d.rkInspectBox);
+  if (INS.draft && d.rkPartMap) { INS.map = []; INS.sel = null; insShowStyle(); return insRender(); }
   if (d.rkPartMap) { INS.map = d.rkPartMap; if (INS.sel != null) insPost({ rkInspectSelect: INS.sel }); insRender(); }
-  if ('rkInspectPick' in d) { INS.pick = d.rkInspectPick; INS.sel = d.rkInspectPick ? d.rkInspectPick.n : null; insRender(); }
+  if ('rkInspectPick' in d) { INS.pick = d.rkInspectPick; INS.sel = d.rkInspectPick ? d.rkInspectPick.n : null; if (INS.draft && INS.pick && INS.map) insStylePart(INS.pick); if (INS.iso) INS.pick ? insPost({ rkInspectShow: true }) : insIsolate(false); insRender(); }
 });
 
+/* ---- Isolate: zooms the frame in to the selected part. The component itself isn't touched. ---- */
+function insIsolate(on) {
+  INS.iso = on ? { k: 1, x: 0, y: 0 } : null;
+  if (on) insPost({ rkInspectShow: true });
+  else { if (INS.frame) INS.frame.style.transform = ''; insPost({ rkInspectZoom: 1 }); insRulers(); insRender(); }
+}
+function insZoom() {
+  const f = INS.frame, v = f.parentElement, r = INS.view && INS.view.pin; if (!r) return;
+  const W = v.clientWidth, H = v.clientHeight, k = Math.max(.2, Math.min(8, (W - 130) / Math.max(1, r[2]), (H - 110) / Math.max(1, r[3])));
+  const x = W / 2 - f.offsetLeft - (r[0] + r[2] / 2) * k, y = H / 2 - f.offsetTop - (r[1] + r[3] / 2) * k;
+  INS.iso = { k, x, y }; f.style.transform = `translate(${x}px,${y}px) scale(${k})`;
+  // the part of the frame you can see, in its own pixels: labels and handles stay inside it
+  const l = (-f.offsetLeft - x) / k, t = (-f.offsetTop - y) / k;
+  insPost({ rkInspectZoom: k, view: { l: Math.max(0, l), t: Math.max(0, t), r: Math.min(f.clientWidth, l + W / k), b: Math.min(f.clientHeight, t + H / k) } });
+  insRulers(); insRender();
+}
+/* ---- rulers beside the frame, in the component's own pixels: a mark every 8, a number every 32, its span lit up ---- */
+function insRulers() {
+  const f = INS.frame, view = f && f.parentElement, v = INS.view || { sx: 0, sy: 0, r: null }; if (!view || !f.isConnected) return;
+  const z = INS.iso || { k: 1, x: 0, y: 0 }, dpr = window.devicePixelRatio || 1;
+  let step = 32; while (step * z.k < 28) step *= 2; while (step > 1 && step * z.k > 72) step /= 2;
+  const ruler = (sel, across, size, off, scroll, span) => {
+    const cv = view.parentElement.querySelector(sel), thick = across ? cv.clientHeight : cv.clientWidth, g = cv.getContext('2d');
+    cv.width = (across ? size : thick) * dpr; cv.height = (across ? thick : size) * dpr; g.scale(dpr, dpr);
+    const bar = (p, n, from, to) => across ? g.fillRect(p, from, n, to - from) : g.fillRect(from, p, to - from, n);
+    if (span) { g.fillStyle = 'rgba(99,102,241,.45)'; bar(off + span[0] * z.k, Math.max(1, span[1] * z.k), 0, thick); }
+    g.fillStyle = '#9fb0ff'; g.font = '9px ui-monospace,Menlo,monospace'; g.textAlign = across ? 'center' : 'right'; g.textBaseline = 'middle';
+    const tick = step / 4, at = d => off + (d - scroll) * z.k, first = Math.ceil((scroll - off / z.k) / tick);
+    for (let i = first; at(i * tick) < size; i++) {
+      const p = at(i * tick), big = i % 4 === 0; bar(p, 1, across ? 0 : 0, big ? 7 : 4);
+      if (big && p > 10 && p < size - 10) across ? g.fillText(i * tick, p, 15) : g.fillText(i * tick, thick - 2, p);
+    }
+  };
+  ruler('.ins-rx', true, view.clientWidth, f.offsetLeft + z.x, v.sx, v.r && [v.r[0], v.r[2]]);
+  ruler('.ins-ry', false, view.clientHeight, f.offsetTop + z.y, v.sy, v.r && [v.r[1], v.r[3]]);
+}
+
 /* ---- change the code ---- */
+// a new size (and, if its contents rearranged, their new layout): one change, one Undo
+function insBox({ edits, w, h }) {
+  const c = insItem(); if (!c || !INS.map || !Array.isArray(edits)) return;
+  if (c.kind === 'style') return insTweak(edits.map(e => [e.sel, Object.fromEntries(Object.entries(e.css).filter(([k, v]) => BOX_CSS.test(k) && /^[\w\s.%-]{1,40}$/.test(v)))]), `size → ${w} × ${h}`);
+  const src = insSource(c), camel = k => k.replace(/-(\w)/g, (_m, x) => x.toUpperCase());
+  let next = src.text;
+  try {
+    const todo = edits.map(e => ({ css: Object.entries(e.css).filter(([k, v]) => BOX_CSS.test(k) && /^[\w\s.%-]{1,40}$/.test(v)), part: INS.map.find(p => p.n === e.n) }));
+    if (todo.some(x => !x.part)) throw new Error('that part is made by its code');
+    if (c.kind === 'tsx') todo.sort((a, b) => b.part.at - a.part.at).forEach(x => { next = styleWrite(next, x.part, x.css.map(([k, v]) => [camel(k), v])); });   // last in the file first, so the places before it stay right
+    else {
+      const doc = htmlParse(next), els = htmlEls(doc);
+      todo.forEach(x => x.css.forEach(([k, v]) => els[x.part.n].style.setProperty(k, v, 'important')));
+      next = htmlSerialize(doc, next);
+    }
+  } catch (err) { toast(`Can’t resize that here: ${err.message}`, 3500); return insReload(); }
+  insKeep({ code: c.code, what: `size → ${w} × ${h}` }); INS.redo = [];
+  c.code = src.wrap(next); comps.save(); insReload();
+}
+const BOX_CSS = /^(box-sizing|display|flex|flex-direction|flex-wrap|width|height|(min|max)-(width|height))$/;
+/* ---- a saved style: changes are rules over its look, kept apart from your page's words ---- */
+const STYLE_SEL = /^[a-z][\w-]*(\.[\w-]+)*( > [a-z][\w-]*(\.[\w-]+)*)*$/i;   // the frame runs a page's own code: take nothing else from it
+function insStylePart(k) {
+  if (k.n == null || INS.map.some(p => p.n === k.n && p.rule === k.sel)) return;
+  INS.map = INS.map.filter(p => p.n !== k.n);
+  if (STYLE_SEL.test(k.sel || '')) INS.map.push({ n: k.n, tag: k.tag, texts: [], lits: [], rule: k.sel, cls: null, comp: '' });
+}
+function insTweak(list, what) {
+  const c = INS.draft, all = JSON.parse(c.code);
+  if (!list.every(([sel]) => STYLE_SEL.test(sel || ''))) return toast('Can’t change that part in a style', 3500);
+  list.forEach(([sel, css]) => { all[sel] = { ...all[sel], ...css }; });
+  insKeep({ code: c.code, what }); INS.redo = []; c.code = JSON.stringify(all);
+  insShowStyle();
+}
+function insShowStyle() { insPost({ rkInspectCss: tweakCss({ tweaks: JSON.parse(INS.draft.code) }) }); insRender(); if (typeof paintStyleEditor === 'function') paintStyleEditor(); }
+function styleInspectDoc(c) {
+  let html = renderSite(viewModel(), { ...c.style, tweaks: null }, { preview: true, base: state.base });
+  if (!c.style.live) html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');   // only animated styles run code of their own
+  return injectEnd(injectPreviewCss(html), `<script>window.__RK_STYLE=window.__RK_HTML=1;window.__RK_MAP=[];(${__rkInspect})();<\/script>`);
+}
 function insApply(ed, what) {
-  const c = compById(INS.compId), part = INS.map && INS.map.find(p => p.n === INS.sel);
+  const c = insItem(), part = INS.map && INS.map.find(p => p.n === INS.sel);
   if (!c || !part) return;
+  if (c.kind === 'style') return ed.t === 'look' ? insTweak([[part.rule, { [CSS_KEY[ed.prop]]: cssVal(ed.prop, ed.v) }]], what) : undefined;
   const src = insSource(c);
   let next;
   try { next = c.kind === 'tsx' ? tsxEdit(src.text, part, ed) : htmlEdit(src.text, part, ed); }
   catch (err) { toast(`Can’t change that here: ${err.message}`, 3500); return; }
-  INS.undo.push({ code: c.code, what }); INS.redo = [];
+  insKeep({ code: c.code, what }); INS.redo = [];
   c.code = src.wrap(next); comps.save();
   insReload();
 }
 function insUndo(redo) {
-  const c = compById(INS.compId), from = redo ? INS.redo : INS.undo, to = redo ? INS.undo : INS.redo, step = from.pop();
+  const c = insItem(), from = redo ? INS.redo : INS.undo, to = redo ? INS.undo : INS.redo, step = from.pop();
   if (!c || !step) return;
-  to.push({ code: c.code, what: step.what }); c.code = step.code; comps.save(); insReload();
+  to.push({ code: c.code, what: step.what }); c.code = step.code;
+  if (c.kind === 'style') insShowStyle(); else { comps.save(); insReload(); }
   toast(`${redo ? 'Redone' : 'Undone'}: ${step.what}`);
 }
 
@@ -226,13 +330,25 @@ function pictureFile(cb) {
 function insRender() {
   const p = INS.panel; if (!p) return;
   const part = INS.map && INS.sel != null ? INS.map.find(x => x.n === INS.sel) : null, k = INS.pick;
-  const hist = `<div class="ins-hist"><button class="ghost" id="insUndo" ${INS.undo.length ? '' : 'disabled'} title="Undo (Ctrl+Z)">${ic('rotate-ccw')} Undo</button><button class="ghost" id="insRedo" ${INS.redo.length ? '' : 'disabled'}>${ic('rotate-cw')} Redo</button>${INS.undo.length ? `<small>${INS.undo.length} change${INS.undo.length > 1 ? 's' : ''} in its code</small>` : ''}</div>`;
+  const hist = `<div class="ins-hist"><button class="ghost" id="insUndo" ${INS.undo.length ? '' : 'disabled'} title="Undo (Ctrl+Z)">${ic('rotate-ccw')} Undo</button><button class="ghost" id="insRedo" ${INS.redo.length ? '' : 'disabled'}>${ic('rotate-cw')} Redo</button>${INS.undo.length ? `<small>${INS.undo.length} change${INS.undo.length > 1 ? 's' : ''}${INS.draft ? '' : ' in its code'}</small>` : ''}</div>`;
   // the component's own settings (a lens's blur, bevel, logo…): what can't be clicked — drawn on a canvas, worked out
   // in code — is usually one of these
-  const P = c_kindTsx() && typeof parseProps === 'function' ? parseProps(compById(INS.compId)) : null, hasSet = !!(P && P.fields.length);
+  const P = c_kindTsx() && typeof parseProps === 'function' ? parseProps(insItem()) : null, hasSet = !!(P && P.fields.length);
   const sets = hasSet ? `<details class="ins-sec ins-sets" ${!part || !k || INS.setsOpen ? 'open' : ''}><summary><h4>Its settings <small>→ everywhere it’s used</small></h4></summary><div class="ins-pp"></div></details>` : '';
+  if (!INS.map && INS.stuck) { p.innerHTML = `<div class="ins-empty"><b>Couldn’t read its parts.</b><br><small>Its own code may have stopped the inspector. Nothing was changed.</small></div>${sets}${hist}`; insSets(); return insWire(null); }
   if (!INS.map) { p.innerHTML = `<div class="ins-empty"><span class="spin"></span> Reading its parts…</div>${sets}${hist}`; insSets(); return insWire(null); }
-  if (!part || !k) { p.innerHTML = `<div class="ins-empty"><b>Click any part</b> to change it.<br><small>Hover or Tab to see a part · Enter pins it · Esc clears · ↑ selects the part around it · Alt+click uses it normally</small><br><small>${INS.map.length} parts found</small></div>${sets}${hist}`; insSets(); return insWire(null); }
+  const sizeBox = () => `<div class="ins-sec ins-size"><h4>Size</h4><div class="ins-wh">${['w', 'h'].map(a => `<label>${a === 'w' ? 'Width' : 'Height'}<input type="number" min="1" step="1" data-box="${a}" value="${k.cs[a]}" ${k.cs.resizable ? '' : 'disabled'}></label>`).join('')}</div>
+      <p>Padding ${k.cs.pad.map(x => Math.round(parseFloat(x) * 10) / 10 || 0).join(' · ')}${k.cs.gap && k.cs.gap !== 'normal' ? ` &nbsp; Gap ${esc(k.cs.gap)}` : ''}</p>
+      <button type="button" class="ghost ins-up" data-iso aria-pressed="${!!INS.iso}" title="${INS.iso ? 'Back to the whole view (Esc)' : 'Zoom in to this part. Nothing about it changes.'}">${INS.iso ? `Show the whole ${INS.draft ? 'page' : 'component'}` : 'Isolate this layer'}</button></div>`;
+  if (k && k.n == null) {   // made by the component's own code
+    p.innerHTML = `<div class="ins-h"><b>${esc(k.label)}</b><small>&lt;${esc(k.tag)}&gt;</small></div><div class="ins-empty">Its code makes this part, so you can measure it but not change it here.</div>${k.cs.up ? '<button type="button" class="ghost ins-up" data-up title="Select the part around this one (↑)">↑ The part around it</button>' : ''}${sizeBox()}${sets}${hist}`;
+    insSets(); return insWire({ texts: [], lits: [] });
+  }
+  if (!part || !k) { p.innerHTML = `<div class="ins-empty"><b>Click any part</b> to change it.<br><small>Hover or Tab to see a part · Enter pins it · Esc clears · ↑ bigger part · ↓ smaller · Alt+click uses it normally</small><br><small>Blue: its contents · green: padding · dashed green: gaps (px)</small><br><small>${INS.draft ? 'A change applies to every part like it. Words belong to your page, so they aren’t changed here.' : INS.map.length + ' parts found'}</small></div>${sets}${hist}`; insSets(); return insWire(null); }
+  if (!c_kindTsx() && part.rule === undefined) {   // looked up for the part you pick: doing it for every part froze big pages
+    const doc = htmlParse(insItem().code), el = htmlEls(doc)[part.n], r = el && htmlRule(doc, el);
+    part.rule = r ? r.sel : null;
+  }
   const cs = k.cs, svg = /^(path|circle|line|rect|ellipse|polygon|polyline|g|svg|text)$/.test(k.tag);
   const where = part.rule ? `its CSS rule ${part.rule}` : !c_kindTsx() ? 'its style' : part.cls && !part.cls.dynamic ? 'its classes' : part.cls ? 'its style (classes are worked out in code)' : svg ? 'its style' : 'new classes';
   const look = svg ? [
@@ -254,7 +370,7 @@ function insRender() {
     : `<label class="ins-row"><span>${label}</span><input type="range" data-look="${id}" min="${min}" max="${max}" step="${step}" value="${v}"><output>${shown || Math.round(v * 10) / 10}</output></label>`;
   // a picture: the part's background picture, or (for a picture itself) which picture it shows
   const bgUrl = urlOf(cs.bgImage), isImg = k.tag === 'img';
-  const pic = svg ? '' : isImg
+  const pic = svg || INS.draft ? '' : isImg
     ? `<div class="ins-sec"><h4>Picture</h4><div class="ins-pic"><span class="ins-thumb" style="background-image:url('${esc(k.cs.src || '')}')"></span><button type="button" class="ghost" data-pic="file">Choose a picture…</button></div>
        <input class="ins-text" data-pic="url" placeholder="…or paste a picture’s web address" value="${esc(part.src && !/^data:/.test(part.src.v) ? part.src.v : '')}"></div>`
     : `<div class="ins-sec"><h4>Background picture</h4><div class="ins-pic">${bgUrl ? `<span class="ins-thumb" style="background-image:url('${esc(bgUrl)}')"></span>` : '<span class="ins-thumb none">none</span>'}<button type="button" class="ghost" data-pic="file">Choose a picture…</button>${bgUrl ? '<button type="button" class="ghost" data-pic="none">Remove</button>' : ''}</div>
@@ -268,6 +384,7 @@ function insRender() {
     ${(k.places || []).length > 1 ? `<div class="ins-places" role="radiogroup" aria-label="What to change">${k.places.map(n => { const q = INS.map.find(x => x.n === n); if (!q) return ''; const lbl = q.use && n === k.places[0] ? `This ${q.tag}` : `Inside ${q.comp || q.tag} · everywhere`; return `<button role="radio" aria-checked="${n === part.n}" class="${n === part.n ? 'on' : ''}" data-place="${n}">${esc(lbl)}</button>`; }).join('')}</div>` : ''}
     ${part.texts.length ? `<div class="ins-sec"><h4>Words</h4>${part.texts.map((x, i) => `<input class="ins-text" data-text="${i}" value="${esc(x.v)}">`).join('')}</div>` : ''}
     ${k.cs.up ? '<button type="button" class="ghost ins-up" data-up title="Select the part around this one (↑)">↑ The part around it</button>' : ''}
+    ${sizeBox()}
     <div class="ins-sec"><h4>Look <small>→ ${where}</small></h4>${look.map(l => ctl(...l)).join('')}</div>
     ${pic}
     ${part.lits.length ? `<div class="ins-sec"><h4>From its code</h4>${part.lits.map(litCtl).join('')}</div>` : ''}
@@ -275,13 +392,13 @@ function insRender() {
     <details class="ins-sec ins-code"><summary>Show its code</summary><pre></pre></details>
     ${hist}`;
   insSets();
-  if (c_kindTsx()) { const src = insSource(compById(INS.compId)).text; p.querySelector('pre').textContent = src.slice(part.s, Math.min(part.e, part.s + 600)) + (part.e - part.s > 600 ? '\n…' : ''); }
+  if (c_kindTsx()) { const src = insSource(insItem()).text; p.querySelector('pre').textContent = src.slice(part.s, Math.min(part.e, part.s + 600)) + (part.e - part.s > 600 ? '\n…' : ''); }
   else p.querySelector('.ins-code').remove();
   insWire(part);
 }
-const c_kindTsx = () => (compById(INS.compId) || {}).kind === 'tsx';
+const c_kindTsx = () => (insItem() || {}).kind === 'tsx';
 function insSets() {
-  const box = INS.panel && INS.panel.querySelector('.ins-pp'), c = compById(INS.compId); if (!box || !c) return;
+  const box = INS.panel && INS.panel.querySelector('.ins-pp'), c = insItem(); if (!box || !c) return;
   const d = box.closest('details'); d.ontoggle = () => { INS.setsOpen = d.open; };
   renderPropsPanel(box, c, null, () => {
     INS.setsOpen = true; insReload();
@@ -293,6 +410,8 @@ function insWire(part) {
   const u = p.querySelector('#insUndo'), r = p.querySelector('#insRedo');
   if (u) u.onclick = () => insUndo(false); if (r) r.onclick = () => insUndo(true);
   if (!part) return;
+  p.querySelectorAll('[data-box]').forEach(b => b.onchange = () => { const v = Math.round(+b.value); if (v > 0) insPost({ rkInspectResize: { axis: b.dataset.box, v } }); else insRender(); });
+  const iso = p.querySelector('[data-iso]'); if (iso) iso.onclick = () => { insIsolate(!INS.iso); };
   p.querySelectorAll('[data-place]').forEach(b => b.onclick = () => insPost({ rkInspectSelect: +b.dataset.place }));
   p.querySelectorAll('[data-text]').forEach(inp => inp.onchange = () => { const v = inp.value.trim(); if (v) insApply({ t: 'text', i: +inp.dataset.text, v }, `words → “${v.slice(0, 30)}”`); });
   // the background is one colour with a strength: the colour picker keeps the strength, the strength keeps the colour

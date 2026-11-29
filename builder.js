@@ -31,24 +31,40 @@ function pickBaseStyle() {
   const ok = s => s && !s.live;
   return [state.current, ...state.styles, ...state.saved].find(ok) || makeStyle('minimal');
 }
-function saveProject() {
-  if (!B.project) return;
-  B.project.updated = Date.now();
-  const all = store.get('reskin.projects', []).filter(p => p.id !== B.project.id);
-  all.unshift(B.project);
-  const ok = store.set('reskin.projects', all.slice(0, 20));
-  store.set('reskin.currentProject', B.project.id);
-  if (window.Cloud) Cloud.saveProject(B.project);
-  setSaveState(!ok ? 'full' : storageUsed() > 4.2e6 ? 'almost' : 'ok');
-  return ok;
+// `untouched`: a page that was only just generated. One is kept so a reload finds it, but the next one takes its
+// place, and it never uses the account.
+function saveProject({ untouched = false } = {}) {
+  const p = B.away ? B.away.project : B.project;   // another project may be loaded for a moment (away): never save over it
+  if (!p) return;
+  p.updated = Date.now();
+  if (!B.away && state.model && $('src').value === p.srcText) p.base = state.base;
+  if (untouched) p.untouched = true; else delete p.untouched;
+  const all = store.get('reskin.projects', []).filter(x => x.id !== p.id && !(untouched && x.untouched));
+  all.unshift(p);
+  store.set('reskin.projects', all);
+  store.set('reskin.currentProject', p.id);
+  if (window.Cloud && !untouched) Cloud.saveProject(p);
 }
 /* ---- is your work saved? A small pill beside "Download site" says so. When the browser stops keeping it, the pill
    stays on a warning (click: download), and leaving the tab asks first — only then. ---- */
-const SAVE = { state: 'ok', t: 0 };
-function storageUsed() { let n = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += k.length + (localStorage.getItem(k) || '').length; } } catch {} return n; }   // characters; most browsers allow ~5 million
+const SAVE = { state: 'ok', t: 0, failed: new Set(), low: false, checked: 0 };
+// what: 'page', 'components' or 'styles' — a later save of one doesn't hide that another was lost
+function noteSave(what, ok) {
+  SAVE.failed[ok ? 'delete' : 'add'](what);
+  setSaveState(SAVE.failed.size ? 'full' : SAVE.low ? 'almost' : 'ok');
+}
+store.onsave = told => { Object.entries(told).forEach(([what, ok]) => noteSave(what, ok)); checkRoom(); };
+// under 20 MB left: say so before it runs out
+async function checkRoom() {
+  if (Date.now() - SAVE.checked < 10000) return; SAVE.checked = Date.now();
+  const r = await store.room(), low = !!r && r.quota - r.usage < 2e7;
+  if (low !== SAVE.low) { SAVE.low = low; if (!SAVE.failed.size) setSaveState(low ? 'almost' : 'ok'); }
+}
+const noRoom = () => /Quota|NS_ERROR_DOM/i.test(store.why);
 function setSaveState(k) {
   const was = SAVE.state; SAVE.state = k;
-  if (k === 'full' && was !== 'full') toast('Your browser isn’t keeping your work any more (storage is full) — download your site to keep it', 6000);
+  const why = noRoom() ? 'storage is full' : 'your browser couldn’t save it';
+  if (k === 'full' && was !== 'full') toast(SAVE.failed.has('page') ? `Your project isn’t being saved any more (${why}) — export it to keep it, or delete old projects in the Library` : `Your latest Library changes aren’t saved (${why}). Keep this tab open, and delete something you don’t need to make room.`, 8000);
   if (k !== 'full' && was === 'full') toast('Saved again');
   paintSave(true);
 }
@@ -56,12 +72,13 @@ function paintSave(fresh) {
   const el = $('stSave'); if (!el) return;
   const k = SAVE.state;
   el.className = 'st-save' + (k === 'full' ? ' warn' : k === 'almost' ? ' near' : '');
-  el.innerHTML = k === 'full' ? ic('triangle-alert') + ' Not saved — storage is full' : ic('check') + (k === 'almost' ? ' Saved · storage almost full' : ' Saved');
-  el.title = k === 'full' ? 'Your browser has no room left for this page. Click to download your site so nothing is lost.' : k === 'almost' ? 'Your browser’s storage is nearly full — download your site to keep a copy' : 'Your page is saved in this browser';
+  const page = SAVE.failed.has('page');
+  el.innerHTML = k === 'full' ? ic('triangle-alert') + (page ? ' Not saved' : ' Library not saved') + (noRoom() ? ' — storage is full' : '') : ic('check') + (k === 'almost' ? ' Saved · storage almost full' : ' Saved');
+  el.title = k === 'full' ? (page ? 'Your browser couldn’t save this project. Click to download your site so nothing is lost. You can also delete old projects in the Library to make room.' : 'Your browser couldn’t save your latest Library changes. Remove something you don’t need to make room.') : k === 'almost' ? 'Your browser’s storage is nearly full — download your site to keep a copy' : 'Your page is saved in this browser';
   clearTimeout(SAVE.t);
   if (k === 'ok') { if (!fresh) el.classList.add('quiet'); else SAVE.t = setTimeout(() => el.classList.add('quiet'), 1200); }
 }
-addEventListener('beforeunload', e => { if (SAVE.state === 'full') { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { if (SAVE.state === 'full' || store.waiting()) { e.preventDefault(); e.returnValue = ''; } });
 // the open project must match the site that's pasted in; otherwise start one for it
 function ensureProject() {
   const src = $('src').value;
@@ -71,14 +88,109 @@ function ensureProject() {
   B.project = saved || newProject();
   if (!B.project.blocks.length) B.project.blocks = siteBlocks((typeof pageModel === 'function' ? pageModel() : state.model));
   B.sel = null; B.wizard = null;
+  if (!saved) saveProject({ untouched: true });
+}
+/* ---- going from one project to another ----
+   A project keeps its page; what was chosen around it (colours, hero, pictures, files uploaded with the page) is only
+   remembered while Reskin is open, so it's put aside per project: one project's choices never end up on another. */
+const PAGE_STATE = ['model', 'srcKey', 'srcName', 'srcAssets', 'base', 'srcTokens', 'srcPrep', 'themeColor', 'autoBrand', 'palette', 'heroType', 'assign', 'extraImgs', 'pickIdx', 'advStyle'];
+const CHOICES = new Map();
+// → a function that puts everything back as it is now
+function holdPage() {
+  const st = Object.fromEntries(PAGE_STATE.map(k => [k, state[k]])), src = $('src').value, base = $('base').value, found = $('found').innerHTML, { project, sel, wizard } = B;
+  return () => { Object.assign(state, st); $('src').value = src; $('base').value = base; $('found').innerHTML = found; Object.assign(B, { project, sel, wizard }); };
+}
+function keepChoices() {
+  if (!B.project || $('src').value !== B.project.srcText) return;
+  const { srcAssets, palette, heroType, assign, extraImgs } = state;
+  CHOICES.set(B.project.id, { srcAssets, palette, heroType, assign, extraImgs });
+}
+// Reads p's page and makes p the open project. If it can't be read, everything stays as it was and this throws.
+async function readProject(p) {
+  keepChoices();
+  const back = holdPage(), c = CHOICES.get(p.id) || {};
+  try {
+    $('src').value = p.srcText || ''; $('base').value = p.base || '';
+    Object.assign(state, { model: null, srcKey: null, srcName: p.srcName || '', srcAssets: c.srcAssets || new Map(), palette: c.palette || null, heroType: c.heroType || 'auto', extraImgs: c.extraImgs || [], advStyle: null });
+    if (!(await loadSource())) throw new Error('its page is empty');
+    state.assign = c.assign || {};
+    B.project = p; B.sel = null; B.wizard = null;
+    if (!p.blocks || !p.blocks.length) p.blocks = siteBlocks((typeof pageModel === 'function' ? pageModel() : state.model));
+  } catch (e) { back(); throw e; } finally { busy(null); }
+  return back;
+}
+// Nothing else can be pressed while another project is being read, and saving keeps going to the one that was open.
+async function away(msg, fn) {
+  if (B.away) return false;
+  let end; const d = document.createElement('dialog'); d.className = 'signin away'; d.setAttribute('aria-label', msg);
+  d.innerHTML = `<p role="status"><span class="spin"></span> ${esc(msg)}</p>`;
+  d.addEventListener('cancel', e => e.preventDefault());
+  B.away = { project: B.project, done: new Promise(r => { end = r; }) };
+  document.body.appendChild(d); d.showModal();
+  try { await fn(); return true; }
+  catch (e) { toast(`That project couldn’t be read: ${e.message}. Nothing was changed.`, 6000); return false; }
+  finally { d.close(); d.remove(); B.away = null; end(); }
 }
 async function openProject(p) {
-  $('src').value = p.srcText; state.srcName = p.srcName || ''; state.srcAssets = new Map(); state.srcKey = null;
-  busy('Opening project…');
-  try { await loadSource(); } finally { busy(null); }
-  B.project = p; B.sel = null; B.wizard = null;
+  if (B.project && B.project.id === p.id) return true;
+  const ok = await away(`Opening “${p.name}”…`, () => readProject(p));
+  if (!ok) return false;
   store.set('reskin.currentProject', p.id);
-  renderBuild();
+  state.varOf = null;
+  if (state.tgt && state.tgt.tokens) S.matched = state.tgt.tokens.name;   // a design loaded for another project isn't put on this one
+  if (state.view === 'studio' || state.view === 'build') renderBuild();
+  return true;
+}
+// closes the open project: back to the sample page, the way Reskin starts
+async function closeProject() {
+  keepChoices();
+  B.project = null; B.sel = null; B.wizard = null;
+  store.set('reskin.currentProject', null);
+  $('src').value = SAMPLE; $('base').value = '';
+  Object.assign(state, { model: null, srcKey: null, srcName: '', srcAssets: new Map(), palette: null, heroType: 'auto', extraImgs: [], advStyle: null });
+  try { await loadSource(); } finally { busy(null); }
+}
+
+/* ---- every project you keep ---- */
+const isSample = p => !!p.untouched && p.srcText === SAMPLE;
+function listProjects() {
+  const all = store.get('reskin.projects', []), cur = B.project;   // the open one as it is now, even if it couldn't be saved
+  return (cur ? [cur, ...all.filter(p => p.id !== cur.id)] : all).filter(p => !isSample(p)).sort((x, y) => (y.updated || 0) - (x.updated || 0));
+}
+async function exportProject(p) {
+  if (B.project && B.project.id === p.id) return exportSite(B.project);
+  await away(`Exporting “${p.name}”…`, async () => {
+    const back = await readProject(structuredClone(p));
+    try { await exportSite(B.project); } finally { back(); }
+  });
+}
+// No "are you sure?": it goes at once, the message says which, Undo puts it back.
+async function deleteProject(id) {
+  if (B.away) return;
+  const all = store.get('reskin.projects', []), at = all.findIndex(p => p.id === id), wasOpen = !!B.project && B.project.id === id;
+  const p = wasOpen ? B.project : all[at]; if (!p) return;
+  if (wasOpen) await closeProject();   // first, so nothing saves it again while it goes
+  store.set('reskin.projects', store.get('reskin.projects', []).filter(x => x.id !== id));
+  await store.flush();   // anything that didn't fit before is tried again now there's room
+  if (store.unsaved('reskin.projects', id)) {   // still there underneath: keep showing it
+    const now = store.get('reskin.projects', []); now.splice(Math.max(0, at), 0, p); store.set('reskin.projects', now);
+    if (wasOpen) await openProject(p);
+    return toast('This browser wouldn’t save that change, so nothing was deleted', 5000);
+  }
+  if (window.Cloud) Cloud.removeProject(p);
+  if (state.view === 'library') renderLibrary();
+  pushToast({ text: `Deleted “${p.name}”`, ms: 15000, loud: true, undo: () => restoreProject(p, at, wasOpen) });
+}
+async function restoreProject(p, at, wasOpen) {
+  const all = store.get('reskin.projects', []).filter(x => x.id !== p.id);
+  all.splice(at < 0 ? 0 : Math.min(at, all.length), 0, p);
+  store.set('reskin.projects', all);
+  if (window.Cloud && !p.untouched) Cloud.saveProject(p);
+  if (wasOpen && (!B.project || isSample(B.project))) await openProject(p);   // it was open, and nothing else has been opened since
+  await store.flush();
+  if (store.unsaved('reskin.projects', p.id)) pushToast({ text: `“${p.name}” is back, but there’s no room to save it. Keep this tab open, and export it or delete something else.`, more: [{ label: 'Export it', run: () => exportProject(p) }], ms: 60000, loud: true });
+  else toast(`“${p.name}” is back`);
+  if (state.view === 'library') renderLibrary();
 }
 
 /* ------------------------------------------------------------------ content for a component */
@@ -159,7 +271,7 @@ const RULE_ATTRS = r => {
   return a;
 };
 // studio: the Studio runtime's mode (studio.js) — 'edit' | 'try'; otherwise picked from edit / preview
-function composeDoc({ edit = false, rules = true, preview = false, studio = null } = {}) {
+function composeDoc({ edit = false, rules = true, preview = false, studio = null, pick = false } = {}) {
   const p = B.project, m = typeof pageModel === 'function' ? pageModel(p, { files: !preview }) : viewModel();
   const mode = studio || (edit ? 'show' : preview ? 'try' : 'live');
   const style = p.btnCss ? { ...p.style, extraCss: (p.style.extraCss || '') + '\n' + p.btnCss } : p.style;
@@ -171,11 +283,12 @@ function composeDoc({ edit = false, rules = true, preview = false, studio = null
     let doc = compBlockDoc(c, { fill: b.fill, content: b.content, recolor: b.recolor, reportHeight: b.id, props: b.props });
     // Studio's "Edit in detail" reaches inside added components too: pick parts, apply text / style / hide edits
     if (typeof __rkElem === 'function') doc = injectEnd(doc, `<script>(${__rkElem})(${jsonForScript({ id: b.id, mode: 'fit', act: false, links: [], inner: b.inner || [] })});<\/script>`);
+    if (pick) doc = injectEnd(doc, pickerScript());
     return { id: b.id, attrs, html: `<iframe class="rk-comp" data-rk="${esc(b.id)}" title="${esc(c.name)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" loading="lazy" srcdoc="${esc(doc)}" style="display:block;width:100%;height:420px;border:0;background:transparent"></iframe>` };
   });
   return renderSite(m, style, {
     preview, base: state.base, blocks, hideNav: p.hideNav, hideFooter: p.hideFooter,
-    extraBody: `<script>(${__rkRuntime})(${edit}, ${rules});<\/script>` + (typeof studioScript === 'function' ? studioScript(p, mode) : '') + (typeof pageLinkScript === 'function' ? pageLinkScript(p, preview) : '') + (mode === 'edit' && typeof partStageScript === 'function' ? partStageScript() : ''),
+    extraBody: `<script>(${__rkRuntime})(${edit}, ${rules});<\/script>` + (typeof studioScript === 'function' ? studioScript(p, mode, pick) : '') + (typeof pageLinkScript === 'function' ? pageLinkScript(p, preview) : '') + (mode === 'edit' && typeof partStageScript === 'function' ? partStageScript() : ''),
   });
 }
 // runs inside the composed page: sizes component frames, applies show rules, lets the builder select blocks
@@ -552,9 +665,12 @@ function renderCompView() {
       <p class="found" style="margin:0">Click one to preview it above, or add it to your site straight away.</p>
       <div class="cv-vars" id="cvVars"><div class="bx-empty"><span class="spin" style="border-color:#ddd;border-top-color:var(--accent)"></span></div></div>
     </div></div>`;
-  box.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { B.compSel = b.dataset.c; B.compVar = null; renderCompView(); });
-  $('cvDev').onclick = e => { const b = e.target.closest('button'); if (!b) return; B.compDevice = b.dataset.d; $('cvDev').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); $('cvFrame').className = 'bx-frame ' + B.compDevice; };
-  $('cvInspect').onclick = () => { INS.on = !INS.on; renderCompView(); };
+  box.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { if (b.dataset.c === c.id) return; LIB.detail = b.dataset.c; renderLibrary(); });   // the title and Settings change with it
+  $('cvDev').onclick = e => { const b = e.target.closest('button'); if (!b) return; B.compDevice = b.dataset.d; $('cvDev').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); ['desktop', 'mobile'].forEach(d => $('cvFrame').classList.toggle(d, d === B.compDevice)); };
+  $('cvInspect').onclick = e => {   // the Settings above come and go with it: the button stays under the pointer
+    const y = e.currentTarget.getBoundingClientRect().top; INS.on = !INS.on; renderCompView();
+    const b = $('cvInspect'); scrollBy({ top: b.getBoundingClientRect().top - y, behavior: 'instant' }); b.focus({ preventScroll: true });
+  };
   $('cvRemove').onclick = () => removeComp(c.id);
   wireAdopt('cvAdopt');
   const showMain = v => { $('cvFrame').classList.remove('ins-on'); if (INS.on && !frozenInfo(c)) return insMount(c, $('cvFrame')); const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox'); f.srcdoc = v ? compBlockDoc(c, v.opts) : compDoc(c); $('cvFrame').replaceChildren(f); };

@@ -917,92 +917,323 @@ function __rkTagPlugin(babel) {
   } } };
 }
 
-/* In-frame inspector: hover or Tab shows a part's name and size; click (or Enter) pins it; Esc clears; ↑ goes to the
-   part around it. Alt+click uses the component normally. Talks to the app by postMessage only. */
+/* In-frame inspector: point at a part to measure it (guides, padding, gaps); click (or Enter) pins it; Esc clears;
+   ↑ the part around it, ↓ back down. Its two size labels drag to resize it. Alt+click uses the component normally.
+   Parts the component's own code makes can be measured, not edited. Talks to the app by postMessage only. */
 function __rkInspect() {
-  var doc = document, pinned = null, hovered = null;
+  var doc = document, root = doc.documentElement, pinned = null, hovered = null, down = [], Z = 1, VIEW = null, sizing = null, lastView = '';
   var css = doc.createElement('style');
-  css.textContent = '#rk-ins{position:fixed;inset:0;pointer-events:none;z-index:2147483647;font:500 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}' +
-    '#rk-ins .bx{position:fixed;border:1px solid #ff6a3d;background:rgba(255,106,61,.06);border-radius:2px;transition:all .12s ease}' +
-    '#rk-ins .bx.pin{border-width:1.5px;background:rgba(255,106,61,.10)}#rk-ins .tw{position:fixed;border:1px dashed rgba(255,106,61,.55)}' +
-    '#rk-ins .tag{position:fixed;padding:6px 9px;border-radius:6px;background:#111;color:#f3efe8;border:1px solid #333;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.35)}' +
-    '#rk-ins .tag b{color:#ff6a3d;font-weight:500;margin-left:6px}#rk-ins .dim{position:fixed;color:#ff6a3d;font-size:10px;background:rgba(17,17,17,.85);padding:2px 4px;border-radius:3px}' +
-    '#rk-ins svg{position:fixed;inset:0;width:100%;height:100%;overflow:visible}';
-  (doc.head || doc.documentElement).appendChild(css);
-  var layer = doc.createElement('div'); layer.id = 'rk-ins'; doc.documentElement.appendChild(layer);
-  // an element can stand for several places in the code: this use of a component, and the component's own element
-  function ids(el) { var out = []; ['data-rk-use', 'data-rk-def', 'data-rk-part'].forEach(function (k) { var v = el.getAttribute(k); if (v != null && out.indexOf(v) < 0) out.push(v); }); return out; }
-  var focusId = null;   // which of an element's places is selected (the app may switch it)
+  css.textContent = 'html.rk-ins-on,html.rk-ins-on *{cursor:crosshair!important}html.rk-ins-sizing *{transition:none!important;animation-play-state:paused!important}' +
+    '#rk-ins,#rk-hand{position:fixed;inset:0;transform-origin:0 0;pointer-events:none;z-index:2147483647;font:500 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}' +
+    '#rk-ins div{position:absolute;box-sizing:border-box}' +
+    '#rk-ins .g{background:#6d86ff}#rk-ins .fill{background:rgba(99,102,241,.2)}#rk-ins .pad{background:rgba(24,145,66,.5)}' +
+    '#rk-ins .gap{background:rgba(30,170,90,.38);border:1px dashed #2fd06f}' +
+    '#rk-ins .n{color:#fff;background:#3346b8;padding:2px 3px;border-radius:3px;transform:translate(-50%,-50%);white-space:nowrap}' +
+    '#rk-ins .pin{border:1.5px solid #ff6a3d}#rk-ins .tw{border:1px dashed rgba(255,106,61,.6)}' +
+    '#rk-ins .tag{padding:6px 8px;border-radius:6px;background:#111;color:#f3efe8;border:1px solid #333;white-space:nowrap;font-size:11px}' +
+    '#rk-ins .tag b{color:#ff8a63;font-weight:500;margin-left:6px}' +
+    '#rk-hand i{position:absolute;display:none;pointer-events:auto;touch-action:none;user-select:none;box-sizing:border-box;min-width:42px;height:24px;padding:0 6px;font:600 11px/22px ui-monospace,Menlo,monospace;text-align:center;color:#140a05;background:#ff8a63;border:1px solid #140a05;border-radius:6px}' +
+    '#rk-hand .w,html.rk-size-w *{cursor:ew-resize!important}#rk-hand .h,html.rk-size-h *{cursor:ns-resize!important}';
+  (doc.head || root).appendChild(css);
+  var layer = doc.createElement('div'); layer.id = 'rk-ins'; root.appendChild(layer);
+  var hand = doc.createElement('div'); hand.id = 'rk-hand'; root.appendChild(hand);
+  root.classList.add('rk-ins-on');
+  var grip = {}; ['w', 'h'].forEach(function (k) { var i = doc.createElement('i'); i.className = k; i.title = k === 'w' ? 'Drag to change its width' : 'Drag to change its height'; hand.appendChild(i); grip[k] = i; });
+
+  // ---- which part: an element can stand for several places in the code (this use of a component, and its own element)
+  var STYLE = !!window.__RK_STYLE, SELS = [], shown = [], tweaks = null;
+  // plain names only (the app checks this too), leaving out ones that come and go as the page is used
+  function token(el) {
+    var c = (el.getAttribute('class') || '').split(/\s+/).filter(function (x) { return /^[A-Za-z][\w-]*$/.test(x) && !/^rk-|^(is|has)-|active|open|visible|hover|focus|current|scrolled|animat|in-?view|loaded/i.test(x); }).slice(0, 2);
+    return el.tagName.toLowerCase() + c.map(function (x) { return '.' + x; }).join('');
+  }
+  function selOf(el) {
+    if (!/^[a-z][a-z0-9]*$/i.test(el.tagName) || el.getRootNode() !== doc) return null;
+    var s = token(el), n = 0;
+    for (var p = el.parentElement; s.indexOf('.') < 0 && p && p !== doc.body && p !== root && n++ < 4; p = p.parentElement) s = token(p) + ' > ' + s;   // no name of its own: where it sits
+    return s;
+  }
+  function ids(el) {
+    if (STYLE) { var q = selOf(el), at; if (!q) return []; at = SELS.indexOf(q); if (at < 0) at = SELS.push(q) - 1; return [String(at)]; }
+    var out = []; ['data-rk-use', 'data-rk-def', 'data-rk-part'].forEach(function (k) { var v = el.getAttribute(k); if (v != null && out.indexOf(v) < 0) out.push(v); }); return out;
+  }
+  var focusId = null;
   function idOf(el) { var l = ids(el); return focusId != null && l.indexOf(String(focusId)) >= 0 ? String(focusId) : l[0]; }
-  function partOf(el) { while (el && el.nodeType === 1) { if (el.closest && el.closest('#rk-ins')) return null; if (ids(el).length) return el; el = el.parentElement; } return null; }
-  function all(id) { return doc.querySelectorAll('[data-rk-use="' + id + '"],[data-rk-def="' + id + '"],[data-rk-part="' + id + '"]'); }
-  // an empty layer laid over the content (frosted glass, a sheen, a click-catcher): no words, no pictures, nothing
-  // inside. Pointing at it means the part underneath.
+  function all(id) { return id == null ? [] : STYLE ? (SELS[id] ? doc.querySelectorAll(SELS[id]) : []) : doc.querySelectorAll('[data-rk-use="' + id + '"],[data-rk-def="' + id + '"],[data-rk-part="' + id + '"]'); }
+  function up(el) { return el.parentElement || (el.getRootNode && el.getRootNode().host) || null; }
+  function ours(el) { return !!(el && el.closest && el.closest('#rk-ins,#rk-hand')); }
+  function seen(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+  function own(el) { var s = getComputedStyle(el); return s.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor) || parseFloat(s.borderTopWidth) > 0 || s.boxShadow !== 'none'; }
+  var SEM = /^(header|nav|footer|main|section|article|aside|form|figure|blockquote|ul|ol|li|table|button|img|picture|svg|canvas|video|h[1-6]|p|a|input|select|textarea|label)$/;
+  // a part in the code, or something the code made that reads as a part of its own
+  function layerOf(el) {
+    for (; el && el !== doc.body && el !== root; el = up(el)) {
+      if (ours(el)) return null;
+      if (!seen(el)) continue;
+      if (ids(el).length) return el;
+      var r = el.getBoundingClientRect();
+      if (r.width >= 8 && r.height >= 8 && (SEM.test(el.tagName.toLowerCase()) || own(el))) return el;
+    }
+    return null;
+  }
+  function wholeFrame(el) { var r = el.getBoundingClientRect(); return r.width >= innerWidth * .95 && r.height >= innerHeight * .95 && el.children.length > 0; }
+  // an empty layer over the content (frosted glass, a sheen, a click-catcher) means the part underneath
   function veil(el) { return !(el.textContent || '').trim() && !el.querySelector('img,svg,canvas,video,input,textarea,select,button') && !/^(IMG|SVG|CANVAS|VIDEO|INPUT|TEXTAREA|SELECT|BUTTON|PATH|CIRCLE|RECT)$/i.test(el.tagName); }
   function pickAt(e) {
-    var p = partOf(e.target); if (!p || !veil(p) || !doc.elementsFromPoint) return p;
-    var st = doc.elementsFromPoint(e.clientX, e.clientY);
-    for (var i = 0; i < st.length; i++) { var q = partOf(st[i]); if (q && q !== p && !q.contains(p) && !p.contains(q) && !veil(q)) return q; }
-    return p;
+    var p = layerOf((e.composedPath && e.composedPath()[0]) || e.target); if (!p) return null;
+    if (veil(p) || wholeFrame(p)) {
+      var st = doc.elementsFromPoint(e.clientX, e.clientY);
+      for (var i = 0; i < st.length; i++) { var q = layerOf(st[i]); if (q && q !== p && !q.contains(p) && !veil(q) && !wholeFrame(q)) return q; }
+    }
+    return wholeFrame(p) ? null : p;   // the whole frame only when you ask for it (↑)
   }
   function name(el) {
     var t = (el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') || '').trim();
-    if (!t) { var own = ''; el.childNodes.forEach(function (c) { if (c.nodeType === 3) own += c.nodeValue; }); t = own.trim(); }
+    if (!t) { var s = ''; el.childNodes.forEach(function (c) { if (c.nodeType === 3) s += c.nodeValue; }); t = s.trim(); }
     if (!t && el.children.length === 0) t = (el.textContent || '').trim();
     var tag = el.tagName.toLowerCase();
     var kind = { button: 'Button', a: 'Link', nav: 'Navigation', ul: 'List', li: 'List item', img: 'Picture', svg: 'Drawing', path: 'Shape', circle: 'Circle', line: 'Line', rect: 'Rectangle', g: 'Group', text: 'Label', input: 'Field', h1: 'Heading', h2: 'Heading', h3: 'Heading', p: 'Text', span: 'Text', section: 'Section', header: 'Header', footer: 'Footer' }[tag] || 'Box';
     return t ? kind + ' · ' + t.replace(/\s+/g, ' ').slice(0, 28) : kind;
   }
-  function snap(el) { var c = getComputedStyle(el); return { color: c.color, bg: c.backgroundColor, fontSize: c.fontSize, fontWeight: c.fontWeight, pad: [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft], radius: c.borderTopLeftRadius, opacity: c.opacity, fill: c.fill, stroke: c.stroke, strokeWidth: c.strokeWidth, backdrop: c.backdropFilter || c.webkitBackdropFilter || 'none', bgImage: c.backgroundImage, src: el.tagName === 'IMG' ? el.currentSrc || el.src : '', up: !!partOf(el.parentElement) }; }
+  function snap(el) {
+    var c = getComputedStyle(el), r = el.getBoundingClientRect();
+    return { color: c.color, bg: c.backgroundColor, fontSize: c.fontSize, fontWeight: c.fontWeight, pad: [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft], radius: c.borderTopLeftRadius, opacity: c.opacity, fill: c.fill, stroke: c.stroke, strokeWidth: c.strokeWidth, backdrop: c.backdropFilter || c.webkitBackdropFilter || 'none', bgImage: c.backgroundImage, src: el.tagName === 'IMG' ? el.currentSrc || el.src : '', up: !!layerOf(up(el)),
+      w: Math.round(r.width), h: Math.round(r.height), gap: /flex|grid/.test(c.display) ? c.columnGap === c.rowGap ? c.rowGap : c.rowGap + ' ' + c.columnGap : '', resizable: canSize(el) };
+  }
+
+  // ---- measuring
+  var N = function (v) { return Math.round(v * 10) / 10; };
+  function flowKids(el) { return [].filter.call(el.children, function (k) { return !ours(k) && seen(k) && !/absolute|fixed/.test(getComputedStyle(k).position); }); }
+  // the space between neighbours: side by side, or one above the other
+  function between(a, b) {
+    a = a.getBoundingClientRect(); b = b.getBoundingClientRect();
+    var t = Math.max(a.top, b.top), bt = Math.min(a.bottom, b.bottom), l = Math.max(a.left, b.left), rt = Math.min(a.right, b.right);
+    if (bt - t > 1) { var x1 = Math.min(a.right, b.right), x2 = Math.max(a.left, b.left); return x2 - x1 > .5 ? { l: x1, t: t, w: x2 - x1, h: bt - t, n: x2 - x1 } : null; }
+    if (rt - l > 1) { var y1 = Math.min(a.bottom, b.bottom), y2 = Math.max(a.top, b.top); return y2 - y1 > .5 ? { l: l, t: y1, w: rt - l, h: y2 - y1, n: y2 - y1 } : null; }
+    return null;
+  }
+  function gapsIn(el, only) {
+    var k = flowKids(el), out = [];
+    for (var i = 1; i < k.length && out.length < 40; i++) if (!only || k[i] === only || k[i - 1] === only) { var g = between(k[i - 1], k[i]); if (g) out.push(g); }
+    return out;
+  }
+  function add(cls, l, t, w, h) { var d = doc.createElement('div'); d.className = cls; d.style.left = l * Z + 'px'; d.style.top = t * Z + 'px'; if (w != null) { d.style.width = Math.max(0, w * Z) + 'px'; d.style.height = Math.max(0, h * Z) + 'px'; } layer.appendChild(d); return d; }
+  function num(v, x, y) { add('n', x, y).textContent = N(v); }
+  function view() { return VIEW || { l: 0, t: 0, r: innerWidth, b: innerHeight }; }
+  function detail(el) {
+    var r = el.getBoundingClientRect(), c = getComputedStyle(el), u = 1 / Z, F = function (k) { return parseFloat(c[k]) || 0; };
+    var sx = el.offsetWidth ? r.width / el.offsetWidth : 1, sy = el.offsetHeight ? r.height / el.offsetHeight : 1;   // it may be scaled
+    var L = r.left + F('borderLeftWidth') * sx, T = r.top + F('borderTopWidth') * sy, R = r.right - F('borderRightWidth') * sx, B = r.bottom - F('borderBottomWidth') * sy;
+    var box = !/^inline$|contents/.test(c.display) && !(el.ownerSVGElement), pl = box ? F('paddingLeft') : 0, pr = box ? F('paddingRight') : 0, pt = box ? F('paddingTop') : 0, pb = box ? F('paddingBottom') : 0;
+    var l = L + pl * sx, t = T + pt * sy, rr = R - pr * sx, b = B - pb * sy, mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2;
+    add('fill', l, t, rr - l, b - t);
+    if (pt) add('pad', L, T, R - L, t - T); if (pb) add('pad', L, b, R - L, B - b);
+    if (pl) add('pad', L, t, l - L, b - t); if (pr) add('pad', rr, t, R - rr, b - t);
+    var gaps = gapsIn(el); flowKids(el).slice(0, 20).forEach(function (k) { gaps = gaps.concat(gapsIn(k)); });
+    var p = up(el); if (p && p !== root) gaps = gaps.concat(gapsIn(p, el));
+    gaps = gaps.slice(0, 60);
+    gaps.forEach(function (g) { add('gap', g.l, g.t, g.w, g.h); });
+    [r.left, r.right].forEach(function (x) { add('g', x - u / 2, 0, u, innerHeight); });
+    [r.top, r.bottom].forEach(function (y) { add('g', 0, y - u / 2, innerWidth, u); });
+    gaps.forEach(function (g) { num(g.n, g.l + g.w / 2, g.t + g.h / 2); });
+    if (pt) num(pt, mx, (T + t) / 2); if (pb) num(pb, mx, (b + B) / 2);
+    // thin sides carry their number outside, where there's room
+    if (pl) num(pl, pl * sx * Z >= 26 || r.left < 24 * u ? (L + l) / 2 : r.left - 12 * u, my);
+    if (pr) num(pr, pr * sx * Z >= 26 || r.right > innerWidth - 24 * u ? (R + rr) / 2 : r.right + 12 * u, my);
+  }
   function draw() {
     layer.innerHTML = '';
-    [hovered && hovered !== pinned ? hovered : null, pinned].forEach(function (el, k) {
-      if (!el || !el.isConnected) return;
-      var id = idOf(el), r = el.getBoundingClientRect(), twins = all(id);
-      if (k === 1) twins.forEach(function (x) { if (x === el) return; var q = x.getBoundingClientRect(); var d = doc.createElement('div'); d.className = 'tw'; d.style.cssText = 'left:' + q.left + 'px;top:' + q.top + 'px;width:' + q.width + 'px;height:' + q.height + 'px'; layer.appendChild(d); });
-      var b = doc.createElement('div'); b.className = 'bx' + (k ? ' pin' : ''); b.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px'; layer.appendChild(b);
-      // callout with a leader line, placed in whichever side has room
-      var tag = doc.createElement('div'); tag.className = 'tag'; tag.innerHTML = name(el).replace(/[<&]/g, '') + (twins.length > 1 ? '<b>×' + twins.length + '</b>' : ''); layer.appendChild(tag);
-      var tw = tag.offsetWidth, th = tag.offsetHeight, W = innerWidth, above = r.top > th + 30;
-      var tx = Math.max(6, Math.min(W - tw - 6, r.left + r.width / 2 - tw / 2 + (r.left + r.width / 2 > W / 2 ? -40 : 40))), ty = above ? r.top - th - 22 : Math.min(innerHeight - th - 6, r.bottom + 22);
-      tag.style.left = tx + 'px'; tag.style.top = ty + 'px';
-      var svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg'), ln = doc.createElementNS(svg.namespaceURI, 'path');
-      var ax = Math.max(r.left, Math.min(r.right, tx + tw / 2)), ay = above ? r.top : r.bottom, bx = tx + tw / 2, by = above ? ty + th : ty;
-      ln.setAttribute('d', 'M' + ax + ' ' + ay + 'L' + ax + ' ' + (ay + by) / 2 + 'L' + bx + ' ' + (ay + by) / 2 + 'L' + bx + ' ' + by); ln.setAttribute('fill', 'none'); ln.setAttribute('stroke', '#ff6a3d'); ln.setAttribute('stroke-width', '1');
-      svg.appendChild(ln); layer.appendChild(svg);
-      if (k === 1) {   // dimensions of the pinned part
-        var w = doc.createElement('div'); w.className = 'dim'; w.textContent = Math.round(r.width); w.style.left = (r.left + r.width / 2 - 12) + 'px'; w.style.top = (above ? r.bottom + 4 : r.top - 18) + 'px'; layer.appendChild(w);
-        var h = doc.createElement('div'); h.className = 'dim'; h.textContent = Math.round(r.height); h.style.left = (r.right + 4) + 'px'; h.style.top = (r.top + r.height / 2 - 8) + 'px'; layer.appendChild(h);
-      }
-    });
+    if (pinned && !pinned.isConnected) pinned = null;
+    if (hovered && !hovered.isConnected) hovered = null;
+    var el = sizing ? pinned : hovered || pinned, u = 1 / Z, v = view();
+    if (pinned) all(idOf(pinned)).forEach(function (x) { if (x === pinned) return; var q = x.getBoundingClientRect(); add('tw', q.left, q.top, q.width, q.height); });
+    if (el) {
+      detail(el);
+      var r = el.getBoundingClientRect(), twins = all(idOf(el)), tag = add('tag', 0, 0);
+      tag.textContent = name(el) + '  ' + N(r.width) + ' × ' + N(r.height);
+      if (twins.length > 1) { var x = doc.createElement('b'); x.textContent = '×' + twins.length; tag.appendChild(x); }
+      var tw = tag.offsetWidth * u, th = tag.offsetHeight * u, above = r.top - v.t > th + 14 * u;
+      tag.style.left = Math.max(v.l + 4 * u, Math.min(v.r - tw - 4 * u, (r.left + r.right) / 2 - tw / 2)) * Z + 'px';
+      tag.style.top = (above ? r.top - th - 10 * u : Math.max(v.t + 4 * u, Math.min(v.b - th - 4 * u, r.bottom + 36 * u))) * Z + 'px';
+    }
+    if (pinned) { var q = pinned.getBoundingClientRect(); add('pin', q.left, q.top, q.width, q.height); }
+    grips(); tell(el);
   }
+  function grips() {
+    var show = pinned && canSize(pinned);
+    grip.w.style.display = grip.h.style.display = show ? 'block' : 'none';
+    if (!show) return;
+    var r = pinned.getBoundingClientRect(), u = 1 / Z, v = view(), fit = function (x, lo, hi) { return Math.max(lo, Math.min(hi, x)); };
+    grip.w.textContent = N(r.width); grip.h.textContent = N(r.height);
+    var a = grip.w.getBoundingClientRect(), b = grip.h.getBoundingClientRect();
+    grip.w.style.left = fit((r.left + r.right - a.width) / 2, v.l + 2 * u, v.r - a.width - 2 * u) * Z + 'px';
+    grip.w.style.top = fit(r.bottom + 6 * u, v.t + 2 * u, v.b - a.height - 2 * u) * Z + 'px';
+    // beside it, or inside its edge when there's no room: always somewhere you can reach
+    grip.h.style.left = fit(r.right + 6 * u, v.l + 2 * u, v.r - b.width - 2 * u) * Z + 'px';
+    grip.h.style.top = fit((r.top + r.bottom - b.height) / 2, v.t + 2 * u, v.b - (b.height + a.height) - 6 * u) * Z + 'px';
+  }
+  // the app draws the rulers beside the frame
+  function tell(el) {
+    var r = el && el.getBoundingClientRect(), p = pinned && pinned.getBoundingClientRect(), f = function (q) { return q ? [q.left, q.top, q.width, q.height].map(N) : null; };
+    var m = { sx: N(scrollX), sy: N(scrollY), r: f(r), pin: f(p) }, s = JSON.stringify(m);
+    if (s !== lastView) { lastView = s; parent.postMessage({ rkInspectView: m }, '*'); }
+  }
+
+  // ---- resizing: the contents rearrange as you drag, and it stops before anything would be cut off
+  var SOLID = /^(IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA)$/i;
+  function canSize(el) { return ids(el).length > 0 && !el.ownerSVGElement && !/contents/.test(getComputedStyle(el).display); }
+  function inside(el) { return [].slice.call(el.querySelectorAll('*'), 0, 600); }
+  // what sticks out of it or is cut off inside it
+  function spills(el, t) {
+    var r = el.getBoundingClientRect(), out = {};
+    // the padding is part of the box: contents may not move into it
+    (t && t !== el ? [el, t] : [el]).forEach(function (b, n) {
+      var q = b.getBoundingClientRect(), c = getComputedStyle(b), F = function (side) { return parseFloat(c['padding' + side]) + parseFloat(c['border' + side + 'Width']) || 0; };
+      flowKids(b).forEach(function (x, i) { var k = x.getBoundingClientRect(); if (k.left < q.left + F('Left') - .6 || k.right > q.right - F('Right') + .6 || k.top < q.top + F('Top') - .6 || k.bottom > q.bottom - F('Bottom') + .6) out['p' + n + '.' + i] = 1; });
+    });
+    [el].concat(inside(el)).forEach(function (d, i) {
+      if (d.clientWidth && d.scrollWidth > d.clientWidth + 1) out[i + 'x'] = 1;
+      if (d.clientHeight && d.scrollHeight > d.clientHeight + 1) out[i + 'y'] = 1;
+      if (!i || d.ownerSVGElement) return;
+      var q = d.getBoundingClientRect();
+      if (q.width && q.height && (q.right > r.right + .6 || q.bottom > r.bottom + .6 || q.left < r.left - .6 || q.top < r.top - .6)) out[i + 'o'] = 1;
+    });
+    return out;
+  }
+  function begin(el) {
+    root.classList.add('rk-ins-sizing');
+    var t = el, k;
+    while ((k = flowKids(t)).length === 1) t = k[0];   // what holds the contents
+    if (k.length < 2 || !/flex/.test(getComputedStyle(t).display) || (t !== el && !ids(t).length)) t = null;
+    var r = el.getBoundingClientRect(), par = up(el), pc = par && getComputedStyle(par), c = getComputedStyle(el), fix = {};
+    if (c.display === 'inline') fix.display = 'inline-block';
+    if (pc && /flex/.test(pc.display)) fix.flex = '0 1 auto';
+    var hard = inside(el).filter(function (x) {
+      var ps = x.parentElement && getComputedStyle(x.parentElement), xs = getComputedStyle(x), q = x.getBoundingClientRect();
+      if (!ps || !/flex/.test(ps.display) || !q.width || parseFloat(xs.flexGrow) > 0 || /\S\s+\S/.test(x.textContent)) return false;
+      return q.width < x.parentElement.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight) - 1 || /^(IMG|SVG|VIDEO|CANVAS)$/i.test(x.tagName);
+    }).map(function (x) { var q = x.getBoundingClientRect(); return { x: x, w: q.width, h: q.height }; });
+    return { el: el, t: t, hard: hard, st: el.getAttribute('style'), tst: t && t.getAttribute('style'), w: r.width, h: r.height, base: spills(el, t), fix: fix, dir: t && getComputedStyle(t).flexDirection, css: null };
+  }
+  function put(el, css) { for (var k in css) el.style.setProperty(k, css[k], 'important'); }
+  function reset(s) {
+    if (s.t && s.t !== s.el) { if (s.tst == null) s.t.removeAttribute('style'); else s.t.setAttribute('style', s.tst); }
+    if (s.st == null) s.el.removeAttribute('style'); else s.el.setAttribute('style', s.st);
+  }
+  function lay(s, w, h, mode) {
+    reset(s);
+    var a = { 'box-sizing': 'border-box' }, b = mode === 'same' ? null : { 'flex-direction': mode, 'flex-wrap': mode === 'row' ? 'wrap' : 'nowrap' };
+    for (var k in s.fix) a[k] = s.fix[k];
+    if (w != null) { a.width = N(w) + 'px'; a['min-width'] = STYLE ? 'min-content' : '0'; a['max-width'] = '100%'; }
+    // a minimum, so it still grows when its words wrap onto more lines
+    if (h != null) { if (SOLID.test(s.el.tagName) || /^svg$/i.test(s.el.tagName)) a.height = N(h) + 'px'; else { a.height = 'auto'; a['min-height'] = N(h) + 'px'; a['max-height'] = 'none'; } }
+    if (b && s.t === s.el) { for (k in b) a[k] = b[k]; b = null; }
+    put(s.el, a); if (b) put(s.t, b);
+    return { a: a, b: b };
+  }
+  function works(s, w, h, mode) {
+    var css = lay(s, w, h, mode), now = spills(s.el, s.t), r = s.el.getBoundingClientRect();
+    for (var k in now) if (!s.base[k]) return null;
+    for (var i = 0; i < s.hard.length; i++) { var f = s.hard[i], fr = f.x.getBoundingClientRect(); if (fr.width < f.w - 1 || fr.height < f.h - 1) return null; }
+    if (h != null && r.height > h + 1) return null;   // its contents need more
+    var score = 0;
+    if (s.t) {   // how closely the contents' shape matches the box's
+      var l = 1e9, t = 1e9, rt = -1e9, bt = -1e9;
+      flowKids(s.t).forEach(function (x) { var q = x.getBoundingClientRect(); l = Math.min(l, q.left); t = Math.min(t, q.top); rt = Math.max(rt, q.right); bt = Math.max(bt, q.bottom); });
+      score = Math.abs(Math.log(((rt - l) / Math.max(1, bt - t)) / (r.width / Math.max(1, r.height))));
+    }
+    return { w: w, h: h, mode: mode, css: css, score: score };
+  }
+  function best(s, w, h) {
+    var same = works(s, w, h, 'same'), pick = same;
+    if (s.t) ['row', 'column'].forEach(function (m) { var x = works(s, w, h, m); if (x && (!pick || x.score < pick.score - (pick === same ? .35 : 0))) pick = x; });   // its own layout unless another is clearly better
+    return pick;
+  }
+  function resize(s, axis, v) {
+    v = Math.max(1, v);
+    var at = function (x) { return axis === 'w' ? best(s, x, null) : best(s, null, x); }, pick = at(v);
+    if (!pick) {   // too small: the smallest size that still holds everything
+      var bad = v, good = axis === 'w' ? s.w : s.h;
+      pick = at(good);
+      for (var i = 0; pick && i < 8 && Math.abs(good - bad) > .5; i++) { var mid = (good + bad) / 2, p = at(mid); if (p) { good = mid; pick = p; } else bad = mid; }
+      if (pick) { var whole = at(Math.ceil(good)); if (whole) pick = whole; }
+    }
+    if (pick) s.css = lay(s, pick.w, pick.h, pick.mode); else { reset(s); s.css = null; }
+    draw();
+  }
+  function finish(s, keep) {
+    root.classList.remove('rk-ins-sizing', 'rk-size-w', 'rk-size-h'); sizing = null;
+    if (!keep || !s.css) { reset(s); draw(); return; }
+    var edits = [{ n: +idOf(s.el), css: s.css.a }]; if (s.css.b) edits.push({ n: +ids(s.t)[0], css: s.css.b });
+    var r = s.el.getBoundingClientRect();
+    if (STYLE) { edits.forEach(function (x) { x.sel = SELS[x.n]; }); reset(s); }   // it comes back as a rule
+    parent.postMessage({ rkInspectBox: { edits: edits, w: Math.round(r.width), h: Math.round(r.height) } }, '*');
+    draw();
+  }
+  ['w', 'h'].forEach(function (k) {
+    var g = grip[k];
+    g.addEventListener('pointerdown', function (e) {
+      if (e.button || !pinned || sizing) return; e.preventDefault();
+      g.setPointerCapture(e.pointerId); root.classList.add('rk-size-' + k); hovered = null;
+      sizing = { s: begin(pinned), from: k === 'w' ? e.clientX : e.clientY, k: k, v: null, raf: 0 };
+    });
+    g.addEventListener('pointermove', function (e) {
+      var z = sizing; if (!z || z.k !== k) return;
+      z.v = (k === 'w' ? z.s.w + e.clientX : z.s.h + e.clientY) - z.from;
+      if (!z.raf) z.raf = requestAnimationFrame(function () { z.raf = 0; if (sizing === z) resize(z.s, k, Math.round(z.v)); });
+    });
+    g.addEventListener('pointerup', function () { var z = sizing; if (!z) return; if (z.v != null) resize(z.s, k, Math.round(z.v)); finish(z.s, z.v != null); });
+    g.addEventListener('pointercancel', function () { if (sizing) finish(sizing.s, false); });
+  });
+
+  // scroll inside this frame only (scrollIntoView would also scroll the app around it)
+  function centre(el) {
+    for (var p = up(el); p && p !== doc.body && p !== root; p = up(p)) if (/auto|scroll/.test(getComputedStyle(p).overflow)) { var a = el.getBoundingClientRect(), b = p.getBoundingClientRect(); p.scrollLeft += (a.left + a.right - b.left - b.right) / 2; p.scrollTop += (a.top + a.bottom - b.top - b.bottom) / 2; }
+    var r = el.getBoundingClientRect(); scrollBy({ left: (r.left + r.right - innerWidth) / 2, top: (r.top + r.bottom - innerHeight) / 2, behavior: 'instant' });
+  }
+  // ---- pointing and picking
   function pin(el, quiet) {
     if (el !== pinned) focusId = null;
     pinned = el; draw();
-    if (!quiet) parent.postMessage({ rkInspectPick: el ? { n: +idOf(el), places: ids(el).map(Number), label: name(el), tag: el.tagName.toLowerCase(), count: all(idOf(el)).length, cs: snap(el) } : null }, '*');
+    if (!quiet) parent.postMessage({ rkInspectPick: el ? { n: ids(el).length ? +idOf(el) : null, sel: STYLE ? selOf(el) : null, places: ids(el).map(Number), label: name(el), tag: el.tagName.toLowerCase(), count: all(idOf(el)).length || 1, cs: snap(el) } : null }, '*');
   }
-  doc.addEventListener('mousemove', function (e) { var p = pickAt(e); if (p !== hovered) { hovered = p; draw(); } }, true);
-  doc.addEventListener('mouseleave', function () { hovered = null; draw(); });
+  function bigger() { var p = pinned && layerOf(up(pinned)); if (p) { down.push(pinned); pin(p); } }
+  function smaller() { var c = down.pop(); if (c && c.isConnected && pinned.contains(c)) return pin(c); down = []; var k = pinned && [].filter.call(pinned.querySelectorAll('*'), function (x) { return layerOf(x) === x; })[0]; if (k) pin(k); }
+  doc.addEventListener('mousemove', function (e) { if (sizing || ours(e.target)) return; var p = pickAt(e); if (p !== hovered) { hovered = p; draw(); } }, true);
+  doc.addEventListener('mouseleave', function () { if (!sizing) { hovered = null; draw(); } });
   ['click', 'pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (ev) {
-    doc.addEventListener(ev, function (e) { if (e.altKey) return; var p = partOf(e.target); if (!p) return; e.preventDefault(); e.stopPropagation(); if (ev === 'click') pin(pickAt(e)); }, true);
+    doc.addEventListener(ev, function (e) { if (e.altKey || ours(e.target)) return; e.preventDefault(); e.stopPropagation(); if (ev === 'click') { down = []; window.focus(); pin(pickAt(e)); } }, true);
   });
   doc.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { pin(null); return; }
-    if (e.key === 'ArrowUp' && pinned) { e.preventDefault(); var up = partOf(pinned.parentElement); if (up) pin(up); return; }
-    if (e.key === 'Enter' && doc.activeElement && partOf(doc.activeElement)) { e.preventDefault(); pin(partOf(doc.activeElement)); }
+    if (e.key === 'Escape') { if (sizing) return finish(sizing.s, false); if (VIEW) return parent.postMessage({ rkInspectWhole: true }, '*'); pin(null); return; }
+    if (pinned && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); hovered = null; if (e.key === 'ArrowUp') bigger(); else smaller(); return; }
+    if (e.key === 'Enter' && doc.activeElement && layerOf(doc.activeElement)) { e.preventDefault(); down = []; pin(layerOf(doc.activeElement)); }
   }, true);
-  doc.addEventListener('focusin', function (e) { var p = partOf(e.target); if (p) { hovered = p; draw(); } });
+  doc.addEventListener('focusin', function (e) { var p = layerOf(e.target); if (p) { hovered = p; draw(); } });
   addEventListener('scroll', draw, true); addEventListener('resize', draw);
-  setInterval(function () { if (pinned && !pinned.isConnected) { var again = all(pinned.getAttribute('data-rk-use') || pinned.getAttribute('data-rk-part'))[0]; pinned = again || null; } if (pinned || hovered) draw(); }, 400);
+  setInterval(function () { if (sizing) return; if (pinned && !pinned.isConnected) pinned = all(pinned.getAttribute('data-rk-use') || pinned.getAttribute('data-rk-part'))[0] || null; if (pinned || hovered) draw(); }, 400);
   addEventListener('message', function (e) {
+    if (e.source !== parent) return;
     var d = e.data || {};
     if ('rkInspectSelect' in d) { var tries = 0; (function find() { var el = d.rkInspectSelect == null ? null : all(d.rkInspectSelect)[0]; if (el || d.rkInspectSelect == null || tries++ > 30) { pin(el || null, true); focusId = d.rkInspectSelect; pin(el || null); } else setTimeout(find, 150); })(); }
-    if (d.rkInspectUp && pinned) { var up2 = partOf(pinned.parentElement); if (up2) pin(up2); }   // the panel's "the part around it"
-    if (d.rkInspectPreview) { var pv = d.rkInspectPreview; all(pv.n).forEach(function (el) { for (var k in pv.css) el.style.setProperty(k, pv.css[k], 'important'); }); draw(); }
+    if (d.rkInspectUp) bigger();
+    if (d.rkInspectPreview) { var pv = d.rkInspectPreview; all(pv.n).forEach(function (el) { if (STYLE && !shown.some(function (x) { return x[0] === el; })) shown.push([el, el.getAttribute('style')]); for (var k in pv.css) el.style.setProperty(k, pv.css[k], 'important'); }); draw(); }
+    if (STYLE && typeof d.rkInspectCss === 'string') {
+      if (sizing) finish(sizing.s, false);
+      root.classList.add('rk-ins-sizing');   // no transitions: what's read back is the final look
+      shown.forEach(function (x) { if (x[1] == null) x[0].removeAttribute('style'); else x[0].setAttribute('style', x[1]); }); shown = [];
+      if (!tweaks) { tweaks = doc.createElement('style'); root.appendChild(tweaks); }
+      tweaks.textContent = d.rkInspectCss;
+      if (pinned) pin(pinned); else draw();
+      root.classList.remove('rk-ins-sizing');
+    }
+    if (d.rkInspectResize && pinned && !sizing && canSize(pinned)) { var s = begin(pinned); resize(s, d.rkInspectResize.axis, d.rkInspectResize.v); finish(s, true); }
+    if (d.rkInspectShow && pinned) { centre(pinned); lastView = ''; draw(); parent.postMessage({ rkInspectShown: true }, '*'); }
+    if ('rkInspectZoom' in d) { Z = d.rkInspectZoom || 1; VIEW = d.view || null; layer.style.transform = hand.style.transform = Z === 1 ? '' : 'scale(' + 1 / Z + ')'; draw(); }
   });
   // the app needs the part map (TSX: made by the compiler; it may finish after this runs)
   var sent = false;
-  (function send() { if (window.__RK_MAP && window.__RK_MAP.length && !sent) { sent = true; parent.postMessage({ rkPartMap: window.__RK_MAP }, '*'); } else if (!sent) setTimeout(send, 150); })();
+  (function send() { if (window.__RK_MAP && !sent && (window.__RK_MAP.length || window.__RK_HTML)) { sent = true; parent.postMessage({ rkPartMap: window.__RK_MAP }, '*'); draw(); } else if (!sent) setTimeout(send, 150); })();
   parent.postMessage({ rkInspectReady: true }, '*');
 }
 
@@ -1732,7 +1963,8 @@ const tw4Theme = vars => {
    "// components/ui/x.tsx" path lines, or Markdown code fences (an agent prompt). The files are joined into one module:
    imports between them are dropped (everything shares one scope now), the rest are merged so nothing is imported twice,
    and the demo — the part that uses the others — becomes what's shown. One file in, the same file out. */
-function mergePastedFiles(text) {
+function mergePastedFiles(text) { return joinFiles(splitPasted(text)) || String(text || ''); }
+function splitPasted(text) {
   text = String(text || '');
   // Markdown: keep only the code blocks (named by their info string or the line above), not the instructions around them
   if (/^```/m.test(text)) {
@@ -1753,9 +1985,13 @@ function mergePastedFiles(text) {
     name = (m[1] || m[2] || m[3] || m[4] || '').trim(); last = m.index + m[0].length;
   }
   if (text.slice(last).trim()) parts.push({ name, code: text.slice(last) });
+  return parts;
+}
+// [{ name, code }] → one module, or null when there's nothing to join. Pasted, uploaded and linked files all come here.
+function joinFiles(parts) {
   const isCss = p => /\.(css|scss|sass|less)$/i.test(p.name) || (!/\b(import|export|function|const|return)\b/.test(p.code) && /[.#@a-z][^{}]*\{[^{}]*:[^{}]*\}/i.test(p.code));
   const js = parts.filter(p => !isCss(p)), css = parts.filter(isCss);
-  if (parts.length < 2 || !js.length) return text;
+  if (parts.length < 2 || !js.length) return null;
 
   const IMPORT = /^[ \t]*import\s+(type\s+)?([\s\S]*?)\s+from\s+(['"])([^'"]+)\3[ \t]*;?[ \t]*$/gm, SIDE = /^[ \t]*import\s+(['"])([^'"]+)\1[ \t]*;?[ \t]*$/gm;
   const isLocal = s => /^(\.|\/|~\/|@\/|src\/)/.test(s), base = s => s.split('/').pop().replace(/\.(tsx|jsx|ts|js)$/, '').toLowerCase();
@@ -1765,23 +2001,64 @@ function mergePastedFiles(text) {
     const d = /^[ \t]*export\s+default\s+(?:async\s+)?(?:function\*?|class)\s+([A-Za-z_$][\w$]*)/m.exec(p.code) || /^[ \t]*export\s+default\s+([A-Za-z_$][\w$]*)\s*;?[ \t]*$/m.exec(p.code) || /^[ \t]*export\s+default\s+\{\s*([A-Za-z_$][\w$]*)/m.exec(p.code);
     p.def = d ? d[1] : null;
   });
-  // the one that's shown: a part called demo / usage / example / preview, else the one that uses the others, else the last
-  const show = js.find(p => /demo|usage|example|preview/i.test(p.name)) || js.slice().reverse().find(p => js.some(o => o !== p && [...o.defs].some(n => new RegExp('<' + n + '\\b').test(p.code)))) || js[js.length - 1];
+  // who uses whom: by file name, or by the names a file defines
   const fileOf = spec => js.find(p => p.name && base(p.name) === base(spec)) || null;
-  const mods = new Map(), side = new Set(), alias = [];
+  const TAKES = /^[ \t]*(?:import|export)\s+(?:type\s+)?([\s\S]*?)\s+from\s+(['"])([^'"]+)\2/gm;
+  const oldName = n => n.replace(/^type\s+/, '').split(/\s+as\s+/)[0].trim();
+  const homeOf = (p, spec, clause) => {
+    if (!isLocal(spec)) return null;
+    const f = fileOf(spec); if (f) return f === p ? null : f;
+    const dm = /^\s*([A-Za-z_$][\w$]*)\s*(?:,|$)/.exec(clause), br = /\{([\s\S]*)\}/.exec(clause), named = br ? br[1].split(',').map(x => oldName(x)).filter(Boolean) : [];
+    return js.find(o => o !== p && named.length && named.every(n => o.defs.has(n))) || (dm && js.find(o => o !== p && o.def === dm[1])) || null;
+  };
+  js.forEach(p => { p.uses = [...p.code.matchAll(TAKES)].map(x => homeOf(p, x[3], x[1])).filter(Boolean); });
+  const used = new Set(js.flatMap(p => p.uses)), tops = js.filter(p => !used.has(p) && p.uses.length && [...p.defs].some(n => /^[A-Z]/.test(n)));
+  // the one that's shown: a part called demo / usage / example / preview, else the only one nothing else uses, else the one that shows the others, else the last
+  const show = js.find(p => /demo|usage|example|preview/i.test(p.name)) || (tops.length === 1 && tops[0]) || js.slice().reverse().find(p => js.some(o => o !== p && [...o.defs].some(n => new RegExp('<' + n + '\\b').test(p.code)))) || js[js.length - 1];
+  // what a file needs goes before it
+  const ordered = [], visit = (p, path) => { if (ordered.includes(p) || path.includes(p)) return; p.uses.forEach(u => visit(u, [...path, p])); ordered.push(p); };
+  js.filter(p => p !== show).forEach(p => visit(p, [])); visit(show, []);
+  // two files may use the same name for different things: the later one's is renamed, there and where it's imported
+  const TOP = /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
+  const taken = new Set(), everything = js.map(p => p.code).join('\n');
+  [show, ...ordered.filter(p => p !== show)].forEach(p => {
+    p.renamed = new Map();
+    new Set([...p.code.matchAll(TOP)].map(x => x[1])).forEach(n => {
+      if (!taken.has(n)) return taken.add(n);
+      let k = 2; while (taken.has(`${n}_${k}`) || everything.includes(`${n}_${k}`)) k++;
+      p.renamed.set(n, `${n}_${k}`); taken.add(`${n}_${k}`);
+    });
+  });
+  const rename = (code, map) => {
+    map.forEach((to, n) => {
+      const id = n.replace(/\$/g, '\\$&');
+      // not a property, an object key, a JSX attribute, or part of a string or a longer word
+      code = code.replace(new RegExp(`(?<![\\w$'"\`-])(?<!(?<!\\.\\.)\\.)${id}(?![\\w$'"\`-])`, 'g'), (all, at, src) => {
+        const before = src.slice(Math.max(0, at - 60), at), after = src.slice(at + n.length, at + n.length + 40);
+        if (/^\s*\??:(?!:)/.test(after) && /[{,;]\s*$/.test(before)) return all;
+        if (/^=(?:["'{])/.test(after)) return all;
+        return to;
+      });
+    });
+    return code;
+  };
+  const mods = new Map(), side = new Set(), shown = ordered;
   const mod = s => { if (!mods.has(s)) mods.set(s, { def: new Set(), ns: new Set(), named: new Set(), types: new Set() }); return mods.get(s); };
   js.forEach(p => {
+    const also = new Map();   // names it imports from a file where they were renamed
     let code = p.code.replace(/^[ \t]*['"]use (client|server)['"];?[ \t]*$/gm, '');
+    code = code.replace(/^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s+from\s+(['"])([^'"]+)\1[ \t]*;?[ \t]*$/gm, (all, q, s) => (isLocal(s) && fileOf(s) ? '' : all));   // passing another file's names on: they're here now
     code = code.replace(SIDE, (all, q, s) => { if (!(isLocal(s) && fileOf(s))) side.add(s); return ''; });
     code = code.replace(IMPORT, (all, type, clause, q, spec) => {
-      const target = isLocal(spec) ? fileOf(spec) : null;
+      const target = homeOf(p, spec, clause);
       const names = [], dm = /^\s*([A-Za-z_$][\w$]*)\s*(?:,|$)/.exec(clause), ns = /\*\s+as\s+([A-Za-z_$][\w$]*)/.exec(clause), br = /\{([\s\S]*)\}/.exec(clause);
       const named = br ? br[1].split(',').map(s => s.trim()).filter(Boolean) : [];
       // another pasted file (by its path, or because another part defines every name): shared scope now
       const local = isLocal(spec) && (target || (named.length && named.every(n => js.some(o => o !== p && o.defs.has(n.replace(/^type\s+/, '').split(/\s+as\s+/)[0].trim())))));
       if (local) {
-        if (dm && target && target.def && dm[1] !== target.def) alias.push(`const ${dm[1]} = ${target.def};`);
-        named.forEach(n => { const [a, b] = n.replace(/^type\s+/, '').split(/\s+as\s+/).map(x => x.trim()); if (b && b !== a) alias.push(`const ${b} = ${a};`); });
+        const now = n => { const o = target || js.find(x => x !== p && x.defs.has(n)); return (o && o.renamed.get(n)) || n; };
+        if (dm && target && target.def && dm[1] !== now(target.def)) also.set(dm[1], now(target.def));
+        named.forEach(n => { const [a, b] = n.replace(/^type\s+/, '').split(/\s+as\s+/).map(x => x.trim()); if ((b || a) !== now(a)) also.set(b || a, now(a)); });
         return '';
       }
       const e = mod(spec);
@@ -1794,7 +2071,7 @@ function mergePastedFiles(text) {
     // only the shown part keeps a default export; the others' default becomes a plain one
     if (p !== show) code = code.replace(/^([ \t]*)export\s+default\s+(?=(?:async\s+)?(?:function|class)\b)/gm, '$1export ').replace(/^[ \t]*export\s+default\s+(?:[A-Za-z_$][\w$]*|\{[^}]*\})\s*;?[ \t]*$/gm, '');
     else code = code.replace(/^([ \t]*)export\s+default\s+\{\s*([A-Za-z_$][\w$]*)[^}]*\}\s*;?/m, '$1export default $2;');
-    p.out = code.replace(/^\s*\n/, '').replace(/\s+$/, '');
+    p.out = rename(code, new Map([...p.renamed, ...also])).replace(/^\s*\n/, '').replace(/\s+$/, '');
   });
   const head = [];
   side.forEach(s => head.push(`import '${s}';`));
@@ -1805,8 +2082,7 @@ function mergePastedFiles(text) {
     if (defs.length || named.length) head.push(`import ${[defs[0], named.length ? `{ ${named.join(', ')} }` : ''].filter(Boolean).join(', ')} from '${s}';`);
     defs.slice(1).forEach(d => head.push(`import ${d} from '${s}';`));
   });
-  const ordered = js.filter(p => p !== show).concat(show);
-  return [head.join('\n'), ...ordered.map(p => `// --- ${p.name || 'part'} ---\n${p.out}`), alias.filter((a, i, l) => l.indexOf(a) === i).join('\n'),
+  return [head.join('\n'), ...shown.map(p => `// --- ${p.name || 'part'} ---\n${p.out}`),
     ...css.map(p => `/* ---- ${/\.\w+$/.test(p.name) ? p.name : (p.name || 'styles') + '.css'} ---- */\n${p.code.trim()}`)].filter(s => s && s.trim()).join('\n\n') + '\n';
 }
 // mount (optional): { name, props } — show that component with those props (Studio's component settings)
@@ -1863,18 +2139,20 @@ function liveContent(m) {
 function placeholderDoc(msg) {
   return `<!doctype html><html><body style="margin:0;display:grid;place-items:center;height:100vh;font:20px system-ui;color:#6f6a63;background:#f5f3ef;text-align:center;padding:40px">${esc(msg)}</body></html>`;
 }
+// Changes made to a style in the inspector: { selector: { property: value } }. They go last, over everything else.
+const tweakCss = s => Object.entries(s.tweaks || {}).map(([sel, css]) => `${sel}{${Object.entries(css).map(([k, v]) => `${k}:${v}!important`).join(';')}}`).join('\n').replace(/</g, '\\3c ');
 function liveDoc(m, s, opt) {
-  const t = state.tgt;
-  if (!t || !t.tokens || t.name !== s.target || !t.liveBase) return placeholderDoc(`Load “${s.target}” as the design again to see this animated remix.`);
+  const t = designFor(s);
+  if (!t) return placeholderDoc(`Load “${s.target}” as the design again to see this animated remix.`);
   const T = t.tokens;
   const brand = s.recolor ? brandColor() : null;
   const from = T.accent || (T.btn && T.btn.bg) || null;
   const recolor = brand && from ? { from, to: brand, mono: !T.accent } : null;
   const ST = state.srcTokens;
   const font = s.myFont && ST ? { stack: ST.bodyFont, faces: ST.faces, links: ST.fontLinks } : null;
-  const motion = typeof state !== 'undefined' && state.tgt && state.tgt.tokens && state.tgt.tokens.motion || null;
+  const motion = T.motion || null;
   const data = { content: liveContent(m), opts: { thumb: !!opt.thumb, recolor, font, motion } };
-  const tag = `<script>(${__transplant})(${jsonForScript(data)});<\/script><script>(${__rkUnstick})();<\/script>`;
+  const tag = `<script>(${__transplant})(${jsonForScript(data)});<\/script><script>(${__rkUnstick})();<\/script>` + (s.tweaks ? `<style>${tweakCss(s)}</style>` : '');
   const html = injectHeadStart(t.liveBase, SRCDOC_SHIM), i = html.toLowerCase().lastIndexOf('</body>');
   return i >= 0 ? html.slice(0, i) + tag + html.slice(i) : html + tag;
 }
@@ -2021,6 +2299,30 @@ function runSandbox(build, timeout = 25000) {
 
 /* ---- files, folders and saved-page assets ---- */
 const CODE_EXT = /\.(html?|xhtml|tsx|jsx|ts|js|txt)$/i;
+// The other files a component's code asks for and didn't come with. What Reskin has its own version of doesn't count.
+function missingFiles(code) {
+  const out = new Set();
+  for (const m of splitBundle(code).js.matchAll(/^[ \t]*(?:import|export)\s+(?!type\b)[\s\S]*?\sfrom\s+['"]((?:\.|~\/|@\/|src\/)[^'"]+)['"]/gm))
+    if (!/\/utils?$|\/cn$|\.(svg|png|jpe?g|webp|avif|gif|json|css|scss)$|\/ui\/(button|card|input|badge|label|tabs|accordion|dialog|switch|avatar|separator|textarea|checkbox|select|tooltip)$/i.test(m[1])) out.add(m[1].split('/').pop());
+  return [...out];
+}
+// Files picked or dropped together: the ones that use each other become one component. → [{ name, kind, code }], plus
+// helpers nothing here uses (they can't be shown on their own).
+function groupCodeFiles(list) {
+  const base = s => s.split('/').pop().replace(/\.(tsx|jsx|ts|js|css|scss)$/, '').toLowerCase();
+  const html = list.filter(f => /\.html?$/i.test(f.name)), js = list.filter(f => /\.(tsx|jsx|ts|js)$/i.test(f.name)), css = list.filter(f => /\.(css|scss)$/i.test(f.name));
+  const group = new Map(js.map(f => [f, f])), top = f => { while (group.get(f) !== f) f = group.get(f); return f; };
+  js.forEach(f => { for (const m of f.code.matchAll(/\bfrom\s+['"]((?:\.|~\/|@\/|src\/)[^'"]+)['"]/g)) { const o = js.find(x => x !== f && base(x.name) === base(m[1])); if (o) group.set(top(f), top(o)); } });
+  const sets = [...new Set(js.map(top))].map(t => js.filter(f => top(f) === t)), helpers = [];
+  const items = html.map(f => ({ name: f.name.replace(/\.\w+$/, ''), kind: 'html', code: f.code }));
+  const show = sets.filter(s => { const ok = s.some(f => /\.(tsx|jsx)$/i.test(f.name) || /<[A-Za-z][\w.]*[\s/>]/.test(f.code)); if (!ok) helpers.push(...s); return ok; });
+  show.forEach(s => {
+    const styles = css.filter(x => show.length === 1 || s.some(f => f.code.includes(x.name) || base(f.name) === base(x.name).replace(/\.module$/, '')));
+    const main = s.find(f => /\.(tsx|jsx)$/i.test(f.name) && !s.some(o => o !== f && [...o.code.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].some(m => base(m[1]) === base(f.name)))) || s[0];
+    items.push({ name: main.name.replace(/\.\w+$/, ''), kind: 'tsx', code: joinFiles([...s, ...styles]) || main.code });
+  });
+  return { items, helpers };
+}
 function detectKind(text, name = '') {
   if (/\.(tsx|jsx|ts|js)$/i.test(name)) return 'tsx';
   if (/\.(html?|xhtml)$/i.test(name)) return 'html';
@@ -2489,7 +2791,7 @@ function renderSite(m, s, opt = {}) {
 <title>${esc(m.title || m.brand)}</title>
 ${opt.base ? `<base href="${esc(opt.base)}">` : ''}${fonts}
 <style>
-${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${opt.thumb ? '\n' + THUMB_CSS : ''}
+${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(s) : ''}${opt.thumb ? '\n' + THUMB_CSS : ''}
 </style>${opt.extraHead || ''}
 </head>
 <body>

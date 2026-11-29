@@ -2,10 +2,59 @@
    Off until config.js has supabaseUrl + supabaseAnonKey. Then: sign in with Google (when switched on in Supabase) or an emailed link,
    and projects / components sync to the tables in supabase/schema.sql. Everything keeps
    working without an account (saved in this browser). */
+
+/* Two copies of a list (components, or projects) → one. The newer edit of each thing wins.
+   synced:  { id: edit time } at the last sync — missing from the account and unchanged since → deleted on another device
+   deleted: { id: edit time } removed here, not yet removed from the account — an edit made elsewhere since brings it back
+   complete: false when the account's list may be cut short, so nothing counts as deleted */
+const editedAt = x => (x && x.updated) || 0;
+const mergeComponents = (local, rows, ...rest) => mergeCopies(local, rows.map(r => ({ ...r.data, id: r.id, collection: r.collection })), ...rest);
+function mergeCopies(local, remote, synced, deleted, complete) {
+  const cloud = new Map(remote.map(r => [r.id, r])), list = [];
+  for (const l of local) {
+    const r = cloud.get(l.id); cloud.delete(l.id);
+    if (r) list.push(editedAt(r) >= editedAt(l) ? r : l);
+    else if (!complete || synced[l.id] !== editedAt(l)) list.push(l);
+  }
+  for (const r of cloud.values()) if (!(r.id in deleted) || editedAt(r) > deleted[r.id]) list.push(r);
+  return list;
+}
+// by id: the newer one, or the first list's when they're the same age
+function newestById(a, b) {
+  const m = new Map(a.map(x => [x.id, x]));
+  b.forEach(x => { const y = m.get(x.id); if (!y || editedAt(x) > editedAt(y)) m.set(x.id, x); });
+  return [...m.values()];
+}
+
+/* Work made while signed out stays apart from every account until its owner says to add it. */
+async function signedOutWork() {
+  const w = await store.peek('');
+  return { all: w, pages: (w['reskin.projects'] || []).filter(p => !(p.untouched && p.srcText === SAMPLE)).length,
+    components: (w['reskin.components'] || []).length, styles: (w['reskin.saved'] || []).length };
+}
+// All of it moves, or none of it does (storage.js, takeOver) → whether it moved.
+async function moveSignedOutWork(work) {
+  await store.flush();
+  const mine = await store.peek(store.owner);
+  const join = {
+    'reskin.projects': (x, y) => newestById(x || [], y).sort((p, q) => editedAt(q) - editedAt(p)),
+    'reskin.components': (x, y) => newestById(x || [], y),
+    'reskin.saved': (x, y) => newestById(x || [], y),
+    'reskin.currentProject': (x, y) => x || y,
+  };
+  const values = {};
+  for (const k in join) if (work[k] != null) values[k] = join[k](mine[k], work[k]);
+  return store.takeOver('', values);
+}
+
 const Cloud = (() => {
   const cfg = window.RESKIN_CONFIG || {};
   const enabled = !!(cfg.supabaseUrl && cfg.supabaseAnonKey);
-  let sb = null, user = null, timer = null, compTimer = null, syncedCompIds = new Set();
+  let sb = null, user = null, started = '', timer = null, compTimer = null, queue = Promise.resolve();
+  const dirty = new Map();   // pages waiting to be sent
+  let known = new Map(comps.list.map(c => [c.id, editedAt(c)]));
+  // what's on this page belongs to store.owner: never send it as anyone else
+  const mine = uid => !!(sb && user && user.id === uid && store.owner === uid);
 
   function widget() {
     let w = document.getElementById('acct');
@@ -17,7 +66,7 @@ const Cloud = (() => {
       document.getElementById('acctIn').onclick = () => signIn();
     } else {
       w.innerHTML = `<span class="dot on"></span><span title="Your projects and components sync to your account">${esc(user.email || 'Signed in')}</span><button class="ghost" id="acctOut">Sign out</button>`;
-      document.getElementById('acctOut').onclick = () => sb.auth.signOut();
+      document.getElementById('acctOut').onclick = signOut;
     }
   }
 
@@ -27,16 +76,60 @@ const Cloud = (() => {
     try {
       const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.45.4');
       sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
-      const { data } = await sb.auth.getSession();
-      user = data.session ? data.session.user : null;
-      sb.auth.onAuthStateChange((_e, session) => {
-        const was = user && user.id; user = session ? session.user : null; widget();
-        if (user && user.id !== was) pull();
-      });
-      widget();
-      if (user) pull();
+      const { data, error } = await sb.auth.getSession();
+      if (data.session || !error) setUser(data.session);   // an error (offline) doesn't mean signed out
+      sb.auth.onAuthStateChange((e, session) => { if (session || e === 'SIGNED_OUT') setUser(session); });
       const bad = returnedWithError(); if (bad && !user) signIn('That didn’t sign you in: ' + bad);
     } catch (e) { console.warn('[reskin] Supabase not available:', e); }
+  }
+
+  function setUser(session) {
+    user = session ? session.user : null; widget();
+    const id = user ? user.id : '';
+    if (id !== store.owner) return switchOwner(id);
+    if (id && started !== id) { started = id; start(id); }
+  }
+  // Someone else's work: start the page again, so nothing of the last person's (open page, Undo, inspector) is left in it.
+  async function switchOwner(id) {
+    clearTimeout(timer); clearTimeout(compTimer);
+    await Promise.race([store.flush(), new Promise(r => setTimeout(r, 4000))]);   // the last person's work, under their own name
+    try {
+      if (id) { localStorage.setItem('reskin.owner', id); store.set('reskin.offerWork', id); } else localStorage.removeItem('reskin.owner');
+    } catch { return toast('This browser’s storage is full, so your account’s work can’t open here. Remove something from the Library, then reload.', 8000); }
+    location.reload();
+  }
+  async function signOut() {
+    const b = document.getElementById('acctOut'); b.disabled = true;
+    clearTimeout(timer); clearTimeout(compTimer);
+    if (user) await Promise.race([send(user.id), new Promise(r => setTimeout(r, 4000))]);   // anything left is sent next time they sign in
+    const { error } = await sb.auth.signOut();
+    if (error) { b.disabled = false; toast(`Couldn’t sign out: ${error.message}`, 5000); }
+  }
+  async function start(uid) {
+    if (store.get('reskin.offerWork', '') === uid) {
+      const w = await signedOutWork(), any = w.pages + w.components + w.styles;
+      const add = any ? await askToAdd(w) : false;
+      if (add === true) {
+        if (await moveSignedOutWork(w.all)) { store.set('reskin.offerWork', ''); return location.reload(); }
+        toast('That couldn’t be added to your account, so nothing was moved. It’s safe: you’ll see it when you’re signed out. Reskin will ask again next time.', 9000);
+      }
+      if (add === false) store.set('reskin.offerWork', '');   // closed without choosing (null): ask again next time
+    }
+    pull(uid);
+  }
+  function askToAdd(w) {
+    const n = (k, one) => w[k] ? [`${w[k]} ${one}${w[k] > 1 ? 's' : ''}`] : [];
+    const what = [...n('pages', 'page'), ...n('components', 'component'), ...n('styles', 'saved style')].join(', ');
+    return new Promise(done => {
+      const d = document.createElement('dialog'); d.className = 'signin'; d.setAttribute('aria-labelledby', 'addTitle');
+      d.innerHTML = `<h2 id="addTitle">Add this browser’s work to your account?</h2>
+        <p class="si-sub">Made while signed out: ${what}. If someone else made it, keep it separate. Saved styles stay in this browser; pages and components sync.</p>
+        <div class="si-row"><button type="button" class="ghost" data-add="">Keep it separate</button><button type="button" class="primary" data-add="1">Add to my account</button></div>`;
+      let pick = null;
+      d.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { pick = !!b.dataset.add; d.close(); });
+      d.addEventListener('close', () => { d.remove(); done(pick); }, { once: true });
+      document.body.appendChild(d); d.showModal();
+    });
   }
 
   // which ways in the project allows (Google shows up here by itself once it's switched on in Supabase)
@@ -126,52 +219,121 @@ const Cloud = (() => {
     return msg;
   }
 
-  // cloud → this browser (newer copy wins), then push anything only this browser has
-  async function pull() {
+  // cloud → this browser (the newer copy wins), then send anything newer here
+  async function pull(uid) {
     try {
       const [{ data: ps, error: e1 }, { data: cs, error: e2 }] = await Promise.all([
         sb.from('projects').select('id,name,data,updated_at'),
         sb.from('components').select('id,collection,data'),
       ]);
       if (e1 || e2) throw e1 || e2;
-      const local = store.get('reskin.projects', []), byId = new Map(local.map(p => [p.id, p]));
-      (ps || []).forEach(r => { const l = byId.get(r.id); if (!l || (r.data.updated || 0) > (l.updated || 0)) byId.set(r.id, r.data); });
-      store.set('reskin.projects', [...byId.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 20));
-      local.filter(p => !(ps || []).some(r => r.id === p.id)).forEach(p => saveProject(p, true));
+      if (B.away) await B.away.done;   // another project is loaded for a moment
+      if (!mine(uid)) return;
+      const remote = (ps || []).map(r => ({ ...r.data, id: r.id })), at = new Map(remote.map(p => [p.id, editedAt(p)]));
+      const now = B.project, local = store.get('reskin.projects', []).map(p => (now && p.id === now.id && editedAt(now) > editedAt(p) ? now : p));   // the open one may hold changes there was no room to save
+      const all = mergeCopies(local, remote, store.get('reskin.syncedPages', {}), store.get('reskin.deletedPages', {}), (ps || []).length < 1000).sort((p, q) => editedAt(q) - editedAt(p));
+      store.set('reskin.projects', all);
+      const here = new Set(all.map(p => p.id));
+      store.set('reskin.deletedPages', Object.fromEntries(Object.entries(store.get('reskin.deletedPages', {})).filter(([id]) => !here.has(id))));
+      store.set('reskin.syncedPages', Object.fromEntries(at));
+      if (now && !here.has(now.id) && local.some(p => p.id === now.id)) {   // deleted on another device while it's open here
+        await closeProject(); if (!mine(uid)) return;
+        if (state.view === 'studio') setView('all');
+        pushToast({ text: `“${now.name}” was deleted on another device`, more: [{ label: 'Keep it', run: () => restoreProject(now, 0, true) }], ms: 20000, loud: true });
+      }
+      all.filter(p => !p.untouched && (!at.has(p.id) || editedAt(p) > at.get(p.id))).forEach(p => dirty.set(p.id, p));
+      const open = B.project && all.find(p => p.id === B.project.id), newer = !!open && editedAt(open) > editedAt(B.project);
+      if (newer) { B.project = open; B.sel = null; B.wizard = null; }   // edited on another device since it was opened here
 
-      const have = new Set(comps.list.map(c => c.id));
-      (cs || []).forEach(r => { if (!have.has(r.id)) comps.list.push({ ...r.data, id: r.id, collection: r.collection }); });
-      syncedCompIds = new Set((cs || []).map(r => r.id));
-      store.set('reskin.components', comps.list);
-      syncComponents(comps.list);
-      toast('Synced with your account');
-      if (['studio', 'library'].includes(state.view)) renderGrid();
-    } catch (e) { toast(`Sync failed: ${e.message || e}`, 5000); }
+      noteDeleted(comps.list);
+      const list = mergeComponents(comps.list, cs || [], store.get('reskin.synced', {}), store.get('reskin.deleted', {}), (cs || []).length < 1000);   // Supabase sends at most 1000 rows
+      const back = new Set(list.map(c => c.id));   // removed here but edited elsewhere since: it's back, so don't delete it
+      store.set('reskin.deleted', Object.fromEntries(Object.entries(store.get('reskin.deleted', {})).filter(([id]) => !back.has(id))));
+      comps.list = list; markComponents(list); known = new Map(list.map(c => [c.id, editedAt(c)]));
+      store.set('reskin.components', list);
+      store.set('reskin.synced', Object.fromEntries((cs || []).map(r => [r.id, editedAt(r.data)])));
+      if (state.view === 'library') renderLibrary(); else if (newer && state.view === 'studio') renderStudio(); else if (state.view === 'studio') renderGrid();
+      updateSavedCount();
+      const kept = await store.flush(), sent = await send(uid);
+      if (!mine(uid)) return;
+      if (!kept) toast('Your account is loaded, but this browser is too full to keep a copy', 6000);
+      else if (sent) toast('Synced with your account');
+    } catch (e) { if (mine(uid)) toast(`Sync failed: ${e.message || e}`, 5000); }
   }
 
-  function saveProject(p, now) {
-    if (!sb || !user) return;
-    clearTimeout(timer);
-    const go = async () => {
-      const { error } = await sb.from('projects').upsert({ id: p.id, name: p.name, data: p, updated_at: new Date().toISOString() }, { onConflict: 'user_id,id' });
-      if (error) toast(`Couldn’t save to your account: ${error.message}`, 5000);
+  async function sendDeleted(table, deleted, synced, what) {
+    const gone = Object.keys(store.get(deleted, {})); if (!gone.length) return;
+    const { error } = await sb.from(table).delete().in('id', gone);
+    if (error) throw new Error(`Couldn’t remove ${what} from your account: ${error.message}`);
+    const del = store.get(deleted, {}), sy = store.get(synced, {});
+    gone.forEach(id => { delete del[id]; delete sy[id]; });
+    store.set(synced, sy); store.set(deleted, del);
+  }
+  // one send at a time, so a delete and an Undo can't overtake each other
+  function send(uid) {
+    const run = async () => {
+      if (!mine(uid)) return false;
+      const pages = [...dirty.values()]; dirty.clear();
+      if (pages.length) {
+        const times = pages.map(p => [p.id, editedAt(p)]);
+        const { error } = await sb.from('projects').upsert(pages.map(p => ({ id: p.id, name: p.name, data: p, updated_at: new Date().toISOString() })), { onConflict: 'user_id,id' });
+        if (error) { pages.forEach(p => { if (!dirty.has(p.id)) dirty.set(p.id, p); }); throw new Error(`Couldn’t save to your account: ${error.message}`); }
+        store.set('reskin.syncedPages', { ...store.get('reskin.syncedPages', {}), ...Object.fromEntries(times) });
+      }
+      if (!mine(uid)) return false;
+      await sendDeleted('projects', 'reskin.deletedPages', 'reskin.syncedPages', 'projects');
+      if (!mine(uid)) return false;
+      const synced = store.get('reskin.synced', {});
+      const rows = comps.list.filter(c => synced[c.id] !== editedAt(c)).map(c => ({ id: c.id, collection: c.collection || 'My kit', data: c, updated_at: new Date().toISOString() }));
+      if (rows.length) {
+        const times = rows.map(r => [r.id, editedAt(r.data)]);
+        const { error } = await sb.from('components').upsert(rows, { onConflict: 'user_id,id' });
+        if (error) throw new Error(`Couldn’t save components: ${error.message}`);
+        store.set('reskin.synced', { ...store.get('reskin.synced', {}), ...Object.fromEntries(times) });
+      }
+      if (!mine(uid)) return false;
+      await sendDeleted('components', 'reskin.deleted', 'reskin.synced', 'components');
+      return true;
     };
-    if (now) go(); else timer = setTimeout(go, 800);
+    queue = queue.then(run).catch(e => { toast(e.message, 5000); return false; });
+    return queue;
   }
 
+  // remembered until the account has removed it too, so it can't come back from there
+  function removeProject(p) {
+    dirty.delete(p.id);
+    if (!store.owner) return;
+    store.set('reskin.deletedPages', { ...store.get('reskin.deletedPages', {}), [p.id]: editedAt(p) });
+    if (!user || !mine(user.id)) return;
+    const uid = user.id; clearTimeout(timer); timer = setTimeout(() => send(uid), 800);
+  }
+  function saveProject(p) {
+    if (store.owner) {   // Undo, or an edit since: it isn't deleted any more, and counts as new to the account
+      const del = store.get('reskin.deletedPages', {}), sy = store.get('reskin.syncedPages', {});
+      if (p.id in del) { delete del[p.id]; delete sy[p.id]; store.set('reskin.deletedPages', del); store.set('reskin.syncedPages', sy); }
+    }
+    if (!user || !mine(user.id)) return;   // pull() sends it at the next sign-in
+    dirty.set(p.id, p);
+    const uid = user.id; clearTimeout(timer); timer = setTimeout(() => send(uid), 800);
+  }
+
+  // what was removed here since last time (kept until the account has removed it too); Undo takes it off the list
+  function noteDeleted(list) {
+    if (!store.owner) return;
+    const del = store.get('reskin.deleted', {}), synced = store.get('reskin.synced', {}), now = new Map(list.map(c => [c.id, editedAt(c)]));
+    let changed = false;
+    known.forEach((t, id) => { if (!now.has(id)) { del[id] = t; changed = true; } });
+    now.forEach((t, id) => { if (!known.has(id) && (id in del || id in synced)) { delete del[id]; delete synced[id]; changed = true; } });
+    if (changed) { store.set('reskin.deleted', del); store.set('reskin.synced', synced); }
+    known = now;
+  }
   function syncComponents(list) {
-    if (!sb || !user) return;
-    clearTimeout(compTimer);
-    compTimer = setTimeout(async () => {
-      const rows = list.map(c => ({ id: c.id, collection: c.collection || 'My kit', data: c, updated_at: new Date().toISOString() }));
-      if (rows.length) { const { error } = await sb.from('components').upsert(rows, { onConflict: 'user_id,id' }); if (error) return toast(`Couldn’t save components: ${error.message}`, 5000); }
-      const gone = [...syncedCompIds].filter(id => !list.some(c => c.id === id));
-      if (gone.length) await sb.from('components').delete().in('id', gone);
-      syncedCompIds = new Set(list.map(c => c.id));
-    }, 800);
+    noteDeleted(list);
+    if (!user || !mine(user.id)) return;
+    const uid = user.id; clearTimeout(compTimer); compTimer = setTimeout(() => send(uid), 800);
   }
 
   init();
-  return { saveProject, syncComponents, get user() { return user; }, enabled };
+  return { saveProject, removeProject, syncComponents, get user() { return user; }, enabled };
 })();
 window.Cloud = Cloud;
