@@ -95,6 +95,7 @@ function renderLibrary() {
     <div class="lib-head"><h2>Library</h2>
       <div class="chips">${[['all', 'Everything'], ['projects', `Projects <small>${projects.length}</small>`], ['styles', `Styles <small>${nS}</small>`], ['components', `Components <small>${nC}</small>`]].map(([k, l]) => `<button data-lf="${k}" class="${LIB.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <span class="sp"></span>
+      <a class="ghost" href="extension.html" style="text-decoration:none">${ic('puzzle')} Browser extension</a>
       <button class="ghost" id="libGrab" title="Open a saved page and click the part you want">${ic('scissors')} Grab from a page</button>
       <button class="ghost" id="libIcons" title="A .zip of SVG icons">Import icons (.zip)</button>
     </div>

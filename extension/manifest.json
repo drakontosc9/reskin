@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Reskin: save a component",
+  "version": "1.0.0",
+  "description": "Click the Reskin button, then click a component on any site. It’s saved to your Reskin Library.",
+  "minimum_chrome_version": "111",
+  "icons": { "128": "icon.png" },
+  "action": { "default_title": "Save a component to Reskin", "default_icon": "icon.png" },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://drakontosc9.github.io/reskin/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["https://drakontosc9.github.io/reskin/*"], "js": ["config.js", "site.js"] }]
+}

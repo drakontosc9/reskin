@@ -15,6 +15,8 @@ Paste your site — see it reimagined. See a component you like — drag it onto
     **⚙** holds colour palette, hero type and images.
 - **Library** — styles and components you keep, sorted into categories. **✂ Grab from a page** saves a part of
   any saved page as a component; **Import icons (.zip)** adds an icon set.
+- **Browser extension** (`extension.html`): click its button, then a component on any site, and it's saved to your
+  account's Library. It uses Reskin's own sign-in.
 
 Everything runs in your browser; pages are rendered in sandboxed frames.
 
@@ -23,6 +25,9 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 | File | What it is |
 |---|---|
 | `index.html` | the page and its styles |
+| `extension.html`, `reskin-extension.zip` | the extension's download page, and the download |
+| `extension/` | the extension's source. After changing it, `part.js` or `config.js`, run `python extension/pack.py` |
+| `part.js` | copies a part of a page, and the picker to click one (used by `grab.js` and the extension) |
 | `storage.js` | where your work is kept (IndexedDB); reads it, then starts the rest |
 | `engine.js` | content extraction, sandbox, animated remix engine, style generator, renderer |
 | `app.js` | Explore, styles, the component library, page settings |

@@ -18,7 +18,7 @@ function supabase(rows, uid) {
   s.client = {
     auth: { getSession: async () => ({ data: { session: s.uid ? { user: { id: s.uid } } : null }, error: s.fail.session ? new Error('offline') : null }),
       onAuthStateChange: cb => { s.change = cb; }, signOut: async () => { s.uid = null; s.change('SIGNED_OUT', null); return { error: null }; } },
-    from: t => ({ select: () => run('select', t, () => Object.values(mine(t)).map(r => structuredClone(r))),
+    from: t => ({ select: () => { const all = f => run('select', t, () => Object.values(mine(t)).filter(f).map(r => structuredClone(r))); return { then: (...a) => all(() => true).then(...a), eq: (c, v) => all(r => r[c] === v) }; },
       upsert: list => run('upsert', t, () => { list.forEach(r => { mine(t)[r.id] = structuredClone(r); }); }),
       delete: () => ({ in: (_c, ids) => run('delete', t, () => { ids.forEach(id => delete mine(t)[id]); }) }) }),
   };
@@ -34,6 +34,7 @@ async function open(ls, sb, { answer, project = null, src: text = project && pro
     document: { createElement: el, body: el(), querySelector: el, getElementById: id => (nodes[id] ||= el()) },
     location: { search: '', hash: '', pathname: '/', reload() { w.reloads++; } }, alert() {}, esc: x => x,
     toast: x => w.toasts.push(x), queueMicrotask, B: { project, opening }, state: { view: 'all' }, $: () => ({ value: text }), HIST: { id: project && project.id },
+    addEventListener: (_k, f) => { w.message = f; },
     readProject: async p => { w.read = { text: p.srcText, base: p.base }; if (unreadable) throw new Error('its page is empty'); ctx.x.B.project = p; },
     away: async (_msg, fn) => { try { await fn(); return true; } catch { return false; } },
     closeProject: async () => { ctx.x.B.project = null; w.closed = true; }, restoreProject() {}, setView() {}, pushToast: o => w.toasts.push(o.text),
@@ -44,7 +45,7 @@ async function open(ls, sb, { answer, project = null, src: text = project && pro
   vm.runInContext('store.onsave = told => __saved(told);' + part(app, 'const comps = {', '// Link import goes through') +
     src('cloud.js').replace(/await import\('[^']+'\)/, '({ createClient: __client })') + ';globalThis.x = { store, comps, Cloud, mergeComponents, B };', ctx);
   await wait(30);
-  return Object.assign(w, ctx.x);
+  return Object.assign(w, ctx.x, { win: ctx.window });
 }
 const comp = (id, updated, code = id) => ({ id, name: id, collection: 'My kit', code, updated });
 const row = c => ({ id: c.id, collection: c.collection, data: c });
@@ -258,4 +259,19 @@ test('what Reskin works out by itself doesn’t make an old copy look newer', as
   const w = await open(browser({ 'reskin.components': [comp('a', 1)] }), supabase({}, null)), c = w.comps.list[0];
   c.tokens = { bg: 1 }; c.cat = 'nav'; w.comps.save(); assert.equal(c.updated, 1);
   c.code = 'changed'; w.comps.save(); assert.ok(c.updated > 1);
+});
+
+test('what the extension saves shows up in an open Reskin, isn’t sent back, and can be removed for good', async () => {
+  const rows = { ann: account(comp('a', 1)) }, ls = browser({ 'reskin.owner': 'ann', 'reskin.components@ann': [comp('a', 1)] });
+  const sb = supabase(rows, 'ann'), w = await open(ls, sb); await wait(50);
+  const say = (data, source = w.win) => w.message({ data, source });
+  rows.ann.components.x = row(comp('x', 5));
+  await say({ rkAdded: 'x' }, {});
+  assert.equal(ids(w.comps.list), 'a', 'another window is ignored');
+  await say({ rkAdded: 'nope' }); await say({ rkAdded: 'x' }); await say({ rkAdded: 'x' });
+  assert.equal(ids(w.comps.list), 'a,x');
+  const before = sb.log.length; await wait(1000);
+  assert.equal(sb.log.slice(before).filter(l => /^(upsert|delete)/.test(l)).length, 0, 'the account already has it');
+  w.comps.list = w.comps.list.filter(c => c.id !== 'x'); w.comps.save(); await wait(1000);
+  assert.equal(Object.keys(rows.ann.components).join(), 'a');
 });

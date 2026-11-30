@@ -347,6 +347,21 @@ const Cloud = (() => {
     const uid = user.id; clearTimeout(compTimer); compTimer = setTimeout(() => send(uid), 800);
   }
 
+  // the browser extension saved something to the account while Reskin is open here. The message only says which one:
+  // what it is comes from the account itself.
+  addEventListener('message', async e => {
+    const id = e.source === window && e.data && e.data.rkAdded, uid = user && user.id;
+    if (typeof id !== 'string' || !mine(uid)) return;
+    const { data } = await sb.from('components').select('id,collection,data').eq('id', id);
+    if (!data || !data[0] || !mine(uid) || comps.list.some(c => c.id === id)) return;   // not there yet: the next sync brings it
+    const c = { ...data[0].data, id, collection: data[0].collection };
+    comps.list.unshift(c); compMarks.set(id, compMark(c)); comps.save();
+    store.set('reskin.synced', { ...store.get('reskin.synced', {}), [id]: editedAt(c) });   // after save(): it's already in the account
+    updateSavedCount();
+    if (state.view === 'studio') renderEditorWs(); else if (state.view === 'library' && !LIB.detail && !LIB.draft) renderLibrary();
+    toast(`“${c.name}” is in your Library`);
+  });
+
   init();
   return { saveProject, removeProject, syncComponents, get user() { return user; }, enabled };
 })();

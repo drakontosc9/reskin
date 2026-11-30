@@ -1,0 +1,65 @@
+// The browser extension's download. Run: node --test
+const test = require('node:test'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const root = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(root, f));
+const text = f => read(f).toString('utf8').replace(/\r\n/g, '\n');
+
+test('the download has the current files (if not: python extension/pack.py)', () => {
+  const zip = read('reskin-extension.zip');
+  for (const f of ['extension/manifest.json', 'extension/background.js', 'extension/site.js', 'extension/pick.js', 'part.js', 'config.js']) assert.ok(zip.includes(Buffer.from(text(f))), `${f} changed since it was packed`);
+  assert.ok(zip.includes(read('extension/icon.png')), 'icon.png');
+});
+
+// background.js with a pretend browser. tabs: what each open Reskin tab answers; renewed: what a newly opened one does
+function background({ tabs = [], kept, renewed, status = 201 }) {
+  const w = { sent: [], opened: 0, closed: 0, told: [] }, stored = { session: kept };
+  const ctx = vm.createContext({
+    URL, setTimeout, Date, Promise, JSON, Error, importScripts() {}, RESKIN_CONFIG: { supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon' },
+    fetch: async (url, o) => { w.sent.push({ url, auth: o.headers.Authorization, row: JSON.parse(o.body) }); return { ok: status < 300, status }; },
+    chrome: {
+      runtime: { getManifest: () => JSON.parse(text('extension/manifest.json')), onMessage: { addListener: f => { w.message = f; } } },
+      action: { onClicked: { addListener() {} } },
+      storage: { session: { get: async () => stored, set: async o => void Object.assign(stored, o), remove: async k => void delete stored[k] } },
+      tabs: { query: async () => tabs.map((_t, id) => ({ id })), create: async () => { w.opened++; return { id: 'new' }; }, remove: async () => { w.closed++; } },
+      scripting: { executeScript: async ({ target, args }) => { if (args) { w.told.push(args[0]); return []; } return [{ result: target.tabId === 'new' ? renewed : tabs[target.tabId] }]; } },
+    },
+  });
+  vm.runInContext(text('extension/background.js'), ctx);
+  w.stored = stored;
+  w.save = () => new Promise(r => w.message({ save: { id: 's1', html: '<p>\ud83d</p>', name: 'Card', kind: 'Card', w: 1, h: 2, from: 'site.com' } }, {}, r));
+  return w;
+}
+const at = (token, s) => ({ token, expires: Date.now() / 1000 + s });
+
+test('saves as whoever an open Reskin says is signed in, over what was remembered', async () => {
+  const w = background({ tabs: [at('now', 3600)], kept: at('before', 3600) }), r = await w.save();
+  assert.equal(r.ok, true);
+  assert.equal(w.sent[0].auth, 'Bearer now');
+  const { row } = w.sent[0];
+  assert.equal(row.data.id, 's1'); assert.equal(row.data.source, 'site.com'); assert.ok(row.data.updated > 0);
+  assert.ok(row.data.code.isWellFormed(), 'half an emoji would be refused by the database');
+  assert.deepEqual(w.told, ['s1']);
+});
+
+test('signed out in Reskin means nothing is saved, even with a token remembered', async () => {
+  const w = background({ tabs: [null], kept: at('before', 3600) });
+  assert.equal((await w.save()).signedOut, true);
+  assert.equal(w.sent.length, 0);
+});
+
+test('an expired token is renewed by opening Reskin for a moment', async () => {
+  const w = background({ tabs: [at('old', -10)], kept: at('old', -10), renewed: at('new', 3600) });
+  assert.equal((await w.save()).ok, true);
+  assert.equal(w.sent[0].auth, 'Bearer new');
+  assert.deepEqual([w.opened, w.closed], [1, 1]);
+});
+
+test('a refused save says so, and only Reskin’s own site can say who is signed in', async () => {
+  const w = background({ kept: at('t', 3600), status: 500 });
+  assert.match((await w.save()).error, /500/);
+  const out = background({ kept: at('t', 3600), status: 401 });
+  assert.equal((await out.save()).signedOut, true);
+  w.message({ session: at('evil', 3600) }, { origin: 'https://evil.example' });
+  assert.equal(w.stored.session.token, 't');
+  w.message({ session: null }, { origin: 'https://drakontosc9.github.io' });
+  assert.equal(w.stored.session, null);
+});
