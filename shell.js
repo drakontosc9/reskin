@@ -439,17 +439,28 @@ function wearStyle(s) {
   const col = x => (x && String(x).trim()) || null, css = x => Array.isArray(x) ? Cx.css(x) : col(x);
   const set = (k, v) => { if (v != null && v !== '') r.setProperty(k, String(v)); else r.removeProperty(k); };
   // colours
-  const bg = col(p.bodyBg) || col(p.bg), panel = col(p.card) || col(p.surface) || bg;
+  const page = col(p.bodyBg) || col(p.bg);   // can be a gradient
+  // the plain colour something shows as: see-through colours over what's behind them, gradients as the middle of their colours
+  const shows = (c, under) => {
+    const cx = (wearStyle.cx = wearStyle.cx || Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }));
+    const one = x => { cx.globalCompositeOperation = 'copy'; cx.fillStyle = under || '#fff'; cx.fillRect(0, 0, 1, 1); cx.globalCompositeOperation = 'source-over'; cx.fillStyle = 'rgba(0,0,0,0)'; cx.fillStyle = x; cx.fillRect(0, 0, 1, 1); return [...cx.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    const parts = /gradient/.test(c) ? (c.match(/#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\([^()]*\)|(?:oklch|oklab|lab|lch)\([^()]*\)/gi) || []).filter(x => !/[,/]\s*0(\.0+)?\s*\)$/.test(x)).map(one) : [one(c)];
+    return parts.length ? `rgb(${[0, 1, 2].map(i => Math.round(parts.reduce((t, x) => t + x[i], 0) / parts.length)).join(', ')})` : under || '#fff';
+  };
+  const bg = page && shows(page), seeThrough = col(p.card) || col(p.surface) || bg;
+  let panel = seeThrough && shows(seeThrough, bg);
   // Reskin's panels sit on the page colour and its text sits on both: a style's text colour can suit its page but not
   // its cards (light text on a dark site with light cards). Keep whichever ink reads on both.
   const lumOf = c => { try { const v = cssToRgb(c).slice(0, 3).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; } catch { return null; } };
   const cr = (a, b) => { const x = lumOf(a), y = lumOf(b); return x == null || y == null ? 21 : (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const readable = (want, on) => { const opts = [want, '#151413', '#ffffff'].filter(Boolean); return opts.find(o => on.every(b => !b || cr(o, b) >= 4.5)) || opts.sort((a, b) => Math.min(...on.map(x => cr(b, x))) - Math.min(...on.map(x => cr(a, x))))[0]; };
-  const ink = col(p.text) ? readable(col(p.text), [panel, bg]) : null;
+  // a see-through panel takes on the page's colour, which may suit neither light nor dark words: deepen it until its own do
+  if (panel && col(p.text) && /gradient/.test(page || '') && lumOf(p.text) > 0.5) for (let i = 0; i < 12 && cr(p.text, panel) < 7.5; i++) panel = Cx.css(Cx.mix(cssToRgb(panel), [0, 0, 0], 0.1));
+  const ink = col(p.text) ? readable(col(p.text), /gradient/.test(page || '') ? [panel] : [panel, bg]) : null;
   const accInk = col(p.accent) ? readable(col(p.accentText) || Cx.css(Cx.on(cssToRgb(p.accent))), [col(p.accent)]) : null;
-  set('--bg', bg); set('--panel', panel); set('--ink', ink); set('--muted', ink !== col(p.text) ? `color-mix(in srgb, ${ink} 62%, ${panel})` : col(p.muted) || (p.text && `color-mix(in srgb, ${p.text} 62%, ${bg})`));
+  set('--bg', page); set('--panel', panel); set('--ink', ink); set('--muted', ink !== col(p.text) || /gradient/.test(page || '') ? `color-mix(in srgb, ${ink} 78%, ${panel})` : col(p.muted) || (p.text && `color-mix(in srgb, ${p.text} 62%, ${bg})`));
   set('--line', col(p.border) || (p.text && `color-mix(in srgb, ${p.text} 14%, ${bg})`));
-  set('--accent', col(p.accent)); set('--accent-ink', accInk); set('--chip', col(p.surface));
+  set('--accent', col(p.accent)); set('--accent-ink', accInk); set('--chip', col(p.surface) && (/gradient/.test(page || '') ? `color-mix(in srgb, ${panel} 88%, ${ink})` : shows(p.surface, panel)));
   set('--accent-soft', `color-mix(in srgb, ${col(p.accent)} 10%, ${panel})`);
   // the quieter surfaces (fields, empty frames, the stage behind a preview) follow the style too, light or dark
   const darkStyle = (lumOf(bg) ?? 1) < 0.2;
