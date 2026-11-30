@@ -658,6 +658,7 @@ function renderCompView() {
         <div class="bx-row"><div class="seg" id="cvDev"><button data-d="desktop" class="${B.compDevice === 'desktop' ? 'on' : ''}">Desktop</button><button data-d="mobile" class="${B.compDevice === 'mobile' ? 'on' : ''}">Mobile</button></div>
         <button class="ghost ${INS.on ? 'on' : ''}" id="cvInspect" aria-pressed="${INS.on}" style="height:34px;padding:0 14px;font-size:13px" title="Click any part of it and change it — Reskin rewrites its code">${ic('search')} Inspect &amp; edit</button>
         <button class="primary" id="cvAdd" style="height:34px;padding:0 14px;font-size:13px">Add to my site →</button>
+        <button class="ghost" id="cvBar" style="height:34px;padding:0 12px;font-size:13px" title="Put it in place of Reskin’s own menu (or drag it onto the top bar)">Use as Reskin’s menu</button>
         <button class="ghost cv-remove" id="cvRemove" style="height:34px;padding:0 12px;font-size:13px" title="Remove it from your Library">Remove</button></div>
         ${adoptBox('cvAdopt')}</div>
         <div class="bx-frame ${B.compDevice}" id="cvFrame"></div></div>
@@ -672,6 +673,7 @@ function renderCompView() {
     const b = $('cvInspect'); scrollBy({ top: b.getBoundingClientRect().top - y, behavior: 'instant' }); b.focus({ preventScroll: true });
   };
   $('cvRemove').onclick = () => removeComp(c.id);
+  $('cvBar').onclick = () => setAppBar(c.id);
   wireAdopt('cvAdopt');
   const showMain = v => { $('cvFrame').classList.remove('ins-on'); if (INS.on && !frozenInfo(c)) return insMount(c, $('cvFrame')); const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox'); f.srcdoc = v ? compBlockDoc(c, v.opts) : compDoc(c); $('cvFrame').replaceChildren(f); };
   showMain(B.compVar);

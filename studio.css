@@ -262,6 +262,29 @@ body,.bx-panel,.tile,.ctile,.ghost,.st-chip,.nd-node{transition:background-color
 .look-pill:focus-visible,.theme-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:700px){.look-pill{display:none}}
 
+/* a component in place of Reskin's own menu (appbar.js) */
+.app-bar{display:none;position:relative;flex:1 1 0;min-width:0;margin-right:8px;border-radius:12px}
+.app-bar-in{position:absolute;left:0;right:0;top:0;overflow:hidden;border-radius:inherit;z-index:24}
+.app-bar iframe{position:absolute;border:0;background:transparent;transform-origin:0 0;color-scheme:normal}
+.top.has-bar>.logo,.top.bar-links>.tabs{display:none}
+.top.has-bar>.tabs{margin:0 12px 0 0;flex:none}
+.top.has-bar>.app-bar{display:block}
+.top.bar-wait>.app-bar{display:block;position:absolute;visibility:hidden;left:28px;right:28px;height:0;overflow:hidden}
+.bar-back{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);display:grid;place-items:center;margin-right:8px;flex:none;padding:0}
+.bar-back[hidden]{display:none}
+.bar-back svg{width:16px;height:16px}
+.bar-back:hover{border-color:var(--ink)}
+.bar-back:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bar-drop{display:none}
+body.carrying .top{position:relative}
+body.carrying .app-bar iframe{pointer-events:none}
+body.carrying .bar-drop{position:absolute;inset:4px 8px;z-index:30;display:grid;place-items:center;border:2px dashed color-mix(in srgb,var(--accent) 60%,transparent);border-radius:12px;color:transparent;font-size:14px;font-weight:600;pointer-events:none}
+body.carrying .top.bar-over .bar-drop{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff)}
+.carry-ghost.bar span{opacity:0}
+/* room for its links: your email goes first, then it gets a row of its own */
+@media (max-width:1200px){.top.has-bar>.acct span[title]{display:none}}
+@media (max-width:900px){.top.has-bar{flex-wrap:wrap;row-gap:8px}.top.has-bar>.app-bar{order:4;flex:1 0 100%;margin:0}.top.has-bar>.acct{margin-left:auto}.top.has-bar>.tabs{margin:0}}
+
 /* Library: category sidebar */
 .lib-split{display:grid;grid-template-columns:230px minmax(0,1fr);gap:18px;align-items:start}
 .lib-cats{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;display:grid;gap:1px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px}
@@ -447,7 +470,7 @@ body.in-studio{overflow:hidden}
 body.in-studio .top{max-width:none;padding:10px 16px}
 body.in-studio .results{max-width:none;margin:0;padding:0 12px 12px}
 body.in-studio .banner:empty{display:none}
-.ws{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;height:calc(100vh - 68px);height:calc(100dvh - 68px)}
+.ws{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;height:calc(100vh - var(--top-h,56px) - 12px);height:calc(100dvh - var(--top-h,56px) - 12px)}
 .ws-scrim{display:none}
 .ws-side{display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .ws-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin:10px;padding:3px;border-radius:11px;background:var(--chip);flex:none}
@@ -529,7 +552,7 @@ body.in-studio .toast-stack{bottom:92px}
 }
 @media (max-width:640px){
   body.in-studio{display:flex;flex-direction:column;height:100dvh}
-  body.in-studio .top{padding:8px 12px;gap:8px}
+  body.in-studio .top{padding:8px 12px;gap:8px;width:100%;box-sizing:border-box}
   body.in-studio .results{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 8px 8px;width:100%;box-sizing:border-box}
   body.in-studio #studioView{flex:1;min-height:0}
   .ws{height:100%}

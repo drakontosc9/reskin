@@ -412,7 +412,11 @@ function closeGear() {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeGear(); closeGrab(); closeCtx(); } });
 
 /* ------------------------------------------------------------------ 4. the app wears your style */
-const APP_LOOK = { on: store.get('reskin.wear', true) };
+// on: the "Page style" button. rest: the style night mode set aside — only that one: choosing another is worn as usual.
+// (The old setting, reskin.wear, isn't read: night mode used to switch it off for good.)
+const APP_LOOK = { on: store.get('reskin.pageStyle', true), rest: store.get('reskin.restStyle', null) };
+const wearing = (look, s) => !!(s && s.pal && look.on && look.rest !== s.id);
+function restStyle(id) { if (APP_LOOK.rest !== id) { APP_LOOK.rest = id; store.set('reskin.restStyle', id); } }
 function familyOf(s, which) {
   if (s.font && s.font[which]) return s.font[which];
   const parts = String(s.fontLabel || '').split(' + ');
@@ -433,7 +437,8 @@ function wearStyle(s) {
   const keys = ['--bg', '--panel', '--ink', '--muted', '--line', '--accent', '--accent-ink', '--chip', '--accent-soft', '--field', '--well', '--stage', 'color-scheme', '--font-b', '--font-d',
     '--btn-r', '--btn-shadow', '--btn-w', '--btn-tt', '--btn-ls', '--btn-bw', '--app-r', '--head-w', '--head-ls', '--head-tt', '--ease', '--dur'];
   const clear = () => { keys.forEach(k => r.removeProperty(k)); body.classList.remove('wearing', 'mo-lift', 'mo-grow', 'mo-glow', 'mo-color'); const f = $('appFaces'); if (f) f.innerHTML = ''; };
-  if (!s || !APP_LOOK.on || !s.pal) { clear(); worn = null; updateLookBtn(s); return; }
+  if (!wearing(APP_LOOK, s)) { clear(); worn = null; updateLookBtn(s); return; }
+  if (B.project && B.project.style.id === s.id) restStyle(null);   // another style is on the page now
   const T = designTokens(s);
   const p = (typeof withOverrides === 'function' ? withOverrides(s) : s).pal || s.pal;
   const col = x => (x && String(x).trim()) || null, css = x => Array.isArray(x) ? Cx.css(x) : col(x);
@@ -507,8 +512,9 @@ function wearStyle(s) {
 function updateLookBtn(s) {
   const b = $('lookBtn'); if (!b) return;
   b.hidden = !(B.project && (state.view === 'studio'));
-  b.setAttribute('aria-pressed', String(APP_LOOK.on));
-  b.title = APP_LOOK.on ? 'Reskin is wearing your page’s style — click for Reskin’s own look' : 'Let Reskin wear your page’s style';
+  const on = wearing(APP_LOOK, s);
+  b.setAttribute('aria-pressed', String(on));
+  b.title = on ? 'Reskin is wearing your page’s style — click for Reskin’s own look' : 'Let Reskin wear your page’s style';
 }
 
 /* ------------------------------------------------------------------ night mode */
@@ -528,8 +534,8 @@ prefersDark.addEventListener('change', e => { if (!store.get('reskin.theme', nul
 function toggleTheme() {
   const t = themeNow() === 'dark' ? 'light' : 'dark';
   setTheme(t, true);
-  // while Reskin wears your page's colours the theme can't show: hand it back to Reskin's own look
-  if (worn && APP_LOOK.on) { APP_LOOK.on = false; store.set('reskin.wear', false); wearStyle(null); toast(`Night mode ${t === 'dark' ? 'on' : 'off'} — “Page style” puts your page’s look back on Reskin`, 4000); }
+  // while Reskin wears your page's colours the theme can't show: hand it back to Reskin's own look, until another style is chosen
+  if (worn) { restStyle(worn); wearStyle(state.view === 'studio' && B.project ? B.project.style : null); toast(`Night mode ${t === 'dark' ? 'on' : 'off'} — choose a style, or press “Page style”, to put your page’s look back on Reskin`, 5000); }
 }
 // previews (the full-page modal) dress the app too
 {
@@ -1110,7 +1116,10 @@ document.addEventListener('keydown', e => {
   $('results').hidden = true;
   updateSavedCount();
   const lb = $('lookBtn');
-  if (lb) lb.onclick = () => { APP_LOOK.on = !APP_LOOK.on; store.set('reskin.wear', APP_LOOK.on); wearStyle(B.project && state.view === 'studio' ? B.project.style : null); };
+  if (lb) lb.onclick = () => {
+    const s = B.project && state.view === 'studio' ? B.project.style : null;
+    APP_LOOK.on = !wearing(APP_LOOK, s); store.set('reskin.pageStyle', APP_LOOK.on); restStyle(null); wearStyle(s);
+  };
   setTheme(themeNow());
   $('themeBtn').onclick = toggleTheme;
   // a project already exists: Studio is home

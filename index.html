@@ -266,21 +266,24 @@
     .modal{padding:0}.mbar{border-radius:0}.mstage{border-radius:0}
   }
 </style>
-<link rel="stylesheet" href="builder.css?v=20261130b">
-<link rel="stylesheet" href="studio.css?v=20261130b">
-<link rel="stylesheet" href="inspect.css?v=20261130b">
-<link rel="stylesheet" href="pages.css?v=20261130b">
+<link rel="stylesheet" href="builder.css?v=20261130c">
+<link rel="stylesheet" href="studio.css?v=20261130c">
+<link rel="stylesheet" href="inspect.css?v=20261130c">
+<link rel="stylesheet" href="pages.css?v=20261130c">
 </head>
 <body>
 <header class="top">
   <div class="logo"><i></i>reskin</div>
+  <div class="app-bar" id="appBar"></div>
   <div class="tabs" id="tabs">
     <button data-view="all" class="on">Explore</button>
     <button data-view="studio">Studio</button>
     <button data-view="library">Library <span id="savedCount"></span></button>
   </div>
   <button class="look-pill" id="lookBtn" hidden aria-pressed="true" title="Reskin is wearing your page’s style">Page style</button>
+  <button class="bar-back" id="barBack" type="button" hidden title="Bring back Reskin’s own menu" aria-label="Bring back Reskin’s own menu"></button>
   <button class="theme-btn" id="themeBtn" type="button" aria-label="Night mode" aria-pressed="false" title="Night mode"><span aria-hidden="true"></span></button>
+  <div class="bar-drop" aria-hidden="true">Make it Reskin’s menu</div>
 </header>
 
 <section class="intro">
@@ -355,7 +358,7 @@
 <!-- Asset version: bump ?v= on every deploy, so a fresh page never runs scripts the browser cached from the last one
      (GitHub Pages lets browsers keep files for 10 minutes). #toast stays for scripts cached before the message stack. -->
 <div id="toast" hidden></div>
-<script src="storage.js?v=20261130b"></script>
-<script>startReskin('20261130b', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'grab', 'fix', 'pages', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
+<script src="storage.js?v=20261130c"></script>
+<script>startReskin('20261130c', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'grab', 'fix', 'pages', 'appbar', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
 </body>
 </html>

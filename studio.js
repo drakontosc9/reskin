@@ -133,10 +133,42 @@ function __rkElem(D) {
   // pointed at just now: a hover effect may be playing (or still ending)
   var hovAt = -1e9;
   ['mousemove', 'mouseout'].forEach(function (t) { document.addEventListener(t, function () { hovAt = performance.now(); }, { capture: true, passive: true }); });
+  // ---- it's Reskin's own menu (appbar.js): anything clickable that says where it goes asks to go there.
+  // The words are compared without spaces, once or repeated (a hover effect often holds them twice).
+  var appAt = null, appShown = null;   // where you are · what the component was last told (or chosen in it)
+  function goesTo(el) {
+    var t = (el.textContent || '').replace(/\s+/g, '').toLowerCase();
+    for (var i = 0; t && i < D.app.length; i++) if (t.split(D.app[i].text.replace(/\s+/g, '').toLowerCase()).join('') === '') return D.app[i];
+    return null;
+  }
+  function appLinks() {   // marks where you are, and says which places can be reached right now
+    var can = {}, here = null;
+    document.querySelectorAll('a,button,[role=menuitem],[role=tab],[role=link],[role=button]').forEach(function (el) {
+      var g = goesTo(el); if (!g || !g.main) return;
+      var r = el.getBoundingClientRect(), at = g.view === appAt;
+      if (shown(el) && r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) { can[g.view] = 1; if (at && !here) here = el; }
+      if (at !== (el.getAttribute('data-rk-at') === '1')) { if (at) { el.setAttribute('data-rk-at', '1'); el.setAttribute('aria-current', 'page'); } else { el.removeAttribute('data-rk-at'); el.removeAttribute('aria-current'); } }
+    });
+    // a menu that lights up what you choose (a sliding pill) only knows about clicks: give it one, unless it opens something
+    if (here && appShown !== appAt) { appShown = appAt; if (!here.hasAttribute('aria-haspopup') && !here.hasAttribute('aria-expanded')) here.click(); }
+    return Object.keys(can).length;
+  }
+  if (D.app) {
+    var ast = document.createElement('style'); ast.textContent = '[data-rk-at]{text-decoration:underline!important;text-decoration-thickness:2px!important;text-underline-offset:.4em!important}';
+    (document.head || document.documentElement).appendChild(ast);
+    addEventListener('click', function (e) {
+      for (var el = e.target; el && el.nodeType === 1 && el !== document.body; el = el.parentElement) {
+        var g = goesTo(el); if (!g) break;   // the words around it are more than a place's name
+        if (partOf(el) === el) { if (el.closest('a[href]')) e.preventDefault(); if (e.isTrusted) { appShown = g.view; parent.postMessage({ rkApp: g.view }, '*'); } return; }
+      }
+    }, true);
+    addEventListener('message', function (e) { if (e.source === parent && e.data && 'rkAppAt' in e.data) { appAt = e.data.rkAppAt; report(); } });
+  }
   var last = '';
   function report() {
     var b = box(), de = document.documentElement;
     var msg = { rkE: D.id, box: b, bg: BG, err: window.__reskinErr || null, sw: de.scrollWidth, sh: de.scrollHeight, vw: innerWidth, vh: innerHeight };
+    if (D.app) msg.links = appLinks();
     if (D.mode === 'crop') msg.hov = document.documentElement.matches(':hover') || performance.now() - hovAt < 1500;
     var k = JSON.stringify(msg); if (k !== last) { last = k; parent.postMessage(msg, '*'); }
   }
@@ -1355,7 +1387,7 @@ function elemDoc(c, e, mode, act, edit, pick) {
     ? '<style>html{overflow:hidden!important}html,body{background:transparent!important}</style>'
     : '<style>html{overflow:hidden!important}</style>';
   const links = (e.links || []).map(l => ({ path: l.path, label: l.label }));
-  return injectEnd(html, css + `<script>${edit && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e) : null, edit: !!edit, fix: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
+  return injectEnd(html, css + `<script>${edit && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e, e.app ? e.app.model : undefined) : null, app: e.app ? e.app.goes : null, edit: !!edit, fix: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
 }
 /* ---- a navigation bar from the Library standing in for the site's own ----
    Navish by structure only: a <nav> / role=navigation in it, or a setting that is a list of links. */
@@ -1385,8 +1417,8 @@ function isNavish(c) {
   return !!linkListProp(c);
 }
 // a navigation component's settings, filled from the site: its list of links, and its brand / call to action if it names them
-function navPropsFor(c) {
-  const m = state.model, out = {}, done = { links: false, brand: false, cta: false };
+function navPropsFor(c, m = state.model) {
+  const out = {}, done = { links: false, brand: false, cta: false };
   const P = parseProps(c); if (!P || !m) return { props: out, done };
   const L = linkListProp(c);
   if (L && L.fillable && m.nav.length) {
@@ -1407,8 +1439,8 @@ function navPropsFor(c) {
   return { props: out, done };
 }
 // what the frame fills in itself, for whatever the settings didn't cover
-function navFillFor(c, e) {
-  const m = state.model; if (!m) return null;
+function navFillFor(c, e, m = state.model) {
+  if (!m) return null;
   const d = e.navFill || {};
   return { links: d.links ? [] : m.nav.slice(0, 8), brand: d.brand ? null : m.brand || null, cta: d.cta ? null : m.navCta || null };
 }
@@ -1552,7 +1584,7 @@ function renderFilm() {
     th.prepend(f); fit(); new ResizeObserver(fit).observe(th);
     const use = () => {
       if (st.live) { openModal(st); return; }
-      p.style = st; saveProject();
+      p.style = st; saveProject(); restStyle(null);   // chosen, even if it's the one night mode set aside
       strip.querySelectorAll('.film-item').forEach(x => x.classList.toggle('on', x.dataset.id === st.id));
       $('filmSave').innerHTML = saveLabel(isSaved(st), true);
       if (typeof wearStyle === 'function') wearStyle(st);
@@ -1945,7 +1977,7 @@ function startCarry(c, x, y, opts) {
   let seen = false; try { seen = !!localStorage.getItem('reskin.carryTip'); localStorage.setItem('reskin.carryTip', '1'); } catch {}
   if (seen) return carryListen();
   const h = CARRY.hint = document.createElement('div'); h.className = 'carry-hint';
-  h.innerHTML = '<b>Edges add</b> next to what’s there (a dashed + shows where) · the <b>middle</b> of a button or component <b>replaces</b> it · between sections: <b>a full-width row</b> · <kbd>Esc</kbd> to cancel';
+  h.innerHTML = '<b>Edges add</b> next to what’s there (a dashed + shows where) · the <b>middle</b> of a button or component <b>replaces</b> it · between sections: <b>a full-width row</b> · on Reskin’s <b>top bar</b>: its new menu · <kbd>Esc</kbd> to cancel';
   document.body.appendChild(h); setTimeout(() => h.classList.add('fade'), 6000);
   carryListen();
 }
@@ -1962,7 +1994,8 @@ function carryMove(e) {
   moveGhost(e.clientX, e.clientY);
   const r = stageRect(), on = r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   CARRY.at = on ? { x: e.clientX - r.left, y: e.clientY - r.top } : null;
-  if (CARRY.ghost) CARRY.ghost.classList.toggle('over', !!on);
+  CARRY.bar = !on && overAppBar(e.clientX, e.clientY);
+  if (CARRY.ghost) { CARRY.ghost.classList.toggle('over', !!on); CARRY.ghost.classList.toggle('bar', CARRY.bar); }
   stPost({ rkCarry: CARRY.at });
   // near the top or bottom of the stage, the page scrolls by itself
   const EDGE = 70; CARRY.scroll = on ? (CARRY.at.y < EDGE ? -Math.ceil((EDGE - CARRY.at.y) / 5) : CARRY.at.y > r.height - EDGE ? Math.ceil((CARRY.at.y - (r.height - EDGE)) / 5) : 0) : 0;
@@ -1988,6 +2021,7 @@ function carryUp(e) {
     }
     carryMove(e); e.stopPropagation(); eatAppClick();
   }
+  if (CARRY.bar) { const id = CARRY.id; stPost({ rkCarry: null }); S.drag = null; endCarry(); return setAppBar(id); }
   if (CARRY.at) {
     CARRY.scroll = 0; clearInterval(CARRY.iv); CARRY.drop = CARRY.at;
     if (CARRY.ghost) CARRY.ghost.classList.add('landing');
@@ -2006,8 +2040,8 @@ function endCarry() {
   clearInterval(CARRY.iv); CARRY.scroll = 0;
   if (CARRY.ghost) CARRY.ghost.remove(); if (CARRY.hint) CARRY.hint.remove();
   document.querySelectorAll('.st-chip.armed').forEach(x => x.classList.remove('armed'));
-  document.body.classList.remove('carrying'); stPost({ rkNavish: false });
-  CARRY.id = CARRY.ghost = CARRY.hint = CARRY.at = CARRY.drop = null; CARRY.ready = false; CARRY.sticky = false;
+  document.body.classList.remove('carrying'); overAppBar(-1, -1); stPost({ rkNavish: false });
+  CARRY.id = CARRY.ghost = CARRY.hint = CARRY.at = CARRY.drop = null; CARRY.ready = false; CARRY.sticky = false; CARRY.bar = false;
 }
 // press and hold (or press and move) on a card to pick it up; a plain click goes to onClick(event)
 function makeCarryable(el, c, onClick) {
