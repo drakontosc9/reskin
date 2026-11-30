@@ -266,10 +266,10 @@
     .modal{padding:0}.mbar{border-radius:0}.mstage{border-radius:0}
   }
 </style>
-<link rel="stylesheet" href="builder.css?v=20261129d">
-<link rel="stylesheet" href="studio.css?v=20261129d">
-<link rel="stylesheet" href="inspect.css?v=20261129d">
-<link rel="stylesheet" href="pages.css?v=20261129d">
+<link rel="stylesheet" href="builder.css?v=20261130a">
+<link rel="stylesheet" href="studio.css?v=20261130a">
+<link rel="stylesheet" href="inspect.css?v=20261130a">
+<link rel="stylesheet" href="pages.css?v=20261130a">
 </head>
 <body>
 <header class="top">
@@ -315,7 +315,7 @@
   </div>
 
   <div class="run-row">
-    <input id="base" placeholder="Your site's URL, so relative images load (optional) — e.g. https://mysite.com/">
+    <input id="base" placeholder="Your site's link, so its images, videos and interactive parts load (optional) — e.g. https://mysite.com/">
     <button class="primary accent" id="gen">Generate styles <span>→</span></button>
   </div>
   <p class="hint">Everything runs in a locked sandbox in your browser — nothing is uploaded. Tip: drop a saved page together with its <code>_files</code> folder so its CSS and images load. Ctrl + Enter to generate.</p>
@@ -355,7 +355,7 @@
 <!-- Asset version: bump ?v= on every deploy, so a fresh page never runs scripts the browser cached from the last one
      (GitHub Pages lets browsers keep files for 10 minutes). #toast stays for scripts cached before the message stack. -->
 <div id="toast" hidden></div>
-<script src="storage.js?v=20261129d"></script>
-<script>startReskin('20261129d', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'grab', 'pages', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
+<script src="storage.js?v=20261130a"></script>
+<script>startReskin('20261130a', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'grab', 'fix', 'pages', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
 </body>
 </html>

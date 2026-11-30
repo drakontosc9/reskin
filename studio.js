@@ -17,6 +17,10 @@ const S = {
   tab: 'add',          // the side panel: add | sections | styles
   sec: null,           // the section you're working on
   look: 'edit',        // the stage: edit | try (links work) | code
+  live: null,          // the stage's frame, once it's ready to be updated in place
+  html: '',            // what it's showing
+  stageKey: '',        // and which page of which project that is
+  edits: [],
   matched: null,       // design already applied to the page on import
   mode: 'edit',        // (kept for older code paths in builder.js / shell.js)
 }
@@ -34,7 +38,7 @@ function projectEdits() {
   return p.edits;
 }
 const editById = id => (B.project && B.project.edits || []).find(e => e.id === id);
-const sameAddr = (a, b) => a && b && a.scope === b.scope && a.kind === b.kind && a.idx === b.idx;
+const sameAddr = (a, b) => a && b && a.scope === b.scope && a.kind === b.kind && a.idx === b.idx && (a.path || '') === (b.path || '');
 function blockLabel(id) { const b = B.project.blocks.find(x => x.id === id); return b ? b.label : 'that part'; }
 
 /* ------------------------------------------------------------------ code that runs inside the page */
@@ -173,8 +177,11 @@ function __rkElem(D) {
     document.querySelectorAll('[data-rk-linked]').forEach(function (x) { x.removeAttribute('data-rk-linked'); });
     if (on) LINKS.forEach(function (l) { var el = resolve(l); if (el) el.setAttribute('data-rk-linked', ''); });
   }
+  document.addEventListener('click', function () { parent.postMessage({ rkElClick: D.id }, '*'); }, true);   // so the page knows which section you're in
   addEventListener('message', function (e) {
     var d = e.data || {};
+    if (d.rkFix && FX) FX.on(d.rkFix);
+    if (d.rkReport) { last = ''; report(); }   // it was moved: the page wants its size again
     if (d.rkListParts) {
       var seen = [], parts = [], all = document.body ? document.body.getElementsByTagName('*') : [];
       for (var i = 0; i < all.length && parts.length < 40; i++) {
@@ -190,6 +197,8 @@ function __rkElem(D) {
     if (d.rkPickParent) { var cur = resolve(d.rkPickParent), up = cur && cur.parentElement; if (up && up !== document.body && up !== document.documentElement) parent.postMessage({ rkInnerPick: { id: D.id, path: pathOf(up), label: labelOf(up), detail: true, cs: snap(up) } }, '*'); }
     if (d.rkInnerSet) { var it = d.rkInnerSet, at = -1; INNER.forEach(function (x, i) { if (x.path === it.path) at = i; }); if (at >= 0) INNER[at] = it; else INNER.push(it); applyInner(it); }
   });
+  // "Something isn't right" (fix.js): finds and fixes problems in here too
+  var FX = D.fix && window.__rkFix ? __rkFix({ inside: true, addr: function (el) { return { path: pathOf(el), label: labelOf(el) }; }, find: resolve, post: function (m) { parent.postMessage(m, '*'); } }) : null;
   // "Edit in detail": any part can be chosen (not just clickable ones), and its edits are applied here
   var INNER = D.inner || [];
   function detailOf(el) { if (el.closest && el.closest('svg')) return el.closest('svg'); return el; }
@@ -407,6 +416,14 @@ function __rkElem(D) {
 // the page runtime: applies edits (bento tiles, swapped buttons), runs click actions,
 // and (in the editor) lets you pick / drop onto parts of the page
 function __rkStudio(EDITS, MODE, IC) {
+  // what came with the page (an update swaps it); what's drawn on top of it is marked data-rk-ui and stays
+  var ownNode = function (x) { return !x.hasAttribute('data-rk-ui') && !/^(META|TITLE|BASE|SCRIPT)$/.test(x.tagName); };
+  var HEAD = Array.prototype.filter.call(document.head.children, ownNode), OLD = {}, PARK = null, FX = null, SMALL = null;
+  // move something without restarting the frames in it, where the browser can
+  function put(box, node, ref) {
+    if (box.moveBefore && box.isConnected && node.isConnected) try { box.moveBefore(node, ref || null); return; } catch (x) {}
+    box.insertBefore(node, ref || null);
+  }
   IC = IC || {};   // Reskin's icons for the toolbar drawn on your page (icons.js lives in the app, not in this page)
   var KINDS = { button: 'a.btn,button.btn,.btns a', link: 'ul a', image: 'img', heading: 'h1,h2,h3', text: 'p,blockquote', card: 'article.card,figure.quote,.list li:not(.rk-li)' };
   var ORDER = ['button', 'link', 'image', 'heading', 'text', 'card'], ONLY = null;
@@ -416,9 +433,31 @@ function __rkStudio(EDITS, MODE, IC) {
     if (scope === 'footer') return document.querySelector('footer');
     return document.querySelector('.rk-block[data-block="' + scope + '"]');
   }
+  // put on the page by Reskin: not counted when saying where something is, so adding more never points it elsewhere
+  function added(el) { return /(^|\s)(rk-e|rk-li|rk-bento-row|rk-pair)(\s|$)/.test(el.getAttribute('class') || ''); }
+  function sigOf(el) { return el.tagName.toLowerCase() + (el.getAttribute('class') || '').split(/\s+/).filter(function (c) { return c && !/^rk-/.test(c); }).map(function (c) { return '.' + c; }).join(''); }
+  // where any element is: what kind it is and which one, or else its place in its section
+  function addrOf(el) {
+    var sc = scopeOf(el), r = sc && root(sc); if (!r || el.closest('.rk-e,.rk-bento-row')) return null;
+    if (el === r) return { scope: sc, kind: 'section', idx: 0 };
+    for (var i = 0; i < ORDER.length; i++) if (el.matches(KINDS[ORDER[i]])) { var at = Array.prototype.indexOf.call(r.querySelectorAll(KINDS[ORDER[i]]), el); if (at >= 0) return { scope: sc, kind: ORDER[i], idx: at }; }
+    var parts = [];
+    for (var x = el; x && x !== r; x = x.parentElement) {
+      var n = 1; for (var s = x.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === x.tagName && !added(s)) n++;
+      parts.unshift(x.tagName.toLowerCase() + ':nth-of-type(' + n + ')');
+    }
+    return { scope: sc, kind: 'node', idx: 0, path: parts.join('>'), sig: sigOf(el) };
+  }
   function find(t) {
     var r = root(t.scope); if (!r) return null; if (t.kind === 'section') return r;
-    if (t.kind === 'node') { try { return t.path ? r.querySelector(':scope>' + t.path) : r; } catch (e) { return null; } }
+    if (t.kind === 'node') {
+      var el = r;
+      (t.path ? t.path.split('>') : []).forEach(function (s) {
+        var m = /^([\w-]+):nth-of-type\((\d+)\)$/.exec(s), n = m ? +m[2] : 0;
+        el = el && m ? Array.prototype.filter.call(el.children, function (k) { return k.tagName.toLowerCase() === m[1] && !added(k); })[n - 1] || null : null;
+      });
+      return el && (!t.sig || t.sig === sigOf(el)) ? el : null;   // a different style can have something else there: leave that alone
+    }
     return r.querySelectorAll(KINDS[t.kind])[t.idx] || null;
   }
   function scopeOf(el) {
@@ -453,7 +492,8 @@ function __rkStudio(EDITS, MODE, IC) {
     return null;
   }
   function frame(id, doc, title) {
-    var f = document.createElement('iframe');
+    if (OLD[id] && OLD[id].f._doc === doc) return OLD[id].f;   // nothing in it changed: the one that's already running
+    var f = document.createElement('iframe'); f._doc = doc;
     f.setAttribute('data-rke', id); f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox'); f.title = title;
     f.style.cssText = 'position:absolute;left:0;top:0;border:0;background:transparent;transform-origin:0 0;color-scheme:normal';
     f.srcdoc = doc; return f;
@@ -491,7 +531,7 @@ function __rkStudio(EDITS, MODE, IC) {
   }
   // nothing showed (needs a prop, crashed, offline): say so in the editor; on the real site, step aside
   function empty(k, why) {
-    if (k.seen || k.emptyShown) return; k.emptyShown = true;
+    if (k.seen || k.emptyShown || k.gone) return; k.emptyShown = true;
     if (k.mode === 'crop') { k.wrap.style.display = 'none'; if (k.orig) k.orig.style.display = ''; if (MODE !== 'edit') return; }
     var host = k.mode === 'crop' ? k.wrap : k.tile; if (!host) return;
     if (MODE !== 'edit') { k.tile.style.display = 'none'; return; }
@@ -574,13 +614,27 @@ function __rkStudio(EDITS, MODE, IC) {
     var r = el.getBoundingClientRect();
     w.style.cssText = 'display:inline-block;position:relative;overflow:hidden;vertical-align:middle;margin:-' + PAD + 'px;visibility:hidden;width:' + Math.round(r.width + 2 * PAD) + 'px;height:' + Math.round(r.height + 2 * PAD) + 'px';
     var f = frame(e.id, e.doc, 'component'); f.style.width = CROP_W + 'px'; f.style.height = CROP_H + 'px';
-    w.appendChild(f); var k = F[e.id] = { mode: 'crop', f: f, wrap: w, orig: e.mode === 'replace' ? el : null, menu: e.mode !== 'replace' && e.target.scope === 'nav' };
+    if (f.isConnected) PARK.appendChild(w);
+    put(w, f); var k = F[e.id] = { mode: 'crop', f: f, wrap: w, orig: e.mode === 'replace' ? el : null, menu: e.mode !== 'replace' && e.target.scope === 'nav' };
+    var was = OLD[e.id] && OLD[e.id].f === f && OLD[e.id].k;
+    if (was) { k.seen = was.seen; ['width', 'height', 'visibility'].forEach(function (p) { w.style[p] = was.wrap.style[p]; }); if (f.contentWindow) f.contentWindow.postMessage({ rkReport: true }, '*'); }
     setTimeout(function () { empty(k); }, WAIT);
     return w;
   }
   function tileFrame(id, doc, tile, auto, row) {
-    var f = frame(id, doc, 'component'); tile.appendChild(f);
-    var k = F[id] = { mode: 'fit', f: f, tile: tile, s: 1, adj: 0, auto: auto, stage: row ? 1 : 0 };
+    var f = frame(id, doc, 'component'), e = byId[id]; put(tile, f);
+    var k = F[id] = { mode: 'fit', f: f, tile: tile, s: 1, adj: 0, auto: auto, stage: row ? 1 : 0, look: e ? JSON.stringify([e.layout, e.width, e.mode === 'beside']) : '' };
+    var was = OLD[id] && OLD[id].f === f && OLD[id].k;
+    if (was) {
+      k.seen = was.seen;
+      if (was.look === k.look) {   // the same size as before: keep how it was fitted, so it doesn't jump
+        ['s', 'adj', 'stage', 'vw', 'vh'].forEach(function (p) { k[p] = was[p]; });
+        if (auto) { tile.className = tile.className.replace(/\brk-[cr]\d\b/g, '').trim() + ' ' + (was.tile.className.match(/\brk-[cr]\d\b/g) || []).join(' '); tile.style.setProperty('--rkc', was.tile.style.getPropertyValue('--rkc')); }
+        if (was.bar) tile.style.height = was.tile.style.height;
+        tile.style.background = was.tile.style.background;
+      }
+      if (f.contentWindow) f.contentWindow.postMessage({ rkReport: true }, '*');
+    }
     setTimeout(function () { empty(k); }, WAIT);
     if (window.ResizeObserver) new ResizeObserver(function () { fit(k); }).observe(tile);
     setTimeout(function () { fit(k); }, 0);
@@ -609,7 +663,6 @@ function __rkStudio(EDITS, MODE, IC) {
 
   // ---- apply the edits (find every target first, so replacing one doesn't shift the others)
   var byId = {};
-  EDITS.forEach(function (e) { e._el = find(e.target); byId[e.id] = e; });
   function setText(el, t) {
     if (!el.children.length) { el.textContent = t; return; }
     var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), best = null, n;
@@ -624,7 +677,7 @@ function __rkStudio(EDITS, MODE, IC) {
     var pair = anchor.parentElement && anchor.parentElement.classList.contains('rk-pair') ? anchor.parentElement : null;
     if (!pair) {
       pair = document.createElement('div'); pair.className = 'rk-pair' + (anchor.classList.contains('rk-navbar') ? ' rk-pair-bar' : '');
-      anchor.parentNode.insertBefore(pair, anchor); pair.appendChild(anchor);
+      anchor.parentNode.insertBefore(pair, anchor); put(pair, anchor);
       if (anchor.style.position === 'sticky') { pair.style.position = 'sticky'; pair.style.top = '0'; anchor.style.position = ''; }
     }
     var h = Math.round(anchor.getBoundingClientRect().height) || parseInt(anchor.style.height, 10) || 64;
@@ -634,10 +687,16 @@ function __rkStudio(EDITS, MODE, IC) {
     pair.insertBefore(tile, e.side === 'left' ? anchor : anchor.nextSibling);
     tileFrame(e.id, e.doc, tile, false).bar = true;
   }
-  EDITS.forEach(function (e) {
+  function applyEdit(e) {
     if (e.mode === 'beside') { besideTile(e); return; }
     var el = e._el; if (!el) return;
     if (e.mode === 'text') { setText(el, e.text || ''); return; }
+    if (e.mode === 'style' && e.max) {   // only on screens up to this wide
+      el.setAttribute('data-rk-s', ((el.getAttribute('data-rk-s') || '') + ' ' + e.id).trim());
+      if (!SMALL) { SMALL = document.createElement('style'); SMALL.setAttribute('data-rk-ui', ''); document.head.appendChild(SMALL); }
+      SMALL.textContent += '@media (max-width:' + (+e.max) + 'px){[data-rk-s~="' + e.id + '"]{' + Object.keys(e.style || {}).map(function (k) { return k + ':' + String(e.style[k]).replace(/[{}<>;]/g, '') + '!important'; }).join(';') + '}}\n';
+      return;
+    }
     if (e.mode === 'style') { Object.keys(e.style || {}).forEach(function (k) { if (e.style[k] !== '' && e.style[k] != null) el.style.setProperty(k, e.style[k], 'important'); }); return; }
     if (e.mode === 'hide') {
       if (MODE === 'edit') { el.style.opacity = '.28'; el.style.outline = '2px dashed #9a948b'; el.title = 'Hidden on your site — right-click to show it again'; }
@@ -645,13 +704,16 @@ function __rkStudio(EDITS, MODE, IC) {
       return;
     }
     if (e.doc && e.inline) {
-      var w = cropFrame(e, el), row = el.parentNode, put = w, at = el;
+      var w = cropFrame(e, el), row = el.parentNode, item = null, at = el;
       // next to a link in a menu: an item of its own, so it's spaced like the others
-      if (e.mode !== 'replace' && row && row.tagName === 'LI') { put = document.createElement('li'); put.className = 'rk-li'; put.appendChild(w); at = row; row = row.parentNode; }
+      if (e.mode !== 'replace' && row && row.tagName === 'LI') { item = document.createElement('li'); item.className = 'rk-li'; at = row; row = row.parentNode; }
       // a tall component in a row of buttons shouldn't stretch its neighbours
       if (row && row.nodeType === 1 && /flex|grid/.test(getComputedStyle(row).display)) row.style.alignItems = 'center';
-      if (e.mode === 'replace') { row.insertBefore(w, el); el.style.display = 'none'; el.__rkIn = w; }
-      else row.insertBefore(put, e.mode === 'before' ? shown(at) : at.nextSibling);
+      if (e.mode === 'replace') { put(row, w, el); el.style.display = 'none'; el.__rkIn = w; }
+      else {
+        var ref = e.mode === 'before' ? shown(at) : at.nextSibling;
+        if (item) { row.insertBefore(item, ref); put(item, w); } else put(row, w, ref);
+      }
     } else if (e.doc) {
       var L = e.layout || { flow: true, size: 'auto' };
       var tile = document.createElement('div');
@@ -681,7 +743,14 @@ function __rkStudio(EDITS, MODE, IC) {
       if (e.mode === 'replace') { el.style.display = 'none'; el.__rkIn = tile; }
       tileFrame(e.id, e.doc, tile, L.flow && L.size === 'auto', L.flow && L.size === 'auto' && L.row);
     } else if (e.action) el.setAttribute('data-rk-edit', e.id);
-  });
+  }
+  function applyEdits() {
+    byId = {}; if (SMALL) SMALL.textContent = '';
+    EDITS.forEach(function (e) { e._el = find(e.target); byId[e.id] = e; });
+    if (FX) FX.after(find);
+    EDITS.forEach(applyEdit);
+  }
+  applyEdits();
 
   // ---- actions
   var pop = null;
@@ -779,7 +848,7 @@ function __rkStudio(EDITS, MODE, IC) {
 
   // ---- the stage: components work as they normally do; while something is dragged, the page shows
   //      exactly where it would land (replace a button · add it here · a new section between two)
-  function mk(cls) { var d = document.createElement('div'); d.className = cls; document.body.appendChild(d); return d; }
+  function mk(cls) { var d = document.createElement('div'); d.className = cls; d.setAttribute('data-rk-ui', ''); document.body.appendChild(d); return d; }
   var sst = document.createElement('style');
   sst.textContent = 'body.rk-dragging iframe{pointer-events:none!important}' +
     'body{padding-bottom:78px!important}' +   // room to scroll past the app's bottom bar
@@ -789,7 +858,7 @@ function __rkStudio(EDITS, MODE, IC) {
     '.rk-sec button:focus-visible{outline:2px solid #8fb1ff}.rk-sec svg{width:15px;height:15px}' +
     '.rk-sec-add{transform:translate(-50%,-50%);background:#2f6bff;padding:2px}' +
     '.rk-sec-ol{position:fixed;z-index:2147482999;pointer-events:none;border:2px solid rgba(47,107,255,.55);border-radius:3px}' +
-    'body.rk-dragging :is(.rk-sec,.rk-sec-ol){display:none!important}' +
+    'body.rk-dragging :is(.rk-sec,.rk-sec-ol),body.rk-fixing :is(.rk-sec,.rk-sec-ol,.rk-bar,.rk-rs,.rk-tag){display:none!important}' +
     '.rk-ol{position:fixed;z-index:2147483002;pointer-events:none;border:3px solid #2f6bff;border-radius:12px;background:rgba(47,107,255,.08);display:none;transition:left .1s,top .1s,width .1s,height .1s}' +
     '.rk-ol.rk-slot{display:grid;place-items:center;border:2px dashed #2f6bff;background:rgba(47,107,255,.2);border-radius:8px;transition:none}.rk-ol.rk-slot::before{content:"+";color:#fff;background:#2f6bff;border-radius:50%;width:20px;height:20px;font:700 16px/20px system-ui,sans-serif;text-align:center}' +
     '.rk-line{position:fixed;z-index:2147483002;pointer-events:none;height:4px;margin-top:-2px;border-radius:4px;background:#2f6bff;box-shadow:0 0 0 5px rgba(47,107,255,.16);display:none;transition:top .1s}' +
@@ -972,12 +1041,68 @@ function __rkStudio(EDITS, MODE, IC) {
     var bx = boxOf(ev.target);
     if (bx) { clearTimeout(barT); showBar(bx); } else { clearTimeout(barT); barT = setTimeout(hideBar, 350); }
   });
-  addEventListener('scroll', function () { if (barFor) { var r = barFor.el.getBoundingClientRect(); bar.style.top = barTop(r) + 'px'; if (barFor.editId) placeRs(barFor.el); } }, { passive: true });
+  addEventListener('scroll', function () { if (barFor) { var r = barFor.el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return hideBar(); bar.style.top = barTop(r) + 'px'; if (barFor.editId) placeRs(barFor.el); } }, { passive: true });
   bar.addEventListener('click', function (ev) {
     var b = ev.target.closest('button'); if (!b || !barFor || b.getAttribute('data-a') === 'move') return;
     var br = b.getBoundingClientRect();
     parent.postMessage({ rkTool: { action: b.getAttribute('data-a'), editId: barFor.editId || null, blockId: barFor.blockId || null, x: br.left, y: br.bottom + 4 } }, '*');
     hideBar();
+  });
+
+  // ---- a change to the page, made in place: the page's own parts are swapped, the components that didn't change keep
+  //      running, and you stay where you are. Nothing reloads.
+  PARK = mk('rk-park'); PARK.style.cssText = 'position:absolute;left:-99999px;top:0;width:1200px;height:0;overflow:hidden';
+  function update(d) {
+    if (editing) finishText(true);
+    if (MV) moveDone(false);
+    if (RS) resizeDone(false);
+    hideBar(); tag.style.display = 'none'; FX && FX.before();
+    var y = d.top != null ? d.top : scrollY, nd = new DOMParser().parseFromString(d.html, 'text/html'), comp = {};
+    OLD = {};
+    Object.keys(F).forEach(function (id) { var k = F[id]; k.gone = true; if (k.f.isConnected) { OLD[id] = { f: k.f, k: k }; put(PARK, k.f); } delete F[id]; });
+    var same = function (a, b) { return a.getAttribute('srcdoc') === b.getAttribute('srcdoc') && a.getAttribute('src') === b.getAttribute('src'); };
+    document.querySelectorAll('iframe[data-rk]').forEach(function (f) { comp[f.getAttribute('data-rk')] = f; put(PARK, f); });
+    // styles and fonts: the ones that are the same stay, so nothing is drawn without them
+    var left = HEAD.slice(), prev = null;
+    HEAD = Array.prototype.filter.call(nd.head.children, ownNode).map(function (n) {
+      var html = n.outerHTML, at = -1; left.forEach(function (o, i) { if (at < 0 && o.outerHTML === html) at = i; });
+      var el = at >= 0 ? left.splice(at, 1)[0] : document.importNode(n, true);
+      if (at < 0) document.head.insertBefore(el, prev ? prev.nextSibling : document.head.firstChild);
+      return (prev = el);
+    });
+    left.forEach(function (o) { o.remove(); });
+    // the page
+    nd.querySelectorAll('iframe[data-rk]').forEach(function (n) {
+      var id = n.getAttribute('data-rk'), o = comp[id]; if (!o || !same(o, n)) return;
+      var here = nd.createElement('span'); here.setAttribute('data-rk-keep', id); n.replaceWith(here);
+    });
+    Array.prototype.filter.call(document.body.children, ownNode).forEach(function (n) { n.remove(); });
+    var first = document.body.firstChild;
+    Array.prototype.filter.call(nd.body.children, ownNode).forEach(function (n) { document.body.insertBefore(document.importNode(n, true), first); });
+    document.querySelectorAll('[data-rk-keep]').forEach(function (h) { put(h.parentNode, comp[h.getAttribute('data-rk-keep')], h); h.remove(); });
+    EDITS = d.edits; applyEdits();
+    OLD = {}; PARK.replaceChildren();
+    scrollTo({ top: y, behavior: 'instant' });
+    placeSec(); if (FX) FX.mark();
+  }
+
+  // ---- "Something isn't right" (fix.js): here for the page, and passed on to the component it's about
+  FX = window.__rkFix ? __rkFix({ addr: addrOf, find: find, post: function (m) { if (!('rkFixHover' in m)) parent.postMessage(m, '*'); },
+    area: function (el) { return el.closest('.rk-block,header.nav,aside.side,footer'); },
+    areas: function () { return Array.prototype.filter.call(document.querySelectorAll('.rk-block,header.nav,aside.side,footer'), function (x) { return x.offsetHeight > 0; }); },
+    frames: function () { return Object.keys(F).filter(function (id) { return byId[id]; }).concat(Array.prototype.map.call(document.querySelectorAll('iframe.rk-comp'), function (f) { return f.getAttribute('data-rk'); })); } }) : null;
+  addEventListener('message', function (ev) {
+    var d = ev.data || {}, all = Array.prototype.slice.call(document.querySelectorAll('iframe[data-rke],iframe.rk-comp')), idOf = function (f) { return f.getAttribute('data-rke') || f.getAttribute('data-rk'); };
+    if (d.rkFix && FX && ev.source === parent) {
+      var q = d.rkFix, every = q.op === 'pick' || q.op === 'clear';
+      document.body.classList.toggle('rk-fixing', q.op !== 'clear'); if (q.op !== 'clear') hideBar();
+      if (!q.id || every) FX.on(q);
+      all.forEach(function (f) { if ((every || idOf(f) === q.id) && f.contentWindow) f.contentWindow.postMessage(d, '*'); });
+    } else if (('rkFixed' in d || 'rkFixSel' in d || 'rkFixHover' in d) && ev.source !== parent) {
+      var from = all.filter(function (f) { return f.contentWindow === ev.source; })[0]; if (!from) return;
+      if (d.rkFixHover) { FX && FX.quiet(); return; }
+      parent.postMessage('rkFixed' in d ? { rkFixed: d.rkFixed } : { rkFixSel: d.rkFixSel, id: idOf(from) }, '*');
+    }
   });
 
   // ---- the section you're on: its name and what you can do with it, and a way to add one below
@@ -1007,9 +1132,14 @@ function __rkStudio(EDITS, MODE, IC) {
   }); });
   addEventListener('scroll', placeSec, { passive: true }); addEventListener('resize', placeSec);
   if (window.ResizeObserver) new ResizeObserver(placeSec).observe(document.body);   // components load, and the page grows
-  document.addEventListener('click', function (ev) {
-    var b = ev.target.closest && ev.target.closest('.rk-block'); if (b && !eatClick && (!SEC || SEC.id !== b.getAttribute('data-block'))) parent.postMessage({ rkSecPick: b.getAttribute('data-block') }, '*');
-  });
+  // the section something is in; a component in a row of its own belongs to the section it was added to
+  function secOf(el) {
+    var b = el && el.closest && el.closest('.rk-block'); if (b) return b.getAttribute('data-block');
+    var row = el && el.closest && el.closest('.rk-bento-row'), c = el && el.closest && el.closest('[data-rk-edit]') || row && row.querySelector('[data-rk-edit]');
+    var e = c && byId[c.getAttribute('data-rk-edit')]; return e ? e.target.scope : null;
+  }
+  function pickSec(el) { var id = secOf(el); if (id) parent.postMessage({ rkSecPick: id }, '*'); }
+  document.addEventListener('click', function (ev) { if (!(ev.target.closest && ev.target.closest('[data-rk-ui]'))) pickSec(ev.target); });
   document.addEventListener('keydown', function (ev) {
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || document.querySelector('[contenteditable="true"],[contenteditable="plaintext-only"]')) return;
     var k = ev.key.toLowerCase(); if (k === 'z' || k === 'y') { ev.preventDefault(); parent.postMessage({ rkHist: k === 'y' || ev.shiftKey ? 1 : -1 }, '*'); }
@@ -1188,6 +1318,11 @@ function __rkStudio(EDITS, MODE, IC) {
       else if (h.phase === 'cancel') moveDone(false);
     }
     if ('rkSec' in d) setSec(d.rkSec);
+    if (d.rkElClick) document.querySelectorAll('iframe[data-rke],iframe[data-rk]').forEach(function (f) { if (f.contentWindow === ev.source) pickSec(f); });
+    if (d.rkUpdate && ev.source === parent) {
+      try { update(d.rkUpdate); parent.postMessage({ rkUpdated: true }, '*'); }
+      catch (err) { console.error('[reskin]', err); parent.postMessage({ rkUpdated: false }, '*'); }
+    }
     if ('rkNavish' in d) NAVISH = !!d.rkNavish;
     // carried in from the Library: the app sends where the pointer is; show where it would land, and drop it there
     if ('rkCarry' in d) {
@@ -1220,7 +1355,7 @@ function elemDoc(c, e, mode, act, edit, pick) {
     ? '<style>html{overflow:hidden!important}html,body{background:transparent!important}</style>'
     : '<style>html{overflow:hidden!important}</style>';
   const links = (e.links || []).map(l => ({ path: l.path, label: l.label }));
-  return injectEnd(html, css + `<script>(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e) : null, edit: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
+  return injectEnd(html, css + `<script>${edit && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e) : null, edit: !!edit, fix: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
 }
 /* ---- a navigation bar from the Library standing in for the site's own ----
    Navish by structure only: a <nav> / role=navigation in it, or a setting that is a list of links. */
@@ -1284,16 +1419,17 @@ function studioScript(p, mode, pick) {
     if (c && mode === 'edit') ensureLibs(c, () => { if (state.view === 'studio') renderStudioPreview(); });
     const pc = e.action && e.action.type === 'popup' && compById(e.action.compId);
     return {
-      id: e.id, target: e.target, mode: e.mode, inline, action: e.action || null, layout: e.layout || { flow: true, size: 'auto' }, text: e.mode === 'text' ? e.text : undefined, style: e.mode === 'style' ? e.style : undefined,
+      id: e.id, target: e.target, mode: e.mode, inline, action: e.action || null, layout: e.layout || { flow: true, size: 'auto' }, text: e.mode === 'text' ? e.text : undefined, style: e.mode === 'style' ? e.style : undefined, max: e.max || undefined,
       besideOf: e.besideOf || null, side: e.side || null, width: e.width || null,
       links: (e.links || []).map((l, i) => { const lc = l.action && l.action.type === 'popup' && compById(l.action.compId); return { action: l.action, popDoc: lc ? elemDoc(lc, { id: 'pop-' + e.id + '-' + i, recolor: e.recolor }, 'fit', false) : null }; }),
       doc: c && e.mode !== 'action' ? elemDoc(c, { ...e, text: inline ? e.text : null }, inline ? 'crop' : 'fit', !!e.action, mode === 'edit', pick) : null,
       popDoc: pc ? elemDoc(pc, { id: 'pop-' + e.id, recolor: e.recolor }, 'fit', false) : null,
     };
   });
+  if (mode === 'edit') S.edits = edits;   // an update to the stage needs them on their own too
   if (!edits.length && mode !== 'edit') return '';
   const icons = mode === 'edit' ? { move: ic('move'), size: ic('unfold-vertical'), place: ic('layout-grid'), swap: ic('arrow-left-right'), remove: ic('x'), up: ic('arrow-up'), down: ic('arrow-down'), hide: ic('eye-off'), plus: ic('plus') } : {};
-  return `<script>(${__rkStudio})(${jsonForScript(edits)}, ${JSON.stringify(mode)}, ${jsonForScript(icons)});<\/script>`;
+  return `<script>${mode === 'edit' && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkStudio})(${jsonForScript(edits)}, ${JSON.stringify(mode)}, ${jsonForScript(icons)});<\/script>`;
 }
 // "make all my buttons look like this one"
 function btnCssFrom(b) {
@@ -1320,7 +1456,7 @@ function renderStudio() {
     if (exact) { B.project.style = exact; saveProject(); toast(`Your page — and Reskin — now look like “${T.name}”. Try the others below.`, 4500); }
   }
   const tabs = [['add', 'Add', 'plus'], ['sections', 'Sections', 'layers-2'], ['styles', 'Styles', 'sparkles']];
-  box.innerHTML = `<div class="ws">
+  if (!$('wsSide')) box.innerHTML = `<div class="ws">
     <div class="ws-scrim" id="wsScrim"></div>
     <aside class="bx-panel ws-side" id="wsSide" aria-label="Tools">
       <div class="ws-tabs">${tabs.map(([k, l, i]) => `<button type="button" data-tab="${k}">${ic(i)} ${l}</button>`).join('')}</div>
@@ -1510,30 +1646,38 @@ function applyStyleDialog(c) {
 function renderEditorWs() {
   if (S.swapFor || S.addAt || S.flash) S.tab = 'add';
   const addBlock = S.addAt && blockById(S.addAt.scope); if (!addBlock) S.addAt = null;
-  $('wsAdd').innerHTML = `
+  // the list of components is only rebuilt when they change (each one is a running preview)
+  const railKey = JSON.stringify(comps.list, (k, v) => k[0] === '_' || k === 'tokens' ? undefined : v), freshRail = $('wsAdd')._key !== railKey;
+  if (freshRail) $('wsAdd').innerHTML = `
         <form class="st-add" id="stAdd">
           <input id="stAddIn" placeholder="Paste a link or code (all files at once is fine) — uiverse, 21st.dev, React Bits, MUI…" autocomplete="off">
           <div class="bx-row"><button class="primary" id="stAddGo" type="submit">Add</button><button class="ghost" type="button" id="stAddFile">Upload a file</button></div>
           <p class="st-muted">Or drop a file — or drag a component’s link from another tab — straight onto your page.</p>
           ${adoptBox('stAdopt')}
         </form>
-        ${S.swapFor ? `<div class="st-banner st-swapbar"><span>${ic('arrow-left-right')} Pick the component to swap in</span><button class="ghost" id="stSwapX" type="button">Cancel</button></div>`
-          : S.addAt ? `<div class="st-banner st-swapbar"><span>${ic('plus')} Pick a component to add below “${esc(addBlock.label)}”</span><button class="ghost" id="stSwapX" type="button">Cancel</button></div>`
-          : '<p class="ws-tip">Drag one onto your page, or click it and then click where it goes.</p>'}
+        <div id="stAsk"></div>
         <div class="st-chips" id="stRail">${comps.list.length ? '' : '<div class="bx-empty">No components yet. Paste a link above to add your first.</div>'}</div>`;
+  $('wsAdd')._key = railKey;
+  $('stAsk').innerHTML = `${S.swapFor ? `<div class="st-banner st-swapbar"><span>${ic('arrow-left-right')} Pick the component to swap in</span><button class="ghost" id="stSwapX" type="button">Cancel</button></div>`
+          : S.addAt ? `<div class="st-banner st-swapbar"><span>${ic('plus')} Pick a component to add below “${esc(addBlock.label)}”</span><button class="ghost" id="stSwapX" type="button">Cancel</button></div>`
+          : '<p class="ws-tip">Drag one onto your page, or click it and then click where it goes.</p>'}`;
   const look = (k, icon, label, title) => `<button type="button" data-look="${k}" title="${title}" aria-label="${title}" aria-pressed="${S.look === k}">${ic(icon)} <span>${label}</span></button>`;
-  $('stBody').innerHTML = `
+  if ($('stFrame')) {   // the stage stays as it is; only its toolbar is redrawn
+    document.querySelector('#stBody .st-tool').outerHTML = stToolbar();
+    $('wsDock').querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === S.look));
+  } else $('stBody').innerHTML = `
       <div class="st-prev">${stToolbar()}
         <div class="bx-panel st-stage"><div class="bx-frame ${S.device}" id="stFrame"></div><div class="st-drop-hint" id="stDropHint">Drop it on your page</div>
-          <div class="ws-dock" id="wsDock" role="toolbar" aria-label="Page">${look('edit', 'pencil', 'Edit', 'Edit your page')}${look('try', 'pointer', 'Browse', 'Browse it: links and buttons work')}<i></i><button type="button" id="wsAddSec" title="Add a section below the one you’re on" aria-label="Add a section">${ic('plus')} <span>Section</span></button><i></i>${look('code', 'code', 'Code', 'See your page’s code')}</div>
+          <div class="ws-dock" id="wsDock" role="toolbar" aria-label="Page">${look('edit', 'pencil', 'Edit', 'Edit your page')}${look('try', 'pointer', 'Browse', 'Browse it: links and buttons work')}<i></i><button type="button" id="wsAddSec" title="Add a section below the one you’re on" aria-label="Add a section">${ic('plus')} <span>Section</span></button><i></i>${look('code', 'code', 'Code', 'See your page’s code')}<button type="button" id="wsCheck" title="Find and fix things that overflow, overlap, aren’t lined up or are hard to read" aria-label="Check my page">${ic('square-check')} <span>Check</span></button></div>
         </div>
       </div>`;
   $('wsDock').querySelectorAll('[data-look]').forEach(b => b.onclick = () => setLook(b.dataset.look));
+  $('wsCheck').onclick = () => fixCheck();
   $('wsAddSec').onclick = () => secDo(S.sec || (shownBlocks().pop() || {}).id, 'add');
   wsTab(S.tab, true);
   renderSections();
   const rail = $('stRail');
-  comps.list.forEach(c => {
+  if (freshRail) comps.list.forEach(c => {
     const el = document.createElement('div');
     el.className = 'st-chip' + (S.flash === c.id ? ' flash' : '') + (S.swapFor || S.addAt ? ' pickable' : '') + (CARRY.id === c.id ? ' armed' : ''); el.dataset.c = c.id;
     el.title = S.swapFor ? 'Swap this one in' : S.addAt ? 'Add this one' : 'Drag it onto your page — or click it, then click where it should go';
@@ -1549,6 +1693,10 @@ function renderEditorWs() {
       startCarry(c, e.clientX, e.clientY, { sticky: true });
     });
     rail.appendChild(el);
+  });
+  rail.querySelectorAll('.st-chip').forEach(el => {
+    el.classList.toggle('pickable', !!(S.swapFor || S.addAt)); el.classList.toggle('flash', S.flash === el.dataset.c); el.classList.toggle('armed', CARRY.id === el.dataset.c);
+    el.title = S.swapFor ? 'Swap this one in' : S.addAt ? 'Add this one' : 'Drag it onto your page — or click it, then click where it should go';
   });
   S.flash = null;
   if ($('stSwapX')) $('stSwapX').onclick = () => { S.swapFor = S.addAt = null; renderEditorWs(); };
@@ -1883,10 +2031,23 @@ function renderStudioPreview() {
   const box = $('stFrame'); if (!box) return;
   renderSections();
   if (S.look === 'code') return renderCode(box);
+  const html = injectPreviewCss(S.look === 'try' ? composeDoc({ preview: true }) : composeDoc({ preview: true, rules: false, studio: 'edit' }));
+  const key = B.project.id + '|' + (B.project.pageId || 'home'), now = box.querySelector('iframe'), moved = S.stageKey !== key;
+  S.stageKey = key;
+  if (S.look === 'edit' && now && now === S.live) {   // already open: change it in place
+    if (html !== S.html) { S.html = html; stPost({ rkUpdate: { html, edits: S.edits, top: moved ? 0 : null } }); } else stageShown();
+    return;
+  }
+  S.live = null; S.html = html;
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox'); f.title = 'Your page';
-  f.srcdoc = injectPreviewCss(S.look === 'try' ? composeDoc({ preview: true }) : composeDoc({ preview: true, rules: false, studio: 'edit' }));
+  f.srcdoc = html;
   box.replaceChildren(f);
+}
+// the stage shows the latest page: go to what was just changed, and say which section you're on
+function stageShown() {
+  if (S.reveal) { stPost({ rkHi: { editId: S.reveal }, scroll: true }); S.reveal = null; }
+  sendSec(S.secScroll); S.secScroll = false;
 }
 
 // messages from the editor preview
@@ -1895,10 +2056,16 @@ addEventListener('message', e => {
   if (state.view !== 'studio' || !$('stFrame')) return;
   const f = $('stFrame').querySelector('iframe'); if (!f || e.source !== f.contentWindow) return;
   if ('rkScrollAt' in d) { S.scrollAt = d.rkScrollAt; S.scrollFor = B.project && B.project.id; return; }
-  if (d.rkReady && S.reveal) { stPost({ rkHi: { editId: S.reveal }, scroll: true }); S.reveal = null; }
-  else if (d.rkReady && S.scrollAt && B.project && S.scrollFor === B.project.id) stPost({ rkScrollTo: S.scrollAt });   // back where you were
-  if (d.rkReady) sendSec(S.secScroll), S.secScroll = false;
-  if (d.rkSecPick) { if (blockById(d.rkSecPick)) pickSec(d.rkSecPick, false); return; }
+  if ('rkUpdated' in d) { if (d.rkUpdated) stageShown(); else { S.live = null; renderStudioPreview(); } return; }
+  if (d.rkReady) S.live = f;
+  if (d.rkReady && !S.reveal && S.scrollAt && B.project && S.scrollFor === B.project.id) stPost({ rkScrollTo: S.scrollAt });   // back where you were
+  if (d.rkReady) stageShown();
+  if (d.rkSecPick) {   // clicked on the page: show which one it is in the list
+    if (!blockById(d.rkSecPick)) return;
+    if (S.sec !== d.rkSecPick) pickSec(d.rkSecPick, false);
+    if (!S.swapFor && !S.addAt && !CARRY.id) wsTab('sections');
+    showSec(); return;
+  }
   if (d.rkSecDo) { secDo(d.rkSecDo.id, d.rkSecDo.action); return; }
   if (d.rkHist) { histGo(d.rkHist); return; }
   if (d.rkReady) {   // a fresh stage (after a tab switch or a re-render): pick up where the carry is
@@ -1942,7 +2109,8 @@ addEventListener('message', e => {
   if (d.rkCtx) {
     const fr = $('stFrame').querySelector('iframe').getBoundingClientRect();
     CTX_AT.x = fr.left + d.x; CTX_AT.y = fr.top + d.y;
-    const items = ctxItems(d.rkCtx); if (items.length) openCtx(CTX_AT.x, CTX_AT.y, items);
+    const rest = ctxItems(d.rkCtx), id = d.rkCtx.editId;
+    openCtx(CTX_AT.x, CTX_AT.y, [{ label: 'Something isn’t right…', icon: ic('triangle-alert'), run: () => fixLast(id) }, { label: 'Select an element…', icon: ic('pointer'), run: () => fixPick() }, ...(rest.length ? ['-', ...rest] : [])]);
     return;
   }
 });
@@ -1956,7 +2124,7 @@ function removeBlock(id) {
   const i = arr.indexOf(b);
   if (b.replaces) arr.splice(i, 1, ...siteBlocks((typeof pageModel === 'function' ? pageModel() : state.model)).filter(x => x.ref === b.replaces)); else arr.splice(i, 1);
   B.project.edits = projectEdits().filter(e => e.target.scope !== id);
-  saveProject(); toast(`Removed “${b.label}”${b.replaces ? ' — your own section is back' : ''}`); renderStudio();
+  saveProject(); toast(`Removed “${b.label}”${b.replaces ? ' — your own section is back' : ''}`); renderEditorWs();
 }
 const toHex = c => { try { return rgbToHex(cssToRgb(c)); } catch { return '#000000'; } };
 
@@ -2081,7 +2249,7 @@ function ctxItems(t) {
   const hid = edits.find(e => e.mode === 'hide' && sameAddr(e.target, a));
   items.push(hid ? { label: 'Show it again', icon: ic('eye'), run: () => { B.project.edits = edits.filter(x => x !== hid); saveProject(); renderStudioPreview(); } }
     : { label: 'Hide it', icon: ic('eye-off'), run: () => { edits.push({ id: newEditId(), target: a, targetLabel: t.info && t.info.label || '', mode: 'hide' }); saveProject(); renderStudioPreview(); toastUndo('Hidden', snap); } });
-  const mine = edits.filter(e => sameAddr(e.target, a) && (e.mode === 'text' || e.mode === 'hide'));
+  const mine = edits.filter(e => sameAddr(e.target, a) && (e.mode === 'text' || e.mode === 'hide' || e.mode === 'style'));
   if (mine.length) items.push({ label: 'Back to how it was', icon: ic('history'), run: () => { B.project.edits = edits.filter(x => !mine.includes(x)); saveProject(); renderStudioPreview(); } });
   if (save.length) items.push('-', ...save);
   return items;
@@ -2096,6 +2264,7 @@ function wsTab(k, quiet) {
   side.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === k));
   $('wsAdd').hidden = k !== 'add'; $('wsSections').hidden = k !== 'sections'; $('stFilm').hidden = k !== 'styles';
   if (quiet && (S.swapFor || S.addAt)) wsPanel(true);
+  if (k === 'sections') showSec();
 }
 // on small screens the side panel slides over the page
 function wsPanel(on) {
@@ -2103,6 +2272,7 @@ function wsPanel(on) {
   if (on !== was && $('wsMenu') && getComputedStyle($('wsMenu')).display !== 'none') (on ? $('wsSide').querySelector('[aria-pressed="true"]') : $('wsMenu')).focus({ preventScroll: true });
 }
 function setLook(k) {
+  if (k !== 'edit' && $('fixer')) fixClose();
   S.look = k;
   const dock = $('wsDock'); if (dock) dock.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === k));
   renderStudioPreview();
@@ -2134,12 +2304,12 @@ function paintHist() {
 }
 function histGo(by) {
   const p = B.project, snap = p && HIST.id === p.id && HIST.list[HIST.at + by]; if (!snap || CARRY.id) return;
-  HIST.at += by;
+  HIST.at += by; const look = JSON.stringify(p.style);
   JSON.parse(snap).forEach((v, i) => { if (v === null) delete p[HIST_KEYS[i]]; else p[HIST_KEYS[i]] = v; });
   TOASTS.items.filter(t => t.undo).forEach(toastGone);   // their Undo is for a page that's gone
   S.swapFor = S.addAt = null;
   HIST.busy = true; try { saveProject(); renderEditorWs(); } finally { HIST.busy = false; }
-  renderFilm(); if (typeof wearStyle === 'function') wearStyle(p.style);
+  if (JSON.stringify(p.style) !== look) { renderFilm(); if (typeof wearStyle === 'function') wearStyle(p.style); }
   toast(by < 0 ? 'Undone' : 'Redone', 1500);
 }
 { const base = saveProject; saveProject = function () { const r = base.apply(this, arguments); histNote(); return r; }; }
@@ -2172,6 +2342,7 @@ function renderSections() {
   const btn = (a, icon, title, off) => `<button type="button" class="ws-mini" data-do="${a}" title="${title}" aria-label="${title}"${off ? ' disabled' : ''}>${ic(icon)}</button>`;
   const fixed = (key, label) => `<li class="sec-fixed${p[key] ? ' off' : ''}"><span>${label}</span><button type="button" class="ws-mini" data-fix="${key}" title="${p[key] ? 'Show' : 'Hide'} the ${label.toLowerCase()}" aria-label="${p[key] ? 'Show' : 'Hide'} the ${label.toLowerCase()}">${ic(p[key] ? 'eye-off' : 'eye')}</button></li>`;
   const placed = sc => edits.filter(e => e.compId && compById(e.compId) && e.target.scope === sc);
+  const top = box.scrollTop;
   const focus = document.activeElement && box.contains(document.activeElement) && document.activeElement.closest('[data-sec]') ? [document.activeElement.closest('[data-sec]').dataset.sec, document.activeElement.dataset.do] : null;
   box.innerHTML = `<ol class="sec-list">${fixed('hideNav', 'Menu bar')}${p.blocks.map((b, i) => `<li class="sec-item${b.id === S.sec ? ' on' : ''}${b.hidden ? ' off' : ''}" data-sec="${esc(b.id)}">
       <div class="sec-h"><button type="button" class="sec-pick" data-do="pick"${b.id === S.sec ? ' aria-current="true"' : ''}>${esc(b.label)}</button>${btn('up', 'arrow-up', 'Move up', i === 0)}${btn('down', 'arrow-down', 'Move down', i === p.blocks.length - 1)}${btn('hide', b.hidden ? 'eye-off' : 'eye', b.hidden ? 'Show it' : 'Hide it')}</div>
@@ -2186,6 +2357,9 @@ function renderSections() {
     else if (a === 'open') { LIB.detail = editById(e.dataset.edit).compId; setView('library'); }
     else secDo(b.closest('[data-sec]').dataset.sec, a);
   });
+  // anywhere on a section picks it, not only its name
+  box.querySelectorAll('.sec-item').forEach(li => li.onclick = e => { if (!e.target.closest('button')) secDo(li.dataset.sec, 'pick'); });
+  box.scrollTop = top;
   $('secAdd').onclick = () => secDo(S.sec || (shown[shown.length - 1] || {}).id, 'add');
   if (focus) { const li = [...box.querySelectorAll('[data-sec]')].find(x => x.dataset.sec === focus[0]), t = li && li.querySelector(`[data-do="${focus[1]}"]`); if (t) (t.disabled ? li.querySelector('.sec-pick') : t).focus({ preventScroll: true }); }
 }
@@ -2194,7 +2368,22 @@ function sendSec(scroll) {
   const b = S.sec && blockById(S.sec), all = B.project.blocks;
   stPost({ rkSec: b && !b.hidden ? { id: b.id, name: b.label, first: all[0] === b, last: all[all.length - 1] === b, scroll: !!scroll } : null });
 }
-function pickSec(id, scroll) { S.sec = id; renderSections(); if (S.look === 'edit') sendSec(scroll); else { S.secScroll = scroll; setLook('edit'); } }
+function pickSec(id, scroll) {
+  S.sec = id;
+  document.querySelectorAll('#wsSections .sec-item').forEach(li => {
+    const on = li.dataset.sec === id, b = li.querySelector('.sec-pick');
+    li.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+  });
+  if (S.look !== 'edit') { S.secScroll = scroll; setLook('edit'); }
+  else if (S.live) sendSec(scroll);
+  else S.secScroll = scroll;   // the page is still loading: it's told as soon as it's ready
+}
+// bring the picked section into view in the list (only the list scrolls)
+function showSec() {
+  const pane = $('wsSections'), li = pane && pane.querySelector('.sec-item.on'); if (!li || pane.hidden) return;
+  const p = pane.getBoundingClientRect(), r = li.getBoundingClientRect();
+  if (r.top < p.top + 8) pane.scrollTop += r.top - p.top - 8; else if (r.bottom > p.bottom - 8) pane.scrollTop += r.bottom - p.bottom + 8;
+}
 function secDo(id, what) {
   const all = B.project.blocks, b = id && blockById(id), i = all.indexOf(b); if (!b) return toast('Show a section first, then add one below it');
   if (what === 'pick') { if (b.hidden) return toast(`“${b.label}” is hidden. Show it first.`); pickSec(id, true); return wsPanel(false); }

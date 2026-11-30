@@ -205,7 +205,7 @@ function contentFromRef(ref) {
   const s = m.sections[+String(ref).split(':')[1]];
   if (!s) return { title: '', text: '', button: '', link: '#', cards: [] };
   const cards = s.cards.length ? s.cards.map(c => ({ title: c.title, text: c.text.join(' '), img: c.img }))
-    : s.lists.map(l => ({ title: l.title || l.text, text: l.title ? l.text : '' }));
+    : [...s.lists.map(l => ({ title: l.title || l.text, text: l.title ? l.text : '' })), ...(s.faqs || []).map(f => ({ title: f.title, text: f.text.join(' ') }))];
   const quote = s.quotes[0] ? `“${s.quotes[0].text}”${s.quotes[0].cite ? ' — ' + s.quotes[0].cite : ''}` : '';
   return { title: s.title, text: [s.intro.join(' '), quote].filter(Boolean).join(' '), button: (s.buttons[0] || {}).text || '', link: (s.buttons[0] || {}).href || '#', cards };
 }
@@ -282,7 +282,7 @@ function composeDoc({ edit = false, rules = true, preview = false, studio = null
     if (!c) return { id: b.id, html: '', attrs };
     let doc = compBlockDoc(c, { fill: b.fill, content: b.content, recolor: b.recolor, reportHeight: b.id, props: b.props });
     // Studio's "Edit in detail" reaches inside added components too: pick parts, apply text / style / hide edits
-    if (typeof __rkElem === 'function') doc = injectEnd(doc, `<script>(${__rkElem})(${jsonForScript({ id: b.id, mode: 'fit', act: false, links: [], inner: b.inner || [] })});<\/script>`);
+    if (typeof __rkElem === 'function') doc = injectEnd(doc, `<script>${mode === 'edit' && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: b.id, mode: 'fit', act: false, links: [], inner: b.inner || [], fix: mode === 'edit' })});<\/script>`);
     if (pick) doc = injectEnd(doc, pickerScript());
     return { id: b.id, attrs, html: `<iframe class="rk-comp" data-rk="${esc(b.id)}" title="${esc(c.name)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" loading="lazy" srcdoc="${esc(doc)}" style="display:block;width:100%;height:420px;border:0;background:transparent"></iframe>` };
   });
@@ -303,7 +303,7 @@ function __rkRuntime(EDIT, RULES) {
     if (EDIT && d.rkSel !== undefined) blocks.forEach(function (b) { var on = b.getAttribute('data-block') === d.rkSel; b.classList.toggle('rk-sel', on); if (on && d.scroll) (function (r) { scrollTo({ top: Math.max(0, r.top + scrollY - (innerHeight - r.height) / 2), behavior: 'smooth' }); })(b.getBoundingClientRect()); });
   });
   var t0 = Date.now(), blocks = Array.prototype.slice.call(document.querySelectorAll('.rk-block'));
-  var st = document.createElement('style');
+  var st = document.createElement('style'); st.setAttribute('data-rk-ui', '');
   st.textContent = '.rk-wait{display:none!important}.rk-pop{animation:rkIn .6s ease both}@keyframes rkIn{from{opacity:0;transform:translateY(18px)}}' +
     (EDIT ? '.rk-block{position:relative;cursor:pointer}.rk-block::after{content:"";position:absolute;inset:0;z-index:50;pointer-events:auto}.rk-block:hover::after{outline:2px dashed rgba(255,91,55,.7);outline-offset:-2px}.rk-block.rk-sel::after{outline:3px solid #ff5b37;outline-offset:-3px}' : '');
   document.head.appendChild(st);

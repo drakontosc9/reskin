@@ -32,7 +32,7 @@ test('a real brand class still works', () => {
   same(extract(page('<header><a class="navbar-brand text-brand-blue" href="/x">Bees</a><nav><a href="/a">Shop</a><a href="/b">About</a></nav></header><h1>Honey</h1>')).brand, 'Bees');
 });
 test('words only screen readers find are left out, but labels stay', () => {
-  const m = extract(page(`<a class="sr-only" href="#main">Skip to content</a>${header}<main><h1>Classes</h1><span class="sr-only">Only read aloud</span>
+  const m = extract(page(`<a class="sr-only" href="#main">Skip to content</a>${header}<main><a id="top" class="sr-only">Main content</a><h1>Classes</h1><span class="sr-only">Only read aloud</span>
     <section><h2 class="sr-only">All classes</h2><p>Some words.</p><a class="btn" href="/go"><span class="sr-only">Start now</span></a></section></main><div aria-live="assertive">Classes | Acme School</div>`));
   same([m.hero.buttons, m.hero.paras], [[], []]);
   same(m.sections.map(s => [s.title, s.buttons.map(b => b.text)]), [['All classes', ['Start now']]]);
@@ -41,6 +41,9 @@ test('a list whose items are cards becomes cards, with their links, icons, facts
   const m = extract(page(`<h1>Classes</h1><section><h2>${icon}Basics</h2><ul>${[1, 2].map(n => course(n)).join('')}</ul></section>`)), s = m.sections[0], c = s.cards[0];
   same([m.sections.length, s.title, s.kind, s.cards.length, s.lists.length, !!s.icon], [1, 'Basics', 'cards', 2, 0, true]);
   same([c.title, c.href, c.text[1], c.clamp, c.icon.slice(0, 18)], ['Class 1', '/c/1', '3 units / 1 items', 3, 'data:image/svg+xml']);
+});
+test('a long page keeps its last sections', () => {
+  same(extract(page('<h1>T</h1>' + [...Array(22).keys()].map(n => `<h2>S${n}</h2><p>Words</p>`).join(''))).sections.length, 22);
 });
 test('no card is dropped: a section of 14 keeps all 14', () => {
   same(extract(page(`<h1>Classes</h1><h2>All</h2><ul>${[...Array(14).keys()].map(n => course(n)).join('')}</ul>`)).sections[0].cards.length, 14);
@@ -62,6 +65,45 @@ test('words split into letters aren’t pulled apart', () => {
 test('an icon is only ever a picture, and one that could run something is left out', () => {
   const m = extract(page(`<h1>T</h1><h2>S</h2><ul><li>${icon.replace('<path', '<script>alert(1)<\/script><path')}<h3>One</h3><p>Text</p></li><li>${icon.replace('<path', `<path onload="x')"`)}<h3>Two</h3><p>Text</p></li></ul>`));
   same(m.sections[0].cards.map(c => [!!c.icon, /['"()<>\s]/.test(c.icon)]), [[false, false], [true, false]]);
+});
+// Parts of a page that do something when you use them
+const widget = '<figure class="demo"><div role="tablist"><button role="tab">One</button><button role="tab">Two</button></div><p id="out">First</p></figure>';
+const files = { css: [{ href: '/site.css' }], js: [{ src: '/site.js' }], html: 'js', body: 'home' };
+test('questions that open keep working, and keep their links', () => {
+  const s = extract(page('<h1>T</h1><section><h2>Questions</h2><div><details><summary>Who are you?</summary><p>A <a href="/about">school</a>.</p></details><details><summary>Where?</summary><p>Here.</p></details></div></section>')).sections[0];
+  same(s.faqs.map(f => [f.title, f.text, f.links.map(l => l.href)]), [['Who are you?', ['A school.'], ['/about']], ['Where?', ['Here.'], []]]);
+  const acc = n => `<h3><button aria-expanded="false" aria-controls="p${n}">Question ${n}</button></h3><div id="p${n}" hidden><p>This is the whole answer to question number ${n}.</p></div>`;
+  same(extract(page(`<h1>T</h1><h2>Questions</h2>${acc(1)}${acc(2)}`)).sections.map(x => [x.title, x.faqs.map(f => f.title)]), [['Questions', ['Question 1', 'Question 2']]]);
+});
+test('videos and embeds load from the site, and the words around them stay', () => {
+  const m = extract(page(`<h1>T</h1><section><h2>Reviews</h2><button data-video="/v/a.mp4"><span><img data-savepage-src="/v/a.jpg" src="data:image/png;base64,AAAA"><span class="play">Watch</span></span><blockquote>Great work</blockquote></button>
+    <iframe data-savepage-src="https://maps.acme.test/embed" src="" srcdoc="x" title="Map"></iframe><iframe src="https://www.googletagmanager.com/ns.html" width="0" height="0"></iframe></section>`), { base: 'https://acme.test/' }), s = m.sections[0];
+  same(s.live.map(w => [w.t, w.src, w.poster || '']), [['video', 'https://acme.test/v/a.mp4', 'https://acme.test/v/a.jpg'], ['embed', 'https://maps.acme.test/embed', '']]);
+  same([s.quotes.map(q => q.text), s.imgs.length], [['Great work'], 0]);
+  same(extract(page('<main><section><video autoplay muted loop><source data-savepage-src="/v/m.mp4" media="(max-width:700px)"><source data-savepage-src="/v/b.mp4"></video><h1>T</h1><p>Words</p></section></main>'), { base: 'https://acme.test/' }).hero.video.src, 'https://acme.test/v/b.mp4');
+});
+test('a part that needs the site’s code runs on its own, only when you add your link', () => {
+  const html = page(`<main><section class="dark"><h1>Title</h1><p>Words</p>${widget}</section></main>`);
+  const off = extract(html); same([off.hero.live.length, off.hero.title, off.hero.buttons], [0, 'Title', []]);
+  const on = extract(html, { base: 'https://acme.test/', code: files }), w = on.hero.live[0];
+  same([on.hero.live.length, w.t, on.hero.title, on.hero.buttons], [1, 'run', 'Title', []]);
+  const d = new DOMParser().parseFromString(w.doc, 'text/html');
+  same([d.querySelector('base').href, d.querySelector('link').getAttribute('href'), d.querySelector('script[src]').getAttribute('src'), d.documentElement.className, d.body.className], ['https://acme.test/', 'https://acme.test/site.css', 'https://acme.test/site.js', 'js', 'home']);
+  same([!!d.querySelector('section.dark > figure.demo #out'), !!d.querySelector('h1')], [true, false]);
+  const cookie = d.body.appendChild(d.createElement('div')); cookie.id = 'cookies';   // what a site's code might add
+  same([cookie, d.querySelector('section.dark')].map(e => [...d.querySelectorAll('style')].some(x => /body>:not\(\[data-rk-up\]\)/.test(x.textContent)) && e.matches('body>:not([data-rk-up]):not([data-rk-self])')), [true, false]);
+});
+test('it’s kept apart from the page it’s on, and trackers aren’t part of a site’s code', () => {
+  const m = extract(page(`<h1>T</h1><p>Words</p>${widget}`), { base: 'https://acme.test/', code: files });
+  const out = new DOMParser().parseFromString(livePart(m.hero.live[0], 'x'), 'text/html').querySelector('iframe');
+  same([/allow-same-origin|allow-top/.test(out.getAttribute('sandbox')), out.getAttribute('sandbox').includes('allow-scripts'), out.getAttribute('data-rk')], [false, true, 'x']);
+  const code = siteFiles(new DOMParser().parseFromString(`<script data-savepage-type="" type="text/plain" data-savepage-src="/a.js"><\/script><script type="text/plain" data-savepage-src="https://www.googletagmanager.com/gtag/js?id=1"><\/script><script type="application/ld+json">{}<\/script><style data-savepage-href="/a.css">x{}</style>`, 'text/html'));
+  same([code.js, code.css], [[{ src: '/a.js' }], [{ href: '/a.css' }]]);
+  same(siteFiles(new DOMParser().parseFromString('<script src="/_next/static/a.js"><\/script>', 'text/html')).js, []);
+});
+test('menus and forms are never mistaken for these', () => {
+  const m = extract(page(`<header><nav><button aria-expanded="false" aria-controls="m1">Services</button><div id="m1"><a href="/a">A long list of everything that we do</a><a href="/b">More things that we do</a></div><a href="/x">X</a></nav></header><h1>T</h1><h2>Book</h2><form><input type="range"><input type="email" placeholder="Email"><button>Send</button></form>`), { base: 'https://acme.test/', code: files });
+  same([m.sections.reduce((n, s) => n + s.live.length + s.faqs.length, 0), m.sections[0].forms.length], [0, 1]);
 });
 document.title = results.some(r => r.err) ? 'Failed' : 'All passed';
 </script>

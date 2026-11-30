@@ -289,5 +289,6 @@ async function startReskin(version, files) {
     return;
   }
   // in order, one after the other, as if they were written here
-  files.forEach(f => { const s = document.createElement('script'); s.src = `${f}.js?v=${version}`; s.async = false; document.body.appendChild(s); });
+  // the last one in (or failing to load) says everything that can be here is: only then is your last project opened
+  files.forEach((f, i) => { const s = document.createElement('script'); s.src = `${f}.js?v=${version}`; s.async = false; if (i === files.length - 1) s.onload = s.onerror = () => dispatchEvent(new Event('reskin:ready')); document.body.appendChild(s); });
 }

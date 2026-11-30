@@ -86,10 +86,13 @@ const wrapRendered = res => `<!doctype html><html><head><title>${esc(res.title |
 async function loadSource() {
   const text = $('src').value.trim();
   if (!text) { shakeSrc(); toast('Paste or drop your site first'); return false; }
-  const key = text.length + '|' + text.slice(0, 200) + '|' + text.slice(-200) + '|' + state.srcAssets.size;
+  let base = $('base').value.trim();
+  if (base && !/^https?:\/\//i.test(base)) base = 'https://' + base;
+  try { if (base) new URL(base); } catch { base = ''; }
+  const key = text.length + '|' + text.slice(0, 200) + '|' + text.slice(-200) + '|' + state.srcAssets.size + '|' + base;
   if (state.srcKey === key && state.model) return true;
   const kind = detectKind(text, state.srcName);
-  let html;
+  let html, code = null;
   state.srcTokens = null; state.srcPrep = null;
   if (kind === 'tsx') {
     busy('Rendering your component…');
@@ -97,18 +100,16 @@ async function loadSource() {
     html = wrapRendered(res); state.srcTokens = res.tokens;
   } else {
     const prep = await prepareHtml(text, state.srcAssets);
-    html = prep.html; state.srcPrep = prep.html;
+    html = prep.html; state.srcPrep = prep.html; code = prep.code;
     if (prep.runScripts) { busy('Running your page…'); const res = await runSandbox(id => withProbe(prep.html, id)); html = wrapRendered(res); state.srcTokens = res.tokens; }
   }
-  state.model = extract(html);
+  state.model = extract(html, { base, code });
   state.srcKey = key;
   state.assign = {}; state.pickIdx = null;
   // a <meta name="theme-color"> is the clearest brand colour a plain page can give us
   const tc = /<meta[^>]+name=["']theme-color["'][^>]*content=["']([^"']+)/i.exec(text) || /<meta[^>]+content=["']([^"']+)["'][^>]*name=["']theme-color/i.exec(text);
   state.themeColor = tc ? cssToRgb(tc[1]) : null;
   updateAutoBrand();
-  let base = $('base').value.trim();
-  if (base && !/^https?:\/\//i.test(base)) base = 'https://' + base;
   state.base = base;
   const m = state.model, imgs = (m.hero.img ? 1 : 0) + m.sections.reduce((n, s) => n + s.imgs.length + s.cards.filter(c => c.img).length, 0);
   $('found').innerHTML = `Read <b>${esc(m.brand || 'your site')}</b>${kind === 'tsx' ? ' (React)' : ''} · ${m.nav.length} links · ${m.sections.length} sections · ${imgs} images`;

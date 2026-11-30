@@ -1,0 +1,86 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Finding and fixing layout problems</title>
+<!-- Measuring needs a real browser. Run serve.py, then open /tests/fix.html. -->
+<style>body{font:15px/1.6 system-ui;margin:32px;max-width:900px}.bad{color:#b2341a;white-space:pre-wrap}iframe{position:fixed;left:0;top:0;z-index:-1;opacity:.01;border:0}</style>
+<h1>Finding and fixing layout problems</h1><ul id="out"></ul>
+<script src="../fix.js"></script>
+<script>
+const out = document.getElementById('out'), results = window.RESULTS = [];
+const same = (a, b) => { const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) throw new Error(`got    ${x}\nwanted ${y}`); };
+// a page in a frame of its own, w pixels wide, with the checker in it
+async function page(body, w = 800) {
+  const f = document.createElement('iframe'); f.style.width = w + 'px'; f.style.height = '700px';
+  f.srcdoc = `<!doctype html><style>*{box-sizing:border-box}body{margin:0;font:16px/1.5 Arial;color:#111;background:#fff}section{padding:20px}</style><body>${body}<script>${__rkFix}<\/script>`;
+  document.body.appendChild(f); await new Promise(r => f.onload = r);
+  const d = f.contentDocument, all = () => [...d.querySelectorAll('body *')];
+  const sent = [], fx = f.contentWindow.__rkFix({ addr: el => ({ n: all().indexOf(el) }), find: a => all()[a.n], area: () => d.querySelector('section'), post: m => sent.push(m) });
+  return { f, d, fx, $: s => d.querySelector(s), scan: () => fx.scan(d.body).map(i => [i.k, i.el.id || i.el.tagName]), done: () => f.remove(), all,
+    use: c => c.set.forEach(s => { const el = all()[s.addr.n]; Object.entries(s.style).forEach(([k, v]) => el.style.setProperty(k, v, 'important')); }) };
+}
+async function test(name, fn) {
+  let err = ''; try { await fn(); } catch (e) { err = e.message; }
+  document.querySelectorAll('iframe').forEach(f => f.remove());
+  results.push({ name, err });
+  const li = out.appendChild(document.createElement('li')); li.textContent = (err ? '✗ ' : '✓ ') + name + (err ? '\n' + err : ''); if (err) li.className = 'bad';
+}
+// finds it, offers fixes that work, and leaves the page exactly as it was until one is chosen
+async function fixes(kind, html, w) {
+  const p = await page(html, w), before = p.d.body.innerHTML, found = p.scan().filter(i => i[0] === kind);
+  same([found.length > 0, found.length && found[0][1]], [true, 'x']);
+  const got = p.fx.solve(p.$('#x'), kind);
+  same([p.d.body.innerHTML === before, got.length > 0], [true, true]);
+  p.use(got[0]); same(p.scan(), []); p.done();
+}
+(async () => {
+  await test('something wider than the page', () => fixes('off', '<section><div id="x" style="width:1100px;background:#eee">Some words in a box that is far too wide</div></section>'));
+  await test('a long word runs off a phone', () => fixes('off', '<section><h1 id="x" style="font-size:60px;width:max-content;margin:0">Extraordinarily-long-title</h1></section>', 390));
+  await test('words cut off by a fixed height', () => fixes('cut', '<section><div id="x" style="height:40px;overflow:hidden;width:200px;background:#eee">These words need several lines and most of them are cut off here</div></section>'));
+  await test('words spill out of a button', () => fixes('spill', '<section><button id="x" style="width:90px;height:34px;white-space:nowrap;border:1px solid;padding:0 4px">Start with the first class</button></section>'));
+  await test('words on top of other words', () => fixes('over', '<section><h2 style="margin:0">A heading that comes first</h2><p id="x" style="margin:-26px 0 0">Words that have slid up over it</p></section>'));
+  await test('one thing in a row sits a little lower than the rest', () => fixes('line', '<section><div style="display:flex;align-items:flex-start;gap:10px"><div style="height:40px;background:#eee">One</div><div style="height:40px;background:#eee">Two</div><div id="x" style="height:40px;margin-top:7px;background:#eee">Three</div></div></section>'));
+  await test('words too close in colour to what’s behind them', () => fixes('read', '<section><div style="background:#7c3aed;padding:10px"><span id="x" style="color:#8b4ff0">Can you read this?</span></div></section>'));
+
+  await test('normal pages have nothing to report', async () => {
+    for (const html of [
+      '<section><h1>Title</h1><p>Words</p><div style="display:flex;gap:10px;align-items:center"><button>One</button><a href="#">A link</a></div></section>',
+      '<section><div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:30px">$20</b><span>a month</span></div></section>',
+      '<section><p style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;width:160px">Text that is shortened on purpose after a couple of lines, with dots</p><p style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100px">Also shortened on purpose</p></section>',
+      '<section><div style="overflow-x:auto;width:300px"><div style="width:900px">A table you scroll sideways</div></div></section>',
+      '<section><div style="overflow:hidden;width:300px"><div style="display:flex;width:900px"><div style="width:300px;flex:none">Slide one</div><div style="width:300px;flex:none">Slide two</div></div></div></section>',
+      '<style>@keyframes m{to{transform:translateX(-50%)}}</style><section style="overflow:hidden"><div style="width:2000px;animation:m 9s linear infinite">Words that move along for ever, on purpose</div></section>',
+      '<section><span style="position:absolute;width:1px;height:1px;overflow:hidden">Read aloud only</span><p>Words</p></section>',
+      '<section><div style="display:flex;gap:10px"><div style="height:200px;background:#eee">Tall</div><div style="height:60px;background:#eee">Short</div></div></section>',
+    ]) { const p = await page(html); same([html.slice(0, 60), p.scan()], [html.slice(0, 60), []]); p.done(); }
+  });
+  await test('it makes room for the words before it makes them smaller', async () => {
+    const p = await page('<section><div style="display:flex;gap:12px"><a id="x" style="width:96px;white-space:nowrap;border:1px solid;padding:12px 4px">Shop the roasts</a><a style="border:1px solid;padding:12px">Other</a></div></section>');
+    const got = p.fx.solve(p.$('#x'), 'spill');
+    same(['font-size' in got[0].set[0].style, got[0].set[0].style.width], [false, 'max-content']); p.done();
+  });
+  await test('a fix that would break something next to it isn’t offered', async () => {
+    const p = await page('<section><div style="position:relative;height:60px"><div id="x" style="height:30px;overflow:hidden;width:260px;background:#eee">Words that need more than one line so some are cut off</div><p id="n" style="position:absolute;left:0;top:32px;margin:0">Words that are just below</p></div></section>');
+    for (const c of p.fx.solve(p.$('#x'), 'cut')) { const was = p.d.body.innerHTML; p.use(c); same(p.scan(), []); p.d.body.innerHTML = was; }
+    p.done();
+  });
+  await test('the problem is found when you pick something near it', async () => {
+    const p = await page('<section><div id="x" style="width:1100px;background:#eee"><p><b id="in">Words</b> in a wide box</p></div></section>');
+    same([p.fx.near(p.$('#in'), ['off']).el.id, p.fx.near(p.$('#in'), ['read'])], ['x', null]); p.done();
+  });
+  await test('simple answers do what they say', async () => {
+    const p = await page('<section><div id="x" style="width:200px;background:#eee;line-height:1.1;font-size:20px;padding:4px">Some words here</div><p>More</p></section>');
+    const el = p.$('#x'), box = () => el.getBoundingClientRect(), par = () => el.parentElement.getBoundingClientRect(), was = el.getAttribute('style');
+    const go = k => { el.setAttribute('style', was); const c = p.fx.solve(el, k); if (!c.length) throw new Error('nothing for ' + k); p.use(c[0]); };
+    go('center'); same(Math.abs((box().left + box().right) / 2 - (par().left + par().right) / 2) < 2, true);
+    go('right'); same(Math.abs(box().right - (par().right - 20)) < 2, true);
+    go('words-'); same(parseFloat(p.f.contentWindow.getComputedStyle(el).fontSize) < 20, true);
+    go('words+'); same(parseFloat(p.f.contentWindow.getComputedStyle(el).fontSize) > 20, true);
+    go('near-in'); same(parseFloat(p.f.contentWindow.getComputedStyle(el).paddingTop) > 4, true);
+    go('near-y'); const gap = p.$('p').getBoundingClientRect().top - box().bottom; same(gap > 16, true);
+    go('lines'); same(parseFloat(p.f.contentWindow.getComputedStyle(el).lineHeight) > 26, true);
+    p.done();
+  });
+  document.title = results.some(r => r.err) ? 'Failed' : 'All passed';
+  window.DONE = true;
+})();
+</script>

@@ -23,7 +23,7 @@ VIEWS.library = () => renderLibrary();
     if (v !== 'library') restoreLibraryParts();
     await base(v);
     document.body.classList.toggle('in-studio', state.view === 'studio' && !!state.model);   // Studio fills the window
-    if (state.view !== 'studio') wsPanel(false);
+    if (state.view !== 'studio') { wsPanel(false); if ($('fixer')) fixClose(); }
     $('results').hidden = v === 'all' || !state.model;
     if (v === 'all') { window.scrollTo({ top: 0, behavior: 'smooth' }); wearStyle(null); }
     if (v !== 'studio' && v !== 'all') wearStyle(null);
@@ -1106,6 +1106,8 @@ document.addEventListener('keydown', e => {
   const id = store.get('reskin.currentProject', null), p = store.get('reskin.projects', []).find(x => x.id === id);
   if (p && p.srcText) {
     $('src').value = p.srcText; $('base').value = p.base || ''; state.srcName = p.srcName || ''; state.srcKey = null;
-    setView('studio');
+    document.querySelector('.intro').hidden = true;
+    // Studio's page is made once and then updated in place, so it waits for everything that goes into it (grab, fix, pages)
+    addEventListener('reskin:ready', () => { if (state.view === 'all') setView('studio'); }, { once: true });
   }
 })();

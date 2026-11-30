@@ -94,7 +94,7 @@ function dropUnseen(doc) {
   doc.querySelectorAll('a[href*="#"]').forEach(a => { if (/^skip (to|past|navigation|nav|main|links?)\b/i.test(clean(a.textContent))) a.remove(); });
   doc.querySelectorAll('.sr-only,.visually-hidden,.visuallyhidden,.screen-reader-text,.screen-reader-only').forEach(e => {
     if (/(^|\s)(sm|md|lg|xl|2xl):not-sr-only(\s|$)/.test(e.getAttribute('class') || '')) return;   // shown on bigger screens
-    if (!e.closest('a,button,label,form,h1,h2,h3,h4,h5,h6,input,select,textarea') && !e.querySelector('h1,h2,h3,h4,h5,h6,input,select,textarea')) e.remove();
+    if (!e.closest('a[href],button,label,form,h1,h2,h3,h4,h5,h6,input,select,textarea') && !e.querySelector('h1,h2,h3,h4,h5,h6,input,select,textarea')) e.remove();
   });
   // what an app says when you change pages: its title, read out
   const title = clean(doc.title);
@@ -104,11 +104,11 @@ function dropUnseen(doc) {
 // the page's own address, if the file says (or the site most of its menu links to): { host, path }
 function ownAddress(doc) {
   const of = (sel, ...attrs) => { const e = doc.querySelector(sel); return e ? attrs.map(a => e.getAttribute(a)).find(Boolean) : ''; };
-  const parse = v => { try { const u = new URL(v); return /^https?:$/.test(u.protocol) ? { host: u.host.replace(/^www\./, ''), path: u.pathname } : null; } catch { return null; } };
+  const parse = v => { try { const u = new URL(v); return /^https?:$/.test(u.protocol) ? { host: u.host.replace(/^www\./, ''), path: u.pathname, href: u.href } : null; } catch { return null; } };
   for (const v of [of('meta[name="savepage-url"]', 'content'), of('link[rel="canonical"]', 'data-savepage-href', 'href'), of('meta[property="og:url"]', 'content'), of('base[href]', 'href')]) { const u = v && parse(v); if (u) return u; }
   const n = {}; doc.querySelectorAll('header a[href],nav a[href]').forEach(a => { const u = parse(a.getAttribute('href')); if (u) n[u.host] = (n[u.host] || 0) + 1; });
   const top = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
-  return top && n[top] > 1 ? { host: top, path: '' } : null;
+  return top && n[top] > 1 ? { host: top, path: '', href: 'https://' + top + '/' } : null;
 }
 // A small drawing as a picture. It's only ever used as an image, so nothing inside it can run.
 function iconUrl(svg) {
@@ -127,9 +127,114 @@ function markIcons(doc) {
     const url = svgs.length && iconUrl(svgs[0]); if (url) h.setAttribute('data-rk-icon', url);
   });
 }
-function extract(html) {
+/* ---- parts of a page that do something: questions that open, videos, embeds, and small widgets that need the site's
+   own code. The first three are made again in Reskin's page. A widget runs by itself, with its site's styles and
+   scripts, in a frame that can't reach anything outside it — and only once you've given your site's link. ---- */
+// a site's own styles and scripts. In a saved page the scripts are gone, but it says where they came from.
+function siteFiles(doc) {
+  const at = (e, k) => e.getAttribute('data-savepage-' + k) || e.getAttribute(k) || '';
+  const css = [], js = [];
+  doc.querySelectorAll('link[rel~="stylesheet"],style').forEach(e => {
+    const href = at(e, 'href');
+    if (href) { if (!/^data:/.test(href) && !/print/.test(e.getAttribute('media') || '') && !css.some(x => x.href === href)) css.push({ href }); }
+    else if (e.tagName === 'STYLE' && !/^savepage/.test(e.id) && e.textContent.length < 2e5) css.push({ text: e.textContent });
+  });
+  for (const e of doc.querySelectorAll('script')) {
+    const src = at(e, 'src'), type = e.hasAttribute('data-savepage-type') ? e.getAttribute('data-savepage-type') : e.getAttribute('type') || '';
+    if (src && (type === 'module' || /\/_(next|nuxt|astro)\//.test(src))) return { css, js: [], ...rootOf(doc) };   // the page is drawn by its code: one part of it can't run alone
+    if (!/^(|text\/javascript|application\/javascript)$/.test(type) || /^savepage/.test(e.id)) continue;
+    if (src ? TRACKER_SRC.test(src) : !e.textContent.trim() || e.textContent.length > 60000 || isTracker(e)) continue;
+    js.push(src ? { src } : { text: e.textContent });
+  }
+  return { css, js, ...rootOf(doc) };
+}
+const rootOf = doc => ({ html: doc.documentElement.getAttribute('class') || '', body: (doc.body && doc.body.getAttribute('class')) || '' });
+// one part of the page as a page of its own: just it, inside the (now empty) boxes it was in, so its styles still match
+function partDoc(box, at, code) {
+  const self = box.cloneNode(true), esc1 = t => String(t).replace(/<\/(style|script)/gi, '<\\/$1');
+  self.setAttribute('data-rk-self', '');
+  self.querySelectorAll('script,noscript,iframe,h1,h2').forEach(e => e.remove());
+  [self, ...self.querySelectorAll('*')].forEach(e => [...e.attributes].forEach(a => {
+    const k = /^data-savepage-(src|href|poster)$/.exec(a.name);
+    if (k) e.setAttribute(k[1], a.value);
+    if (/^data-savepage-/.test(a.name) || /^on/.test(a.name) && !code.js.length) e.removeAttribute(a.name);
+  }));
+  let top = self;
+  for (let p = box.parentElement; p && p.tagName !== 'BODY'; p = p.parentElement) { const c = p.cloneNode(false); c.setAttribute('data-rk-up', ''); c.appendChild(top); top = c; }
+  const css = '[data-rk-up]{display:block!important;position:static!important;width:auto!important;max-width:none!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important;transform:none!important;opacity:1!important}[data-rk-up]::before,[data-rk-up]::after{content:none!important}body>:not([data-rk-up]):not([data-rk-self]){display:none!important}' +
+    'html,body{margin:0!important;background:transparent!important;min-height:0!important;height:auto!important;overflow:hidden!important}body{padding:14px!important}[data-rk-self]{margin-left:auto!important;margin-right:auto!important;max-width:100%!important}';
+  // says how tall it is, and that it was clicked (so Studio knows which section you're in)
+  const say = '(function(){var s=document.querySelector("[data-rk-self]"),last=0;function h(){var n=Math.ceil(s.getBoundingClientRect().bottom+scrollY+14);if(Math.abs(n-last)>2){last=n;parent.postMessage({rkH:n,id:window.name},"*")}}new ResizeObserver(h).observe(s);addEventListener("load",function(){var c=getComputedStyle(s),m=/rgba?\\(([^)]+)\\)/.exec(c.backgroundColor),p=m?m[1].split(/[,\\/ ]+/):[],solid=m&&(p.length<4||+p[3]>.95);document.querySelectorAll("[data-rk-up]").forEach(function(x){if(solid)x.style.setProperty("background","none","important");else x.style.setProperty("border-radius",c.borderRadius,"important")});h()});h();addEventListener("click",function(){parent.postMessage({rkElClick:1},"*")},true)})()';
+  return `<!doctype html><html class="${esc(code.html)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="${esc(at)}" target="_blank">` +
+    code.css.map(c => c.href ? `<link rel="stylesheet" href="${esc(new URL(c.href, at).href)}">` : `<style>${esc1(c.text)}</style>`).join('') + `<style>${css}</style></head><body class="${esc(code.body)}">${top.outerHTML}` +
+    code.js.map(j => j.src ? `<script src="${esc(new URL(j.src, at).href)}"><\/script>` : `<script>${esc1(j.text)}<\/script>`).join('') + `<script>${say}<\/script></body></html>`;
+}
+// takes those parts out of the page, leaving a marker where each one was; returns them in order
+function takeLive(doc, at, code) {
+  const live = [], mark = w => { const x = doc.createElement('rk-live'); x.setAttribute('data-n', live.push(w) - 1); return x; };
+  const abs = u => { try { const x = new URL(u, at || undefined); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; } };
+  const from = (e, k) => { const v = e.getAttribute('data-savepage-' + k) || e.getAttribute(k) || ''; return /^data:/.test(v) ? (v.length < 3e5 ? v : '') : v && abs(v); };
+  const aside = e => !doc.contains(e) || e.closest('nav,footer,dialog,[role="dialog"],[role="menu"],[aria-modal="true"],template,noscript');
+  const label = e => clean(e.getAttribute('aria-label') || e.getAttribute('title') || '').slice(0, 80);
+
+  if (code && code.js.length && at) doc.querySelectorAll('[role="tablist"],input[type="range"],[role="slider"]').forEach(e => {
+    if (aside(e) || e.closest('header,form') || live.length >= 6) return;
+    const ids = [...e.querySelectorAll('[aria-controls]')].map(t => t.getAttribute('aria-controls'));
+    let box = e.parentElement;
+    const whole = b => b.children.length > 1 && clean(b.textContent).length > clean(e.textContent).length && ids.every(id => !doc.getElementById(id) || b.contains(doc.getElementById(id)));
+    while (box && !/^(BODY|MAIN)$/.test(box.tagName) && !whole(box)) box = box.parentElement;
+    if (!box || /^(BODY|MAIN)$/.test(box.tagName) || box.querySelector('h1,input[type="email"],input[type="password"],textarea')) return;   // that's the page, or a form
+    const w = { t: 'run', title: label(box) || label(e) || 'Interactive part', doc: partDoc(box, at, code) };
+    box.querySelectorAll('h2').forEach(h => box.before(h));   // its heading belongs to the page
+    box.replaceWith(mark(w));
+  });
+
+  // a picture (or button) that plays a video
+  doc.querySelectorAll('[data-video],[data-video-src],[data-video-url]').forEach(e => {
+    const v = e.getAttribute('data-video') || e.getAttribute('data-video-src') || e.getAttribute('data-video-url') || '', yt = /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/.exec(v), vm = /vimeo\.com\/(?:video\/)?(\d+)/.exec(v);
+    const file = /\.(mp4|webm|mov|m4v)([?#]|$)/i.test(v) && abs(v); if (aside(e) || !(yt || vm || file)) return;
+    const pic = e.querySelector('img'), poster = pic ? from(pic, 'src') : '';
+    const w = yt ? { t: 'embed', src: 'https://www.youtube-nocookie.com/embed/' + yt[1] } : vm ? { t: 'embed', src: 'https://player.vimeo.com/video/' + vm[1] } : { t: 'video', src: file, poster };
+    if (w.t === 'embed') w.wide = true;
+    e.before(mark({ ...w, title: label(e) || 'Video' }));
+    if (pic) pic.remove();
+    e.querySelectorAll('[class*="play" i]').forEach(x => { if (clean(x.textContent).length < 24) x.remove(); });
+    const box = doc.createElement('div'); box.append(...e.childNodes); e.replaceWith(box);   // any words with it stay
+  });
+  doc.querySelectorAll('video').forEach(e => {
+    const all = [e, ...e.querySelectorAll('source')], src = all.filter(x => !x.hasAttribute('media')).concat(all).map(x => from(x, 'src')).find(Boolean);
+    if (aside(e) || !src) return;
+    e.replaceWith(mark({ t: 'video', src, poster: from(e, 'poster'), title: label(e) || 'Video', auto: e.hasAttribute('autoplay') && e.hasAttribute('muted') }));
+  });
+  doc.querySelectorAll('iframe').forEach(e => {
+    const src = abs(e.getAttribute('data-savepage-src') || e.getAttribute('src') || ''), w = parseFloat(e.getAttribute('width')), h = parseFloat(e.getAttribute('height'));
+    if (!/^https:/.test(src) || aside(e) || TRACKER_SRC.test(src) || /recaptcha|hcaptcha|turnstile/i.test(src) || w <= 1 || h <= 1 || e.closest('[hidden],[aria-hidden="true"]') || /display:\s*none/.test(e.getAttribute('style') || '')) return;
+    e.replaceWith(mark({ t: 'embed', src, title: label(e) || 'Embedded content', wide: /youtube|vimeo|wistia|loom/.test(src), h: h > 1 ? Math.min(h, 1200) : 0 }));
+  });
+
+  // questions that open: <details>, or a button that opens the panel it names
+  const faq = (title, body) => {
+    const parts = [...body.querySelectorAll('p,li')].filter(x => !x.querySelector('p,li')).map(x => clean(x.textContent)).filter(Boolean);
+    return { t: 'faq', title, text: parts.length && parts.join(' ').length > clean(body.textContent).length * 0.8 ? parts : [clean(body.textContent)].filter(Boolean),
+      links: [...body.querySelectorAll('a[href]')].map(a => ({ text: clean(a.textContent), href: a.getAttribute('href') })).filter(l => l.text && l.href && l.href !== '#').slice(0, 4) };
+  };
+  doc.querySelectorAll('details').forEach(e => {
+    const s = e.querySelector('summary'), title = s && clean(s.textContent); if (!title || aside(e) || e.closest('header')) return;
+    s.remove(); e.replaceWith(mark(faq(title, e)));
+  });
+  const opens = [...doc.querySelectorAll('button[aria-expanded][aria-controls]')].map(b => [b, doc.getElementById(b.getAttribute('aria-controls'))])
+    .filter(([b, p]) => p && !aside(b) && !b.closest('header') && clean(b.textContent) && clean(p.textContent).length > 30 && !p.contains(b) && !p.querySelector('nav,[role="menu"]'));
+  if (opens.length > 1) opens.forEach(([b, p]) => {
+    const h = b.closest('h2,h3,h4,h5,h6'), w = faq(clean(b.textContent), p); p.remove();
+    (h && clean(h.textContent) === clean(b.textContent) ? h : b).replaceWith(mark(w));
+  });
+  return live;
+}
+// opts.base: your site's link. opts.code: its styles and scripts (siteFiles)
+function extract(html, opts = {}) {
   const doc = new DOMParser().parseFromString(html, 'text/html'), own = ownAddress(doc);
   dropUnseen(doc);
+  const live = takeLive(doc, opts.base || (own && own.href) || '', opts.base ? opts.code : null);
   // forms first, while their fields are still here: a <form>, or (apps often skip the tag) any group of 2+ fields with a button.
   // Each field is named by its label, so "Project idea · Target users · Difficulty" survives the restyle.
   const FIELD = 'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]),textarea,select';
@@ -297,6 +402,7 @@ function extract(html) {
   const onlyLink = el => { const to = [...new Set([...el.querySelectorAll('a[href]')].map(a => a.getAttribute('href')))]; return to.length === 1 && to[0] && to[0] !== '#' ? to[0] : ''; };
   // a list item that's a whole card: it has its own heading, and reading it as a card keeps (nearly) all its words
   const cardItem = li => {
+    if (li.querySelector('rk-live')) return null;
     const hs = li.querySelectorAll('h2,h3,h4,h5,h6'); if (!hs.length || hs.length > 2) return null;
     const all = clean(li.textContent).length, b = [];
     const back = into; into = b; try { walk(li); } finally { into = back; }
@@ -331,6 +437,8 @@ function extract(html) {
   function walk(el) {
     for (const c of el.children) {
       const t = c.tagName, txt = clean(c.textContent);
+      if (t === 'RK-LIVE') { const w = live[+c.getAttribute('data-n')]; if (w) push({ t: w.t === 'faq' ? 'faq' : 'live', w }); continue; }
+      if (/^(P|UL|OL|A|BUTTON|H[1-6])$/.test(t)) c.querySelectorAll('rk-live').forEach(x => { const w = live[+x.getAttribute('data-n')]; x.remove(); if (w) push({ t: w.t === 'faq' ? 'faq' : 'live', w }); });
       if (/^H[1-6]$/.test(t)) { if (txt) push({ t: 'h', lvl: +t[1], text: txt, id: c.id || '', href: headLink(c), icon: c.getAttribute('data-rk-icon') || '' }); }
       else if (t === 'P') {
         const links = [...c.querySelectorAll('a,button')];
@@ -379,8 +487,8 @@ function extract(html) {
         push({ t: 'form', fields: fields.length ? fields : ['Email address'], submit: sub ? (clean(sub.textContent) || sub.value || 'Submit') : 'Submit' });
       }
       else if (t === 'A' || t === 'BUTTON') {
-        if (c.querySelector('h1,h2,h3,h4,h5,p,img,div')) walk(c);
-        else if (txt && txt.length < 40) push({ t: 'btn', text: txt, href: c.getAttribute('href') || '#' });
+        if (c.querySelector('h1,h2,h3,h4,h5,p,img,div,blockquote')) walk(c);
+        else if (txt && txt.length < 40 && c.getAttribute('role') !== 'tab') push({ t: 'btn', text: txt, href: c.getAttribute('href') || '#' });   // (a tab does nothing on its own)
       }
       else if (/^(INPUT|HR|BR|OPTION)$/.test(t)) {}
       else {
@@ -402,7 +510,8 @@ function extract(html) {
 
   let i0 = blocks.findIndex(b => b.t === 'h' && b.lvl === 1);
   if (i0 < 0) i0 = blocks.findIndex(b => b.t === 'h');
-  const hero = { eyebrow: '', title: '', paras: [], buttons: [], img: null };
+  const hero = { eyebrow: '', title: '', paras: [], buttons: [], img: null, live: [] };
+  const heroLive = w => { if (w.auto && !hero.video) hero.video = w; else hero.live.push(w); };
   let rest;
   if (i0 >= 0) {
     hero.title = blocks[i0].text;
@@ -410,6 +519,7 @@ function extract(html) {
       if (b.t === 'p' && !hero.eyebrow && b.text.length < 60) hero.eyebrow = b.text;
       else if (b.t === 'p' && hero.paras.length < 2) hero.paras.push(b.text);
       else if (b.t === 'img' && !hero.img) hero.img = b;
+      else if (b.t === 'live') heroLive(b.w);
       else if (b.t === 'btn' && hero.buttons.length < 3) hero.buttons.push(b);
     });
     let j = i0 + 1;
@@ -425,6 +535,7 @@ function extract(html) {
       if (b.t === 'p') hero.paras.push(b.text);
       else if (b.t === 'btn') hero.buttons.push(b);
       else if (b.t === 'img' && !hero.img) hero.img = b;
+      else if (b.t === 'live') heroLive(b.w);
       else if (b.t !== 'break') break;
     }
     rest = blocks.slice(j);
@@ -436,13 +547,15 @@ function extract(html) {
 
   const lvls = rest.filter(b => b.t === 'h').map(b => b.lvl);
   const secLvl = lvls.length ? Math.min(...lvls) : 2;
-  const newSec = () => ({ title: '', intro: [], cards: [], lists: [], imgs: [], quotes: [], buttons: [], forms: [] });
-  const empty = s => !s.title && !s.intro.length && !s.cards.length && !s.lists.length && !s.imgs.length && !s.quotes.length && !s.buttons.length && !s.forms.length;
+  const newSec = () => ({ title: '', intro: [], cards: [], lists: [], imgs: [], quotes: [], buttons: [], forms: [], faqs: [], live: [] });
+  const empty = s => !s.faqs.length && !s.live.length && !s.title && !s.intro.length && !s.cards.length && !s.lists.length && !s.imgs.length && !s.quotes.length && !s.buttons.length && !s.forms.length;
   let cur = newSec(), card = null;
   const flush = () => { if (!empty(cur)) m.sections.push(cur); cur = newSec(); card = null; };
   for (const b of rest) {
     if (b.t === 'break') { const keep = empty(cur) ? cur.id : ''; flush(); if (b.id || keep) cur.id = b.id || keep; continue; }
     if (b.t === 'h' && b.lvl <= secLvl) { const keep = empty(cur) ? cur.id : ''; flush(); cur.title = b.text; cur.id = b.id || keep || ''; cur.href = b.href || ''; cur.icon = b.icon || ''; continue; }
+    if (b.t === 'live') { cur.live.push(b.w); continue; }
+    if (b.t === 'faq') { cur.faqs.push(b.w); card = null; continue; }
     if (b.t === 'card') { cur.cards.push(b.card); card = null; continue; }
     if (b.t === 'h') { card = { title: b.text, text: [], img: null, buttons: [], href: b.href || '', icon: b.icon || '' }; cur.cards.push(card); continue; }
     if (card) {
@@ -460,7 +573,7 @@ function extract(html) {
   }
   flush();
 
-  m.sections = m.sections.slice(0, 14);
+  m.sections = m.sections.slice(0, 30);
   m.sections.forEach(s => {
     s.intro = s.intro.slice(0, 4); s.cards = s.cards.slice(0, 24); s.imgs = s.imgs.slice(0, 8); s.buttons = s.buttons.slice(0, 3);
     if (s.cards.length) s.kind = 'cards';
@@ -468,6 +581,7 @@ function extract(html) {
     else if (!s.lists.length && s.imgs.length < 2 && (s.buttons.length || s.forms.length) && s.intro.length <= 2) s.kind = 'cta';
     else if (s.imgs.length >= 2 && s.intro.length <= 2 && !s.lists.length) s.kind = 'gallery';
     else s.kind = 'text';
+    if ((s.live.length || s.faqs.length) && s.kind !== 'cards') s.kind = 'text';
   });
   if (!m.brand) m.brand = hero.title.split(' ').slice(0, 3).join(' ');
   return m;
@@ -1550,6 +1664,7 @@ function __transplant(DATA) {
     if (!C) { if (O.recolor) recolor(O.recolor); return; }   // colour-only mode: keep the page's own words
     var W = innerWidth, H = innerHeight, B = doc.body;
     var done = new WeakSet(), dict = new Map();
+    Array.prototype.forEach.call(doc.querySelectorAll('[data-rk-own],[data-rk-fresh]'), function (x) { x.remove(); });   // made by an earlier pass
     var SK = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|svg|path|g|defs|use|circle|rect|line|polyline|polygon|IFRAME|OPTION)$/i;
     var S = function (el) { return getComputedStyle(el); };
     var norm = function (s) { return (s || '').replace(/\s+/g, ' ').trim(); };
@@ -1810,13 +1925,22 @@ function __transplant(DATA) {
       if (el.tagName === 'IMG') { el.removeAttribute('srcset'); el.src = im.src; el.alt = im.alt || ''; if (!el.style.objectFit) el.style.objectFit = 'cover'; }
       else el.style.backgroundImage = 'url("' + im.src + '")';
     }
+    // make something a link: the one it's in (or holds), or a new one around its words
+    function linkIn(el, within, href) {
+      if (el.hasAttribute('data-rk-orig') && el.nextElementSibling) el = el.nextElementSibling;   // an animated title shows a copy
+      var a = el.querySelector('a') || el.closest('a');
+      if (!a || !(within === a || within.contains(a))) { a = doc.createElement('a'); a.style.cssText = 'color:inherit;text-decoration:none'; while (el.firstChild) a.appendChild(el.firstChild); el.appendChild(a); }
+      a.setAttribute('href', href);
+    }
+    // a line of text, or { text, href }
+    function say(el, x) { setText(el, x.href ? x.text : x); if (x.href) linkIn(el, el.parentElement || el, x.href); }
     function fillTexts(list, arr, anchor) {
       arr = (arr || []).filter(Boolean);
-      list.forEach(function (el, i) { if (i >= arr.length) hide(el); else setText(el, arr[i]); });
+      list.forEach(function (el, i) { if (i >= arr.length) hide(el); else say(el, arr[i]); });
       // more of the user's lines than the target has slots: repeat the last slot (one line per item)
       var prev = list[list.length - 1];
-      for (var i = list.length; i < arr.length && prev; i++) { var c = prev.cloneNode(true); unfreeze(c); prev.after(c); setText(c, arr[i]); prev = c; }
-      if (!list.length && arr.length && anchor) arr.forEach(function (t) { anchor = appendP(anchor, t); });
+      for (var i = list.length; i < arr.length && prev; i++) { var c = prev.cloneNode(true); unfreeze(c); prev.after(c); say(c, arr[i]); prev = c; }
+      if (!list.length && arr.length && anchor) arr.forEach(function (t) { anchor = appendP(anchor, t.href ? t.text : t); if (t.href) linkIn(anchor, anchor, t.href); });
     }
     function fillButtons(list, data, anchor) {
       data = data || []; var prev = list[list.length - 1];
@@ -1908,24 +2032,83 @@ function __transplant(DATA) {
     // ---- sections: reuse the target's sections in order, clone when the user has more, hide the rest
     var tsecs = secHeadEls.map(function (hd) { return { head: hd, box: climb(hd, null, secHeadEls.concat(h1 ? [h1.el] : [])) }; })
       .filter(function (s) { return !(heroBox && (s.box.contains(heroBox) || heroBox.contains(s.box))) && !inside(s.box, zones); });
+    // a section whose title nobody can see (it's there for search engines, over a picture) can't hold your words
+    tsecs = tsecs.filter(function (s) { var r = s.head.getBoundingClientRect(), p = s.head.parentElement.getBoundingClientRect(); if (r.width > 20 && r.height > 8 && p.width > 20 && p.height > 8) return true; hide(s.box); return false; });
     function fillCard(tc, c) {
       if (tc.head) setText(tc.head, c.title);
       fillTexts(blocks(tc.box), c.text, tc.head);
       var im = images(tc.box); if (c.img && im[0]) setImg(im[0], c.img);
       if (c.buttons && c.buttons.length) fillButtons(buttons(tc.box), c.buttons);
-      if (c.href && tc.head) {
-        var la = tc.head.querySelector('a') || tc.head.closest('a');
-        if (!la || !(tc.box === la || tc.box.contains(la))) { la = doc.createElement('a'); la.style.cssText = 'color:inherit;text-decoration:none'; while (tc.head.firstChild) la.appendChild(tc.head.firstChild); tc.head.appendChild(la); }
-        la.setAttribute('href', c.href);
-      }
+      if (c.href && tc.head) linkIn(tc.head, tc.box, c.href);
     }
+    // ---- what the design has no place for (cards in a section without any, questions, videos, widgets): made here, in
+    //      the design's own fonts and colours
+    var mkEl = function (tag, css, text) { var x = doc.createElement(tag); x.style.cssText = css; if (text != null) x.textContent = text; return x; };
+    var rowish = function (el) { var s = S(el); return (/flex/.test(s.display) && !/column/.test(s.flexDirection)) || /grid/.test(s.display); };
+    // can people see all of it where it is?
+    function fits(g) {
+      if (g.parentElement.closest('a,button,label,summary,p,li,h1,h2,h3,h4,h5,h6,[role="button"]')) return false;   // links inside a link, cards inside a heading
+      var r = g.getBoundingClientRect(); if (r.width < Math.min(280, W * .6) || r.height < 20 || r.left < -4 || r.right > W + 4 || S(g).visibility === 'hidden') return false;
+      for (var x = g.parentElement; x && x !== B; x = x.parentElement) {
+        var s = S(x), q = x.getBoundingClientRect();
+        if (s.position === 'fixed' || s.position === 'absolute' || (s.overflowY !== 'visible' && r.bottom > q.bottom + 4)) return false;
+      }
+      return true;
+    }
+    function ownParts(us, head) {
+      var g = mkEl('div', 'display:block;box-sizing:border-box;width:100%;max-width:72rem;margin:2rem auto 0;padding:0;text-align:left;font-size:1rem;line-height:1.55;letter-spacing:normal;text-transform:none;position:relative;z-index:1;font-family:' + S(B).fontFamily.replace(/;/g, ''));
+      var hf = head ? S(head).fontFamily.replace(/;/g, '') : 'inherit', line = 'color-mix(in srgb,currentColor 18%,transparent)';
+      g.setAttribute('data-rk-own', '');
+      if (us.ownCards) {
+        var grid = mkEl('div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:20px');
+        us.cards.forEach(function (c) {
+          var a = mkEl('article', 'box-sizing:border-box;min-width:0;padding:24px;border:1px solid ' + line + ';border-radius:14px;background:color-mix(in srgb,currentColor 5%,transparent)');
+          if (c.img) { var im = mkEl('img', 'display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:8px;margin:0 0 16px'); im.src = c.img.src; im.alt = c.img.alt || ''; a.appendChild(im); }
+          else if (c.icon) { var ic = mkEl('span', 'display:block;width:26px;height:26px;margin:0 0 14px;background:currentColor'); ic.style.setProperty('-webkit-mask', 'url("' + c.icon + '") center/contain no-repeat'); ic.style.setProperty('mask', 'url("' + c.icon + '") center/contain no-repeat'); a.appendChild(ic); }
+          var t = mkEl('h3', 'margin:0 0 8px;font:600 1.15rem/1.3 ' + hf + ';letter-spacing:normal;text-transform:none;color:inherit'), to = c.href;
+          if (to) { var l = mkEl('a', 'color:inherit;text-decoration:underline;text-decoration-color:' + line + ';text-underline-offset:4px', c.title); l.setAttribute('href', to); t.appendChild(l); } else t.textContent = c.title;
+          a.appendChild(t);
+          c.text.forEach(function (x, i) { a.appendChild(mkEl('p', 'margin:' + (i ? '12px' : '0') + ' 0 0;font-size:.95rem;line-height:1.55;color:inherit;opacity:.8' + (c.clamp && to && x.length > 60 ? ';display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:' + (+c.clamp) : ''), x)); });
+          (c.buttons || []).slice(0, 2).forEach(function (b) { var l = mkEl('a', 'display:inline-block;margin:14px 14px 0 0;color:inherit;font-weight:600', b.text); l.setAttribute('href', b.href || '#'); a.appendChild(l); });
+          grid.appendChild(a);
+        });
+        g.appendChild(grid);
+      }
+      (us.faqs || []).forEach(function (f) {
+        var d = mkEl('details', 'border-bottom:1px solid ' + line), b = mkEl('div', 'padding:0 0 18px');
+        d.appendChild(mkEl('summary', 'padding:16px 0;cursor:pointer;color:inherit;font:600 1.05rem/1.35 ' + hf, f.title));
+        f.text.forEach(function (x) { b.appendChild(mkEl('p', 'margin:0 0 10px;font-size:1rem;line-height:1.55;color:inherit;opacity:.8', x)); });
+        f.links.forEach(function (l) { var a = mkEl('a', 'margin-right:14px;color:inherit', l.text); a.setAttribute('href', l.href); b.appendChild(a); });
+        d.appendChild(b); g.appendChild(d);
+      });
+      if (us.liveHtml) {
+        var v = mkEl('div', 'margin-top:24px'); v.innerHTML = us.liveHtml;
+        Array.prototype.forEach.call(v.querySelectorAll('iframe,video'), function (x) { x.style.width = '100%'; x.style.maxWidth = '100%'; x.style.border = '0'; x.style.display = 'block'; x.style.marginBottom = '20px'; if (x.tagName === 'VIDEO' || x.classList.contains('wide')) x.style.aspectRatio = '16/9'; });
+        g.appendChild(v);
+      }
+      return g;
+    }
+    // right after the section's words if it can be seen there, otherwise in a section of its own just below
+    function placeOwn(g, box, anchor) {
+      for (var x = anchor && box.contains(anchor) ? anchor : null; x && x !== box; x = x.parentElement) {
+        if (rowish(x.parentElement)) continue;
+        x.after(g); if (fits(g)) { done.add(g); return box; }
+      }
+      if (!rowish(box)) { box.appendChild(g); if (fits(g)) { done.add(g); return box; } }
+      var s = freshSection(box); s.replaceChildren(g); g.style.marginTop = '0'; s.style.paddingTop = '24px'; done.add(s);
+      if (S(s).visibility === 'hidden') s.style.setProperty('visibility', 'visible', 'important');
+      return s;
+    }
+    if (!window.__rkLive) { window.__rkLive = true; addEventListener('message', function (e) { var d = e.data || {}; if (d.rkH) Array.prototype.forEach.call(doc.querySelectorAll('iframe.run'), function (f) { if (f.contentWindow === e.source) f.style.height = Math.min(Math.max(d.rkH, 40), 1600) + 'px'; }); }); }
     function fillSection(box, us) {
+      Array.prototype.forEach.call(box.querySelectorAll('[data-rk-own]'), function (x) { x.remove(); });   // it's a copy of a section that had some
       if (us.id) box.id = us.id;
       // the target's own tab bars / toggles belong to its sample content
       Array.prototype.forEach.call(box.querySelectorAll('[role=tablist]'), hide);
       var head = box.querySelector('[data-rk-h="' + secLvl + '"]');
       if (head) { if (us.title) setText(head, us.title); else hide(head); }
       var cards = cardsOf(box), cardBoxes = cards.map(function (c) { return c.box; }), extra = [];
+      var lineOf = function (it) { var t = (it.title ? it.title + ' — ' : '') + it.text; return it.href ? { text: t, href: it.href } : t; };
       var uc = us.cards.length ? us.cards : (cards.length ? us.lists.map(function (it) { return { title: it.title || it.text, text: it.title && it.text ? [it.text] : [], img: null, buttons: [], href: it.href || '' }; }) : []);
       if (cards.length) {
         var prev = cards[cards.length - 1].box;
@@ -1941,19 +2124,22 @@ function __transplant(DATA) {
           fillCard(tc, c);
         });
         cards.slice(uc.length).forEach(function (c) { hide(c.box); });
-        if (us.cards.length) us.lists.forEach(function (it) { extra.push((it.title ? it.title + ' — ' : '') + it.text); });
+        if (us.cards.length) us.lists.forEach(function (it) { extra.push(lineOf(it)); });
       } else {
-        us.cards.forEach(function (c) { extra.push(c.title + (c.text.length ? ' — ' + c.text.join(' ') : '')); });
-        us.lists.forEach(function (it) { extra.push((it.title ? it.title + ' — ' : '') + it.text); });
+        us.ownCards = us.cards.length > 0;
+        us.lists.forEach(function (it) { extra.push(lineOf(it)); });
       }
       var quotes = us.quotes.map(function (q) { return '“' + q.text + '”' + (q.cite ? ' — ' + q.cite : ''); });
       fillTexts(blocks(box, cardBoxes), us.intro.concat(quotes, extra), head || box.firstElementChild);
       var txts = box.querySelectorAll('p:not([data-rk-hidden])');
       fillButtons(buttons(box, cardBoxes), us.buttons, txts.length ? txts[txts.length - 1] : head);
       var imgs = images(box, cardBoxes); (us.imgs || []).forEach(function (im, i) { if (imgs[i]) setImg(imgs[i], im); });
+      if (!us.ownCards && !us.liveHtml && !(us.faqs || []).length) return box;
+      var after = Array.prototype.filter.call(box.querySelectorAll('p:not([data-rk-hidden])'), vis).pop() || head || box.lastElementChild;
+      return placeOwn(ownParts(us, head), box, after);
     }
     function freshSection(after) {
-      var s = doc.createElement('section');
+      var s = doc.createElement('section'); s.setAttribute('data-rk-fresh', '');
       s.style.cssText = 'max-width:1100px;margin:0 auto;padding:72px 24px;position:relative;z-index:1';
       var hd = doc.createElement('h2'); hd.setAttribute('data-rk-h', String(secLvl)); hd.style.cssText = 'font-size:2rem;font-weight:700;line-height:1.2;margin:0 0 12px';
       var p = doc.createElement('p'); p.style.cssText = 'opacity:.75;max-width:44rem;line-height:1.6';
@@ -1962,6 +2148,7 @@ function __transplant(DATA) {
       return s;
     }
     var used = {}, ti = 0, lastBox = heroBox;
+    if (C.hero.liveHtml) lastBox = placeOwn(ownParts({ cards: [], liveHtml: C.hero.liveHtml }, h1 && h1.el), heroBox || B.firstElementChild, null);
     var hasCards = function (s) { return cardsOf(s.box).length > 0; };
     (C.sections || []).forEach(function (us) {
       var want = us.cards.length > 0 || us.lists.length > 1, pick = null, box;
@@ -1975,8 +2162,7 @@ function __transplant(DATA) {
         box = tpl.box.cloneNode(true); unfreeze(box);
         (lastBox && lastBox.parentNode ? lastBox : tpl.box).after(box);
       } else box = freshSection(lastBox);
-      lastBox = box;
-      fillSection(box, us);
+      lastBox = fillSection(box, us);
     });
     for (var k2 = ti; k2 < tsecs.length; k2++) if (!used[k2]) hide(tsecs[k2].box);
 
@@ -2308,7 +2494,8 @@ function liveContent(m) {
   const v = structuredClone(m), fix = im => im ? { ...im, src: resolveSrc(im.src) } : im;
   v.logo = fix(v.logo); v.hero.img = fix(v.hero.img);
   if (v.logo && v.logo.dark) v.logo.dark = resolveSrc(v.logo.dark);
-  v.sections.forEach(s => { s.imgs = s.imgs.map(fix); s.cards.forEach(c => { c.img = fix(c.img); }); });
+  v.sections.forEach((s, i) => { s.imgs = s.imgs.map(fix); s.cards.forEach(c => { c.img = fix(c.img); }); s.liveHtml = liveParts(s.live, 'live-s' + i); delete s.live; });
+  v.hero.liveHtml = liveParts([...(v.hero.video ? [v.hero.video] : []), ...(v.hero.live || [])], 'live-hero'); delete v.hero.live; delete v.hero.video;
   delete v.images;
   return v;
 }
@@ -2549,6 +2736,7 @@ async function prepareHtml(text, assets) {
   doc.querySelectorAll('base').forEach(b => b.remove());
   // trackers never help a design render, and would report every preview back to the site's analytics
   doc.querySelectorAll('script').forEach(s => { if (isTracker(s)) s.remove(); });
+  const code = siteFiles(doc);
 
   const isRel = u => u && !/^(data:|https?:|blob:|#|mailto:|tel:|javascript:|\/\/)/i.test(u.trim());
   const find = u => {
@@ -2608,7 +2796,7 @@ async function prepareHtml(text, assets) {
   const liveHtml = '<!doctype html>\n' + doc.documentElement.outerHTML;
   if (!runScripts) doc.querySelectorAll('script').forEach(s => s.remove());
   const html = '<!doctype html>\n' + doc.documentElement.outerHTML;
-  return { html, liveHtml, runScripts, base, guessed, missing: [...missing] };
+  return { html, liveHtml, code, runScripts, base, guessed, missing: [...missing] };
 }
 function missingNote(missing) {
   if (!missing.length) return '';
@@ -2631,6 +2819,12 @@ function lum(h, s, l) {
   const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
   const lin = c => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
   return .2126 * lin(f(0)) + .7152 * lin(f(8)) + .0722 * lin(f(4));
+}
+// a colour made darker (by -1) or lighter (1) until it can be read against another (its luminance)
+function readable([h, s, l], other, by) {
+  const c = () => { const a = lum(wrapH(h), s, l), b = other; return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
+  while (c() < 4.6 && l > 12 && l < 92) l += by;
+  return [h, s, l];
 }
 const ink = (h, s, l, dark = '#111') => lum(wrapH(h), s, l) > 0.2 ? dark : '#fff';
 
@@ -2688,7 +2882,7 @@ const ARCH = {
     label: 'Dark & Neon', words: ['Midnight','Neon','Electric','Nocturne','Afterglow','Laser'],
     fonts: [F('Space Grotesk','Space Grotesk',700), F('Sora','Inter',700), F('Unbounded','Inter',700), F('JetBrains Mono','Inter',700), F('Syne','Manrope',800), F('Outfit','Outfit',700)],
     make(h) {
-      const h2 = h + pick([0, 40, 160, 200, -60]), a = [h2, RI(90, 100), RI(58, 66)];
+      const h2 = h + pick([0, 40, 160, 200, -60]), a = readable([h2, RI(90, 100), RI(58, 66)], lum(wrapH(h), 30, 6), 1);
       return { pal: { bg:hsl(h,30,6), surface:hsl(h,25,9), card:hsl(h,22,11), text:hsl(h,25,95), muted:hsl(h,12,66), accent:hsl(...a), accentText:hsl(h,30,6), border:hsl(h,20,20),
           heroBg:hsl(h,30,6), heroText:hsl(h,25,96), navBg:hsl(h,30,8),
           heroGlow:`radial-gradient(800px 400px at 70% -10%, ${hsl(h2,95,60,.28)}, transparent), radial-gradient(600px 400px at 10% 110%, ${hsl(h,90,55,.18)}, transparent)`,
@@ -2774,7 +2968,7 @@ const ARCH = {
     label: 'Editorial', words: ['Gazette','Journal','Column','Press','Folio','Ledger'],
     fonts: [F('Instrument Serif','Inter',400), F('Playfair Display','Libre Franklin',900), F('Fraunces','Libre Franklin',600), F('Newsreader','Inter',600), F('DM Serif Display','Work Sans',400)],
     make(h) {
-      const a = [h, RI(70, 85), RI(40, 46)];
+      const a = readable([h, RI(70, 85), RI(40, 46)], 1, -1);   // white words on it, and it on the pale page
       return { pal: { bg:'#fbf9f4', surface:'#f3efe6', card:'#fbf9f4', text:'#141414', muted:'#555049', accent:hsl(...a), accentText:'#fff', border:'#141414',
           heroBg:'#fbf9f4', heroText:'#141414', navBg:'#fbf9f4', deco:`linear-gradient(135deg, ${hsl(h,40,80)}, ${hsl(h+20,50,55)})` },
         r: 0, bw: 1, shadow: 'none', nav: 'center', hero: pick(['left','big']), cards: pick(['plain','rows']), alt: false, centerHeads: false,
@@ -2857,6 +3051,19 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&l
 const safeHref = h => /^\s*javascript:/i.test(h || '') ? '#' : (h || '#');
 const img = (im, cls = 'img') => `<div class="${cls}" role="img" aria-label="${esc(im.alt)}" style="background-image:url('${String(im.src).replace(/['"()\\\s]/g, c => encodeURIComponent(c))}'), var(--deco)"></div>`;
 const btns = (list, extra = '') => list.length ? `<div class="btns ${extra}">${list.slice(0, 3).map((b, i) => `<a class="btn${i ? ' alt' : ''}" ${L(b.href)}>${esc(b.text)}</a>`).join('')}</div>` : '';
+// a part that does something. id: its frame's name, so the page can give it the height it asks for
+function livePart(w, id, thumb) {
+  if (thumb) return img({ src: w.poster || '', alt: w.title || '' });   // small previews don't play anything
+  if (w.t === 'video') return `<video${w.auto ? ' autoplay muted loop' : ' controls'} playsinline preload="metadata" src="${esc(w.src)}"${w.poster ? ` poster="${esc(w.poster)}"` : ''} title="${esc(w.title)}"${w.auto ? CALM : ''}></video>`;
+  if (w.t === 'embed') return `<iframe class="${w.wide ? 'wide' : ''}" data-rk="${esc(id)}" src="${esc(w.src)}" title="${esc(w.title)}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen; encrypted-media; picture-in-picture" style="${w.wide ? '' : `height:${w.h || 480}px`}"></iframe>`;
+  return `<iframe class="run" data-rk="${esc(id)}" name="${esc(id)}" title="${esc(w.title)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" srcdoc="${esc(w.doc)}" style="height:320px"></iframe>`;
+}
+const CALM = ` onloadeddata="if(matchMedia('(prefers-reduced-motion:reduce)').matches)this.pause()"`;   // for people who ask for less motion
+const liveParts = (list, id, thumb) => (list || []).length ? `<div class="live">${list.map((w, i) => livePart(w, `${id}-${i}`, thumb)).join('')}</div>` : '';
+const faqPart = f => `<details><summary>${esc(f.title)}</summary><div>${f.text.map(t => `<p>${esc(t)}</p>`).join('')}${f.links.length ? `<p class="faq-links">${f.links.map(l => `<a ${L(l.href)}>${esc(l.text)}</a>`).join(' · ')}</p>` : ''}</div></details>`;
+const faqParts = list => (list || []).length ? `<div class="faq">${list.map(faqPart).join('')}</div>` : '';
+// gives each part the height it asks for (Studio's page does this already)
+const LIVE_SIZE = `<script>addEventListener('message',function(e){var d=e.data||{};if(!d.rkH||!d.id)return;document.querySelectorAll('iframe.run').forEach(function(f){if(f.contentWindow===e.source)f.style.height=Math.min(Math.max(d.rkH,40),1600)+'px'})});<\/script>`;
 const icoStyle = url => ` style="--ico:url('${esc(url)}')"`;
 // its words, as a link if it goes somewhere
 const linked = (x, text) => x.href ? `<a class="title-link" ${L(x.href)}>${esc(text)}</a>` : esc(text);
@@ -2935,8 +3142,9 @@ function renderSite(m, s, opt = {}) {
   const h = m.hero;
   const heroText = `${h.eyebrow ? `<span class="eyebrow">${esc(h.eyebrow)}</span>` : ''}<h1>${esc(h.title)}</h1>${h.paras.slice(0, 2).map(t => `<p>${esc(t)}</p>`).join('')}${btns(h.buttons)}${(h.stats || []).length ? `<dl class="hero-stats">${h.stats.slice(0, 4).map(x => `<div><dt>${esc(x.value)}</dt>${x.label ? `<dd>${esc(x.label)}</dd>` : ''}</div>`).join('')}</dl>` : ''}`;
   let hero;
-  if (s.hero === 'split') hero = `<section class="hero hero-split"><div class="wrap"><div class="hero-text">${heroText}</div><div class="hero-visual">${h.img ? img(h.img, 'img fill') : '<span class="deco-dot"></span>'}</div></div></section>`;
-  else hero = `<section class="hero hero-${s.hero}"><div class="wrap"><div class="hero-text">${heroText}</div>${h.img ? `<div class="hero-media">${img(h.img, 'img fill')}</div>` : ''}</div></section>`;
+  const heroLive = liveParts(h.live, 'hero', opt.thumb), pic = h.video && !opt.thumb ? livePart(h.video, 'hero-bg') : h.img ? img(h.img, 'img fill') : h.video && h.video.poster ? img({ src: h.video.poster, alt: '' }, 'img fill') : '';
+  if (s.hero === 'split') hero = `<section class="hero hero-split"><div class="wrap"><div class="hero-text">${heroText}</div>${heroLive || `<div class="hero-visual">${pic || '<span class="deco-dot"></span>'}</div>`}</div>${heroLive && pic ? `<div class="wrap" style="display:block"><div class="hero-media">${pic}</div></div>` : ''}</section>`;
+  else hero = `<section class="hero hero-${s.hero}"><div class="wrap"><div class="hero-text">${heroText}</div>${heroLive}${pic ? `<div class="hero-media">${pic}</div>` : ''}</div></section>`;
 
   const mainId = m.mainId || 'main';
   const sectionList = m.sections.map((sec, i) => {
@@ -2956,7 +3164,7 @@ function renderSite(m, s, opt = {}) {
     const list = sec.lists.length ? `<ul class="list">${sec.lists.map(it => `<li><span>${it.title ? `<b>${linked(it, it.title)}</b>` : ''}${it.text ? `<span>${it.title ? esc(it.text) : linked(it, it.text)}</span>` : ''}</span></li>`).join('')}</ul>` : '';
     const gallery = sec.imgs.length ? `<div class="gallery">${sec.imgs.map(im => img(im, 'img')).join('')}</div>` : '';
     const quotes = sec.quotes.map(qq => `<figure class="quote small"><blockquote>${esc(qq.text)}</blockquote>${qq.cite ? `<figcaption>— ${esc(qq.cite)}</figcaption>` : ''}</figure>`).join('');
-    return `<section class="sec${alt}"${idA}><div class="wrap">${head}${prose}${cards}${list}${gallery}${quotes}${forms}${btns(sec.buttons)}</div></section>`;
+    return `<section class="sec${alt}"${idA}><div class="wrap">${head}${prose}${cards}${list}${faqParts(sec.faqs)}${liveParts(sec.live, 's' + i, opt.thumb)}${gallery}${quotes}${forms}${btns(sec.buttons)}</div></section>`;
   });
   // page body: the normal order, or the site builder's block list
   // (opt.blocks = [{ id, ref: 'hero' | 'section:N', attrs? } | { id, html, attrs? }], each wrapped so it can be found and shown/hidden)
@@ -2985,7 +3193,7 @@ ${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(
 </style>${opt.extraHead || ''}
 </head>
 <body>
-${body}${opt.extraBody || ''}
+${body}${!opt.blocks && !opt.thumb && /<iframe class="run"/.test(body) ? LIVE_SIZE : ''}${opt.extraBody || ''}
 </body>
 </html>`;
 }
@@ -3121,6 +3329,24 @@ ${s.editorial ? '.prose{columns:2;column-gap:56px;max-width:none;font-size:18px}
 .list b{display:block;font-family:var(--fd);font-weight:var(--dw);font-size:20px;color:var(--text);${s.caps ? 'text-transform:uppercase;' : ''}}
 .list li > span > span{color:var(--muted)}
 
+/* questions that open, videos, embeds */
+.faq{max-width:860px}
+${s.centerHeads ? '.faq{margin:0 auto}' : ''}
+.faq details{border-bottom:var(--bw) solid var(--border)}
+.faq summary{display:flex;justify-content:space-between;gap:20px;padding:20px 0;cursor:pointer;list-style:none;font-family:var(--fd);font-weight:var(--dw);font-size:19px;line-height:1.35}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";flex:none;color:var(--accent);font-family:system-ui;font-weight:400;font-size:26px;line-height:1}
+.faq details[open] summary::after{content:"–"}
+.faq details>div{padding:0 44px 22px 0}
+.faq p+p{margin-top:12px}
+.faq a{color:var(--accent)}
+.live{display:grid;gap:22px;margin:32px auto 0;min-width:0;width:100%}
+.live iframe,.live video{display:block;width:100%;max-width:100%;border:0;border-radius:var(--r)}
+.live iframe.run{border-radius:0}
+.live iframe.wide{aspect-ratio:16/9;height:auto;background:#000}.live video{width:auto;max-height:min(75vh,640px);justify-self:center;background:#000}
+.hero-split .live{margin:0}
+.hero-visual video,.hero-media video{display:block;width:100%;height:100%;object-fit:cover}
+
 /* quote */
 .quote{max-width:900px;margin:0 auto;text-align:center}
 .quote blockquote{font-family:var(--fd);font-weight:var(--dw);font-size:clamp(26px,3.4vw,42px);line-height:1.25;letter-spacing:var(--dls);color:var(--text)}
@@ -3157,7 +3383,8 @@ footer ul a{text-decoration:none;color:var(--muted)}
   .menu-btn{display:grid}
   .nav,.side{z-index:45}
   .nav .wrap{height:64px;gap:12px;position:relative}
-  .brand{min-width:0}
+  .brand{min-width:0;overflow-wrap:anywhere}
+  .nav .brand,.side .brand{font-size:clamp(15px,4.6vw,20px)}
   .nav nav,.side nav{display:none;position:absolute;top:100%;left:0;right:0;padding:10px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:0 0 14px 14px;box-shadow:0 18px 40px rgba(0,0,0,.25)}
   .nav-pill nav{top:calc(100% + 8px);border-radius:14px}
   .menu-btn[aria-expanded="true"] + nav{display:block}
