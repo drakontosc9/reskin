@@ -7,7 +7,7 @@
    Look edits go into Tailwind classes when the part has them (rounded-md → rounded-xl), else into its style.
    HTML components: the same numbering over the document's elements; edits change the document and save it. */
 
-const INS = { on: false, compId: null, sel: null, map: null, pick: null, undo: [], redo: [], frame: null, panel: null, draft: null };
+const INS = { on: false, compId: null, sel: null, map: null, pick: null, undo: [], redo: [], frame: null, panel: null, draft: null, words: [], away: [] };
 // what's being inspected: a component, or a saved style being edited (its code is its changes, as text)
 const insItem = () => (INS.draft && INS.draft.id === INS.compId ? INS.draft : compById(INS.compId));
 
@@ -79,7 +79,7 @@ function styleWrite(text, part, kv) {
 
 /* ---- edits on React source: returns the new source text, or throws a plain-words reason ---- */
 function tsxEdit(text, part, ed) {
-  if (ed.t === 'text') { const x = part.texts[ed.i]; return splice(text, x.s, x.e, x.q ? ed.v.replace(/["\\]/g, '\\$&') : ed.v.replace(/[{}<>]/g, m => `{'${m}'}`)); }
+  if (ed.t === 'text') { const x = part.texts[ed.i]; return splice(text, x.s, x.e, wordText(text.slice(x.s, x.e), x.q ? 'js' : 'jsx', ed.v)); }
   if (ed.t === 'lit') { const x = part.lits[ed.i]; return splice(text, x.s, x.e, x.kind === 'num' ? String(+ed.v) : ed.v); }
   if (ed.t === 'src') { if (!part.src) throw new Error('its picture is worked out in code'); return splice(text, part.src.s, part.src.e, String(ed.v).replace(/["'`\\]/g, encodeURIComponent)); }
   // a background picture always goes in its style (a picture address doesn't belong in a class name)
@@ -94,6 +94,114 @@ function tsxEdit(text, part, ed) {
     return styleWrite(text, part, [[STYLE_KEY[ed.prop], cssVal(ed.prop, ed.v)]]);
   }
   throw new Error('unknown change');
+}
+
+/* ---- words, wherever they're written ----
+   What's shown may be written in a different place from the element that shows it: between a component's tags, in one of
+   its settings, in a list, or in a script that builds the page. A place is { s, e, k }: where it is, and how words are
+   written there. */
+function wordText(old, k, v) {
+  const lead = old.match(/^\s*/)[0], trail = old.trim() ? old.match(/\s*$/)[0] : '';
+  const html = x => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // safe inside "…", '…' and `…` alike, and inside a <script>
+  const js = x => x.replace(/\\/g, '\\\\').replace(/["'`]/g, '\\$&').replace(/\$\{/g, '\\${').replace(/\n/g, '\\n').replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
+  // between tags, words with signs in them are kept as one piece, so they're one field next time too
+  return lead + (k === 'jsx' ? (/[{}<>&]/.test(v) ? `{${JSON.stringify(v)}}` : v) : k === 'attr' ? html(v).replace(/"/g, '&quot;').replace(/'/g, '&#39;') : k === 'jshtml' ? js(html(v)) : js(v)) + trail;
+}
+// changes one place. Words kept as data may also be compared or looked up by name elsewhere: those change with them, unless
+// the same words are written as data somewhere else too (then the name may belong to that one).
+function wordWrite(text, w, all, v) {
+  const same = all.filter(x => x.v === w.v), linked = w.data && same.filter(x => x.data && x.role === 'text').length < 2 ? same.filter(x => x.role === 'ref') : [];
+  [...new Map([w, ...linked].map(x => [x.s, x])).values()].sort((a, b) => b.s - a.s).forEach(x => { text = splice(text, x.s, x.e, wordText(text.slice(x.s, x.e), x.k, v)); });
+  return text;
+}
+// the strings in a script: { s, e, v }. Skips comments and regular expressions; leaves out `…${…}…`.
+function jsStrings(js) {
+  const out = []; let i = 0, prev = '', last = '';
+  while (i < js.length && out.length < 20000) {
+    const c = js[i], d = js[i + 1];
+    if (c === '/' && d === '/') { i = js.indexOf('\n', i); if (i < 0) break; continue; }
+    if (c === '/' && d === '*') { i = js.indexOf('*/', i + 2); if (i < 0) break; i += 2; continue; }
+    if (c === '/' && (!prev || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev) || /^(return|typeof|case|in|of|delete|void)$/.test(last))) {
+      let set = false; i++;
+      while (i < js.length && js[i] !== '\n' && (set || js[i] !== '/')) { if (js[i] === '\\') i++; else if (js[i] === '[') set = true; else if (js[i] === ']') set = false; i++; }
+      i++; prev = '/'; last = ''; continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      const s = ++i; let hole = false;
+      while (i < js.length && js[i] !== c) {
+        if (js[i] === '\\') { i += 2; continue; }
+        if (c === '`' && js[i] === '$' && js[i + 1] === '{') { hole = true; let n = 1; i += 2; while (i < js.length && n) { if (js[i] === '{') n++; else if (js[i] === '}') n--; i++; } continue; }
+        if (c !== '`' && js[i] === '\n') break;
+        i++;
+      }
+      if (!hole && i < js.length) out.push({ s, e: i, v: js.slice(s, i).replace(/\\(["'`\\/])/g, '$1').replace(/\\n/g, '\n') });
+      i++; prev = '"'; last = ''; continue;
+    }
+    if (/[\w$]/.test(c)) { const m = /^[\w$]+/.exec(js.slice(i, i + 200))[0]; last = m; prev = 'a'; i += m.length; continue; }
+    if (!/\s/.test(c)) { prev = c; last = ''; }
+    i++;
+  }
+  return out;
+}
+// the places these words are written in an HTML component's scripts (script: which one)
+function scriptWords(code, v) {
+  const out = [], clean = x => x.trim().replace(/\s+/g, ' ');
+  if (!code.includes('<script') && !code.includes('<SCRIPT')) return out;
+  [...htmlParse(code).querySelectorAll('script:not([src])')].forEach((el, script) => {
+    const js = el.textContent;
+    jsStrings(js).forEach(x => {
+      const before = js.slice(Math.max(0, x.s - 60), x.s - 1), after = js.slice(x.e + 1, x.e + 20);
+      if (clean(x.v) === v) {
+        if (/^\s*:(?!:)/.test(after) && /[{,]\s*$/.test(before)) return;   // a name in an object
+        if (/(createElement|getElementById|querySelector(All)?|addEventListener|setAttribute|getAttribute|classList\.\w+|import|from|require)\s*\(?\s*$/.test(before)) return;
+        if (/(^|[{,\s])["']?(id|key|class|className|href|src|type|icon)["']?\s*:\s*$/.test(before)) return;
+        const ref = /([=!]==?|\bcase)\s*$/.test(before) || /^\s*[=!]==?/.test(after);
+        return out.push({ script, s: x.s, e: x.e, v, k: 'js', role: ref ? 'ref' : 'text', data: !/(textContent|innerText|innerHTML|createTextNode\s*\()\s*=?\s*$/.test(before) });
+      }
+      // …or between tags in a piece of HTML the script writes
+      const raw = js.slice(x.s, x.e), re = />([^<>]+)</g; let m;
+      while (raw.includes('<') && (m = re.exec(raw))) if (clean(m[1]) === v) out.push({ script, s: x.s + m.index + 1, e: x.s + m.index + 1 + m[1].length, v, k: 'jshtml', role: 'text' });
+    });
+  });
+  return out;
+}
+// for each thing the picked element says that isn't its own text: where that's written. → [{ v, at: [places] }]
+function wordPlaces(c, pick, part, map, all) {
+  const own = ((part && part.texts) || []).map(t => t.v);
+  return (pick.words || []).filter(v => !own.includes(v)).map(v => {
+    if (c.kind !== 'tsx') return { v, at: scriptWords(c.code, v).filter(w => w.role === 'text') };
+    // exactly where it came from, when React can say: the nearest use of a component that was given these words
+    for (const n of pick.uses || []) {
+      const use = map.find(p => p.n === n), t = use && (use.texts.find(x => x.v === v) || (use.strs || []).find(x => x.v === v));
+      if (t) return { v, at: [{ v, s: t.s, e: t.e, k: t.k || (t.q ? 'js' : 'jsx'), role: 'text' }] };
+    }
+    return { v, at: all.filter(w => w.v === v && w.role === 'text') };
+  });
+}
+// which place it is, with the words marked: the same line can hold them twice
+function placeLine(text, w) {
+  const a = text.lastIndexOf('\n', w.s - 1) + 1, b = text.indexOf('\n', w.e), end = b < 0 ? text.length : b, from = Math.max(a, w.s - 24), to = Math.min(end, w.e + 18);
+  return `line ${text.slice(0, w.s).split('\n').length}: ${from > a ? '…' : ''}${text.slice(from, w.s).trimStart()}▸${text.slice(w.s, w.e).slice(0, 30)}◂${text.slice(w.e, to).trimEnd()}${to < end ? '…' : ''}`;
+}
+/* ---- changes to a part the code has no number for: a rule of their own in the component's CSS ---- */
+const EDITS_CSS = /\/\* changed in Reskin \*\/\n([\s\S]*?)\n\/\* end \*\/\n?/;
+function cssWith(css, sel, kv) {
+  const all = {}, m = EDITS_CSS.exec(css);
+  if (m) m[1].split('\n').forEach(l => { const r = /^(.+?)\{(.*)\}$/.exec(l); if (r) { all[r[1]] = {}; for (const x of r[2].matchAll(/([\w-]+):(.*?)!important(?:;|$)/g)) all[r[1]][x[1]] = x[2]; } });
+  all[sel] = { ...all[sel], ...kv };
+  return css.replace(EDITS_CSS, '').replace(/\s*$/, '') + `\n/* changed in Reskin */\n${tweakCss({ tweaks: all })}\n/* end */\n`;
+}
+// text: what insSource gives (for React, the CSS is kept apart) → the component's whole new code
+function codeWithRules(c, text, rules) {
+  if (c.kind === 'tsx') {
+    let css = splitBundle(c.code).css; rules.forEach(([sel, kv]) => { css = cssWith(css, sel, kv); });
+    return `${text.replace(/\s*$/, '')}\n/* ---- styles.css ---- */\n${css.replace(/^\s+/, '')}`;
+  }
+  const doc = htmlParse(text); let st = doc.querySelector('style[data-reskin]');
+  if (!st) { st = doc.createElement('style'); st.setAttribute('data-reskin', ''); doc.body.appendChild(st); }   // last, after the component's own
+  rules.forEach(([sel, kv]) => { st.textContent = cssWith(st.textContent, sel, kv); });
+  return htmlSerialize(doc, text);
 }
 
 /* ---- HTML components: number the elements the same way every time ---- */
@@ -194,7 +302,13 @@ addEventListener('message', e => {
   if (d.rkInspectWhole) return insIsolate(false);
   if (d.rkInspectBox) return insBox(d.rkInspectBox);
   if (INS.draft && d.rkPartMap) { INS.map = []; INS.sel = null; insShowStyle(); return insRender(); }
-  if (d.rkPartMap) { INS.map = d.rkPartMap; if (INS.sel != null) insPost({ rkInspectSelect: INS.sel }); insRender(); }
+  if (d.rkPartMap) {
+    INS.map = d.rkPartMap; INS.words = Array.isArray(d.rkWords) ? d.rkWords : [];
+    const was = INS.pick;   // the same one again: one of three tabs, not always the first
+    if (INS.sel != null) insPost({ rkInspectSelect: INS.sel, at: was && was.n === INS.sel ? was.at : 0 });
+    else if (was && STYLE_SEL.test(was.sel || '')) insPost({ rkInspectFind: was.sel, at: was.at });
+    insRender();
+  }
   if ('rkInspectPick' in d) { INS.pick = d.rkInspectPick; INS.sel = d.rkInspectPick ? d.rkInspectPick.n : null; if (INS.draft && INS.pick && INS.map) insStylePart(INS.pick); if (INS.iso) INS.pick ? insPost({ rkInspectShow: true }) : insIsolate(false); insRender(); }
 });
 
@@ -241,19 +355,21 @@ function insBox({ edits, w, h }) {
   const c = insItem(); if (!c || !INS.map || !Array.isArray(edits)) return;
   if (c.kind === 'style') return insTweak(edits.map(e => [e.sel, Object.fromEntries(Object.entries(e.css).filter(([k, v]) => BOX_CSS.test(k) && /^[\w\s.%-]{1,40}$/.test(v)))]), `size → ${w} × ${h}`);
   const src = insSource(c), camel = k => k.replace(/-(\w)/g, (_m, x) => x.toUpperCase());
-  let next = src.text;
+  let next = src.text, rules = [];
   try {
-    const todo = edits.map(e => ({ css: Object.entries(e.css).filter(([k, v]) => BOX_CSS.test(k) && /^[\w\s.%-]{1,40}$/.test(v)), part: INS.map.find(p => p.n === e.n) }));
-    if (todo.some(x => !x.part)) throw new Error('that part is made by its code');
-    if (c.kind === 'tsx') todo.sort((a, b) => b.part.at - a.part.at).forEach(x => { next = styleWrite(next, x.part, x.css.map(([k, v]) => [camel(k), v])); });   // last in the file first, so the places before it stay right
+    const todo = edits.map(e => ({ sel: e.sel, css: Object.entries(e.css).filter(([k, v]) => BOX_CSS.test(k) && /^[\w\s.%-]{1,40}$/.test(v)), part: e.n == null ? null : INS.map.find(p => p.n === e.n) }));
+    if (todo.some(x => !x.part && !STYLE_SEL.test(x.sel || ''))) throw new Error('it can’t be found in the code');
+    rules = todo.filter(x => !x.part).map(x => [x.sel, Object.fromEntries(x.css)]);
+    const known = todo.filter(x => x.part);
+    if (c.kind === 'tsx') known.sort((a, b) => b.part.at - a.part.at).forEach(x => { next = styleWrite(next, x.part, x.css.map(([k, v]) => [camel(k), v])); });   // last in the file first, so the places before it stay right
     else {
       const doc = htmlParse(next), els = htmlEls(doc);
-      todo.forEach(x => x.css.forEach(([k, v]) => els[x.part.n].style.setProperty(k, v, 'important')));
+      known.forEach(x => x.css.forEach(([k, v]) => els[x.part.n].style.setProperty(k, v, 'important')));
       next = htmlSerialize(doc, next);
     }
   } catch (err) { toast(`Can’t resize that here: ${err.message}`, 3500); return insReload(); }
   insKeep({ code: c.code, what: `size → ${w} × ${h}` }); INS.redo = [];
-  c.code = src.wrap(next); comps.save(); insReload();
+  c.code = rules.length ? codeWithRules(c, next, rules) : src.wrap(next); comps.save(); insReload();
 }
 const BOX_CSS = /^(box-sizing|display|flex|flex-direction|flex-wrap|width|height|(min|max)-(width|height))$/;
 /* ---- a saved style: changes are rules over its look, kept apart from your page's words ---- */
@@ -276,16 +392,30 @@ function styleInspectDoc(c) {
   if (!c.style.live) html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');   // only animated styles run code of their own
   return injectEnd(injectPreviewCss(html), `<script>window.__RK_STYLE=window.__RK_HTML=1;window.__RK_MAP=[];(${__rkInspect})();<\/script>`);
 }
+// the picked part: from the code's own list, or (when the code has no number for it) by its selector
+function insPart() {
+  const k = INS.pick; if (!INS.map || !k) return null;
+  if (INS.sel != null) return INS.map.find(p => p.n === INS.sel) || null;
+  return k.n == null && !INS.draft && STYLE_SEL.test(k.sel || '') ? { n: null, tag: k.tag, texts: [], lits: [], rule: k.sel, cls: null, comp: '', bySel: true } : null;
+}
 function insApply(ed, what) {
-  const c = insItem(), part = INS.map && INS.map.find(p => p.n === INS.sel);
-  if (!c || !part) return;
+  const c = insItem(), part = insPart();
+  if (!c || (!part && ed.t !== 'word')) return;
   if (c.kind === 'style') return ed.t === 'look' ? insTweak([[part.rule, { [CSS_KEY[ed.prop]]: cssVal(ed.prop, ed.v) }]], what) : undefined;
   const src = insSource(c);
-  let next;
-  try { next = c.kind === 'tsx' ? tsxEdit(src.text, part, ed) : htmlEdit(src.text, part, ed); }
+  let next, whole = false;
+  try {
+    if (ed.t === 'word' && c.kind === 'tsx') next = wordWrite(src.text, ed.w, INS.words || [], ed.v);
+    else if (ed.t === 'word') {
+      const doc = htmlParse(src.text), el = doc.querySelectorAll('script:not([src])')[ed.w.script];
+      el.textContent = wordWrite(el.textContent, ed.w, scriptWords(src.text, ed.w.v).filter(x => x.script === ed.w.script), ed.v);
+      next = htmlSerialize(doc, src.text);
+    } else if (part.bySel) { if (ed.t !== 'look') return; next = codeWithRules(c, src.text, [[part.rule, { [CSS_KEY[ed.prop]]: cssVal(ed.prop, ed.v) }]]); whole = true; }
+    else next = c.kind === 'tsx' ? tsxEdit(src.text, part, ed) : htmlEdit(src.text, part, ed);
+  }
   catch (err) { toast(`Can’t change that here: ${err.message}`, 3500); return; }
   insKeep({ code: c.code, what }); INS.redo = [];
-  c.code = src.wrap(next); comps.save();
+  c.code = whole ? next : src.wrap(next); comps.save();
   insReload();
 }
 function insUndo(redo) {
@@ -329,7 +459,14 @@ function pictureFile(cb) {
 }
 function insRender() {
   const p = INS.panel; if (!p) return;
-  const part = INS.map && INS.sel != null ? INS.map.find(x => x.n === INS.sel) : null, k = INS.pick;
+  const part = insPart(), k = INS.pick;
+  // words written somewhere else in the code
+  const c0 = insItem(), away = k && INS.map && c0 && c0.kind !== 'style' ? wordPlaces(c0, k, part, INS.map, INS.words || []) : [], text0 = away.some(x => x.at.length > 1) && c0.kind === 'tsx' ? insSource(c0).text : '';
+  INS.away = away;
+  const lineOf = w => placeLine(w.script == null ? text0 : htmlParse(c0.code).querySelectorAll('script:not([src])')[w.script].textContent, w);
+  const wordBox = away.map((x, i) => x.at.length
+    ? `<input class="ins-text" data-word="${i}" value="${esc(x.v)}" aria-label="Words">${x.at.length > 1 ? `<label class="ins-which">These words are in its code ${x.at.length} times. Change this one:<select data-which="${i}">${x.at.slice(0, 12).map((w, j) => `<option value="${j}">${esc(lineOf(w))}</option>`).join('')}</select></label>` : ''}`
+    : `<input class="ins-text" value="${esc(x.v)}" aria-label="Words" disabled><small class="ins-why">Its code works this out while it runs, so it can’t be changed here.</small>`).join('');
   const hist = `<div class="ins-hist"><button class="ghost" id="insUndo" ${INS.undo.length ? '' : 'disabled'} title="Undo (Ctrl+Z)">${ic('rotate-ccw')} Undo</button><button class="ghost" id="insRedo" ${INS.redo.length ? '' : 'disabled'}>${ic('rotate-cw')} Redo</button>${INS.undo.length ? `<small>${INS.undo.length} change${INS.undo.length > 1 ? 's' : ''}${INS.draft ? '' : ' in its code'}</small>` : ''}</div>`;
   // the component's own settings (a lens's blur, bevel, logo…): what can't be clicked — drawn on a canvas, worked out
   // in code — is usually one of these
@@ -340,17 +477,17 @@ function insRender() {
   const sizeBox = () => `<div class="ins-sec ins-size"><h4>Size</h4><div class="ins-wh">${['w', 'h'].map(a => `<label>${a === 'w' ? 'Width' : 'Height'}<input type="number" min="1" step="1" data-box="${a}" value="${k.cs[a]}" ${k.cs.resizable ? '' : 'disabled'}></label>`).join('')}</div>
       <p>Padding ${k.cs.pad.map(x => Math.round(parseFloat(x) * 10) / 10 || 0).join(' · ')}${k.cs.gap && k.cs.gap !== 'normal' ? ` &nbsp; Gap ${esc(k.cs.gap)}` : ''}</p>
       <button type="button" class="ghost ins-up" data-iso aria-pressed="${!!INS.iso}" title="${INS.iso ? 'Back to the whole view (Esc)' : 'Zoom in to this part. Nothing about it changes.'}">${INS.iso ? `Show the whole ${INS.draft ? 'page' : 'component'}` : 'Isolate this layer'}</button></div>`;
-  if (k && k.n == null) {   // made by the component's own code
-    p.innerHTML = `<div class="ins-h"><b>${esc(k.label)}</b><small>&lt;${esc(k.tag)}&gt;</small></div><div class="ins-empty">Its code makes this part, so you can measure it but not change it here.</div>${k.cs.up ? '<button type="button" class="ghost ins-up" data-up title="Select the part around this one (↑)">↑ The part around it</button>' : ''}${sizeBox()}${sets}${hist}`;
+  if (k && k.n == null && !part) {   // nothing in the code to change, and no selector for it (inside a shadow root, say)
+    p.innerHTML = `<div class="ins-h"><b>${esc(k.label)}</b><small>&lt;${esc(k.tag)}&gt;</small></div>${wordBox ? `<div class="ins-sec"><h4>Words</h4>${wordBox}</div>` : ''}<div class="ins-empty">Its look can be measured here, but not changed.</div>${k.cs.up ? '<button type="button" class="ghost ins-up" data-up title="Select the part around this one (↑)">↑ The part around it</button>' : ''}${sizeBox()}${sets}${hist}`;
     insSets(); return insWire({ texts: [], lits: [] });
   }
-  if (!part || !k) { p.innerHTML = `<div class="ins-empty"><b>Click any part</b> to change it.<br><small>Hover or Tab to see a part · Enter pins it · Esc clears · ↑ bigger part · ↓ smaller · Alt+click uses it normally</small><br><small>Blue: its contents · green: padding · dashed green: gaps (px)</small><br><small>${INS.draft ? 'A change applies to every part like it. Words belong to your page, so they aren’t changed here.' : INS.map.length + ' parts found'}</small></div>${sets}${hist}`; insSets(); return insWire(null); }
+  if (!part || !k) { p.innerHTML = `<div class="ins-empty"><b>Click any part</b> to change it.<br><small>Hover or Tab to see a part · Enter pins it · Esc clears · ↑ bigger part · ↓ smaller · Alt+click uses it normally</small><br><small>Blue: its contents · green: padding · dashed green: gaps (px)</small><br><small>${INS.draft ? 'A change applies to every part like it. Words belong to your page, so they aren’t changed here.' : INS.map.length ? INS.map.length + ' parts found' : ''}</small></div>${sets}${hist}`; insSets(); return insWire(null); }
   if (!c_kindTsx() && part.rule === undefined) {   // looked up for the part you pick: doing it for every part froze big pages
     const doc = htmlParse(insItem().code), el = htmlEls(doc)[part.n], r = el && htmlRule(doc, el);
     part.rule = r ? r.sel : null;
   }
   const cs = k.cs, svg = /^(path|circle|line|rect|ellipse|polygon|polyline|g|svg|text)$/.test(k.tag);
-  const where = part.rule ? `its CSS rule ${part.rule}` : !c_kindTsx() ? 'its style' : part.cls && !part.cls.dynamic ? 'its classes' : part.cls ? 'its style (classes are worked out in code)' : svg ? 'its style' : 'new classes';
+  const where = part.bySel ? `a new CSS rule for ${part.rule}` : part.rule ? `its CSS rule ${part.rule}` : !c_kindTsx() ? 'its style' : part.cls && !part.cls.dynamic ? 'its classes' : part.cls ? 'its style (classes are worked out in code)' : svg ? 'its style' : 'new classes';
   const look = svg ? [
     ['fill', 'Fill', 'color', transparent(cs.fill) ? '#000000' : rgbHex(cs.fill)],
     ['stroke', 'Line colour', 'color', transparent(cs.stroke) ? '#000000' : rgbHex(cs.stroke)],
@@ -370,7 +507,7 @@ function insRender() {
     : `<label class="ins-row"><span>${label}</span><input type="range" data-look="${id}" min="${min}" max="${max}" step="${step}" value="${v}"><output>${shown || Math.round(v * 10) / 10}</output></label>`;
   // a picture: the part's background picture, or (for a picture itself) which picture it shows
   const bgUrl = urlOf(cs.bgImage), isImg = k.tag === 'img';
-  const pic = svg || INS.draft ? '' : isImg
+  const pic = svg || INS.draft || (isImg && part.bySel) ? '' : isImg
     ? `<div class="ins-sec"><h4>Picture</h4><div class="ins-pic"><span class="ins-thumb" style="background-image:url('${esc(k.cs.src || '')}')"></span><button type="button" class="ghost" data-pic="file">Choose a picture…</button></div>
        <input class="ins-text" data-pic="url" placeholder="…or paste a picture’s web address" value="${esc(part.src && !/^data:/.test(part.src.v) ? part.src.v : '')}"></div>`
     : `<div class="ins-sec"><h4>Background picture</h4><div class="ins-pic">${bgUrl ? `<span class="ins-thumb" style="background-image:url('${esc(bgUrl)}')"></span>` : '<span class="ins-thumb none">none</span>'}<button type="button" class="ghost" data-pic="file">Choose a picture…</button>${bgUrl ? '<button type="button" class="ghost" data-pic="none">Remove</button>' : ''}</div>
@@ -382,7 +519,7 @@ function insRender() {
     <div class="ins-h"><b>${esc(k.label)}</b>${k.count > 1 ? `<span class="ins-x" title="Made in a loop: a change applies to all of them">×${k.count}</span>` : ''}
       <small>&lt;${esc(part.tag)}&gt;${part.comp ? ` in ${esc(part.comp)}` : ''}${k.count > 1 ? ' · changes all of them' : ''}${part.rule ? ` · look changes every ${esc(part.rule)}` : ''}</small></div>
     ${(k.places || []).length > 1 ? `<div class="ins-places" role="radiogroup" aria-label="What to change">${k.places.map(n => { const q = INS.map.find(x => x.n === n); if (!q) return ''; const lbl = q.use && n === k.places[0] ? `This ${q.tag}` : `Inside ${q.comp || q.tag} · everywhere`; return `<button role="radio" aria-checked="${n === part.n}" class="${n === part.n ? 'on' : ''}" data-place="${n}">${esc(lbl)}</button>`; }).join('')}</div>` : ''}
-    ${part.texts.length ? `<div class="ins-sec"><h4>Words</h4>${part.texts.map((x, i) => `<input class="ins-text" data-text="${i}" value="${esc(x.v)}">`).join('')}</div>` : ''}
+    ${part.texts.length || wordBox ? `<div class="ins-sec"><h4>Words</h4>${part.texts.map((x, i) => `<input class="ins-text" data-text="${i}" value="${esc(x.v)}" aria-label="Words">`).join('')}${wordBox}</div>` : ''}
     ${k.cs.up ? '<button type="button" class="ghost ins-up" data-up title="Select the part around this one (↑)">↑ The part around it</button>' : ''}
     ${sizeBox()}
     <div class="ins-sec"><h4>Look <small>→ ${where}</small></h4>${look.map(l => ctl(...l)).join('')}</div>
@@ -392,7 +529,7 @@ function insRender() {
     <details class="ins-sec ins-code"><summary>Show its code</summary><pre></pre></details>
     ${hist}`;
   insSets();
-  if (c_kindTsx()) { const src = insSource(insItem()).text; p.querySelector('pre').textContent = src.slice(part.s, Math.min(part.e, part.s + 600)) + (part.e - part.s > 600 ? '\n…' : ''); }
+  if (c_kindTsx()) { const src = insSource(insItem()).text; p.querySelector('pre').textContent = src.slice(part.s, Math.min(part.e, part.s + 600)) + (part.e - part.s > 600 ? '\n…' : ''); if (part.bySel) p.querySelector('.ins-code').remove(); }
   else p.querySelector('.ins-code').remove();
   insWire(part);
 }
@@ -413,6 +550,11 @@ function insWire(part) {
   p.querySelectorAll('[data-box]').forEach(b => b.onchange = () => { const v = Math.round(+b.value); if (v > 0) insPost({ rkInspectResize: { axis: b.dataset.box, v } }); else insRender(); });
   const iso = p.querySelector('[data-iso]'); if (iso) iso.onclick = () => { insIsolate(!INS.iso); };
   p.querySelectorAll('[data-place]').forEach(b => b.onclick = () => insPost({ rkInspectSelect: +b.dataset.place }));
+  p.querySelectorAll('[data-word]').forEach(inp => inp.onchange = () => {
+    const x = INS.away[+inp.dataset.word], which = p.querySelector(`[data-which="${inp.dataset.word}"]`), v = inp.value.trim();
+    if (!v || v === x.v) { inp.value = x.v; return; }
+    insApply({ t: 'word', w: x.at[which ? +which.value : 0], v }, `words → “${v.slice(0, 30)}”`);
+  });
   p.querySelectorAll('[data-text]').forEach(inp => inp.onchange = () => { const v = inp.value.trim(); if (v) insApply({ t: 'text', i: +inp.dataset.text, v }, `words → “${v.slice(0, 30)}”`); });
   // the background is one colour with a strength: the colour picker keeps the strength, the strength keeps the colour
   const bgIn = p.querySelector('[data-look="bg"]'), aIn = p.querySelector('[data-look="bgAlpha"]');
@@ -428,7 +570,7 @@ function insWire(part) {
     inp.oninput = () => {
       if (out && out.tagName === 'OUTPUT') out.textContent = inp.value + (UNIT[prop] || '');
       if (prop === 'bgAlpha' && bgIn && +inp.value > 0 && bgIn.nextElementSibling && bgIn.nextElementSibling.tagName === 'OUTPUT') bgIn.nextElementSibling.remove();
-      const e = edit(); insPost({ rkInspectPreview: { n: INS.sel, css: { [CSS_KEY[e.prop]]: cssVal(e.prop, e.v), ...(e.prop === 'blur' ? { '-webkit-backdrop-filter': cssVal('blur', e.v) } : {}) } } });
+      const e = edit(); insPost({ rkInspectPreview: { n: INS.sel, sel: part.rule, css: { [CSS_KEY[e.prop]]: cssVal(e.prop, e.v), ...(e.prop === 'blur' ? { '-webkit-backdrop-filter': cssVal('blur', e.v) } : {}) } } });
     };
     inp.onchange = () => { const e = edit(); insApply({ t: 'look', prop: e.prop, v: e.v }, `${SAY[prop] || prop} → ${inp.value}${UNIT[prop] || ''}`); };
   });

@@ -887,7 +887,32 @@ function __rkTagPlugin(babel) {
     return '';
   }
   function inLoop(p) { for (var q = p; q; q = q.parentPath) { if (q.isCallExpression() && q.node.callee.property && /^(map|flatMap)$/.test(q.node.callee.property.name)) return true; if (q.isFunctionDeclaration()) return false; } return false; }
-  return { visitor: { JSXOpeningElement: function (p) {
+  // Words can be written anywhere: in a list, a setting, a default, createElement(…). Each place is noted, with what it's for:
+  // 'text' may be what's shown, 'ref' compares or looks it up (useState("Home"), tab === "Home"), so it has to stay the same.
+  var WORDS = window.__RK_WORDS = [], NOT_WORDS = /^(className|class|key|id|href|src|srcSet|to|type|role|rel|target|style|variant|size|color|icon|htmlFor|data-.*|on[A-Z].*)$/;
+  function word(x, v, s, e, k, role, data) { v = (v || '').trim().replace(/\s+/g, ' '); if (v && v.length < 400 && s != null && WORDS.length < 5000) WORDS.push({ v: v, s: s, e: e, k: k, role: role, data: !!data }); }
+  function written(q) {
+    var x = q.node, p = q.parentPath, v = x.type === 'TemplateLiteral' ? x.quasis[0].value.cooked : x.value, key = p.node.key;
+    if (x.type === 'TemplateLiteral' && x.expressions.length) return;
+    if (/^(Import|Export|Directive|TS)/.test(p.node.type) || p.isTaggedTemplateExpression()) return;
+    if (p.isJSXAttribute()) return NOT_WORDS.test(p.node.name.name || '') ? null : word(x, v, x.start + 1, x.end - 1, 'attr', 'text');
+    var js = function (role, data) { word(x, v, x.start + 1, x.end - 1, 'js', role, data); };
+    if (p.isJSXExpressionContainer()) return p.parentPath.isJSXAttribute() && NOT_WORDS.test(p.parentPath.node.name.name || '') ? null : js('text');
+    if (p.isObjectProperty()) return key === x && !p.node.computed ? null : NOT_WORDS.test((key && (key.name || key.value)) || '') ? null : js('text', true);
+    if (p.isBinaryExpression() || p.isSwitchCase() || p.isMemberExpression()) return js('ref');
+    if (p.isCallExpression()) {
+      var f = p.node.callee, fn = f.name || (f.property && f.property.name) || '';
+      return /^(createElement|h)$/.test(fn) ? (p.node.arguments.indexOf(x) > 1 ? js('text') : null) : js('ref');
+    }
+    js('text', true);
+  }
+  return { visitor: { Program: {
+    enter: function (p) { p.traverse({ StringLiteral: written, TemplateLiteral: written, JSXText: function (q) {
+      var x = q.node, lead = x.value.match(/^\s*/)[0].length, trail = x.value.match(/\s*$/)[0].length;
+      if (x.value.trim() && x.end - x.start === x.value.length) word(x, x.value, x.start + lead, x.end - trail, 'jsx', 'text');
+    } }); },
+    exit: function () { window.__RK_DONE = true; },   // even when no part could be numbered
+  }, JSXOpeningElement: function (p) {
     var node = p.node, nm = node.name;
     if (node.start == null || attr(node, 'data-rk-part') || attr(node, 'data-rk-def')) return;
     var tag = nm.type === 'JSXIdentifier' ? nm.name : nm.type === 'JSXMemberExpression' ? (nm.object.name || '') + '.' + nm.property.name : '';
@@ -909,6 +934,10 @@ function __rkTagPlugin(babel) {
       else if (c.type === 'JSXExpressionContainer' && c.expression.type === 'StringLiteral') T.push({ s: c.expression.start + 1, e: c.expression.end - 1, v: c.expression.value, q: 1 });
     });
     entry.texts = T;
+    // words handed over as settings (<Tab title="Home" />)
+    entry.strs = node.attributes.filter(function (a) { return a.type === 'JSXAttribute' && typeof a.name.name === 'string' && !NOT_WORDS.test(a.name.name); }).map(function (a) {
+      var x = str(val(a)); return x && x.start != null ? { v: (x.type === 'StringLiteral' ? x.value : x.quasis[0].value.cooked).trim().replace(/\s+/g, ' '), s: x.start + 1, e: x.end - 1, k: a.value === x ? 'attr' : 'js' } : null;
+    }).filter(function (x) { return x && x.v; });
     // A usage (<RichButton>) passes its tag down through {...props}; the element inside the component then carries
     // both: data-rk-use (this use, written first so a spread overrides it) and data-rk-def/part (the component's own).
     var A = function (k) { return t.jsxAttribute(t.jsxIdentifier(k), t.stringLiteral(String(id))); };
@@ -959,6 +988,19 @@ function __rkInspect() {
   }
   var focusId = null;
   function idOf(el) { var l = ids(el); return focusId != null && l.indexOf(String(focusId)) >= 0 ? String(focusId) : l[0]; }
+  // the component uses this element came from, nearest first. React remembers them even when a component doesn't pass its tag on.
+  function usesOf(el) {
+    var f = null, out = [], k, i;
+    for (k in el) if (k.indexOf('__reactFiber$') === 0) { f = el[k]; break; }
+    for (i = 0; f && i < 80 && out.length < 12; i++, f = f.return) {
+      var p = f.memoizedProps; if (!p || typeof p !== 'object') continue;
+      [p['data-rk-def'], p['data-rk-use']].forEach(function (v) { if (v != null && out.indexOf(+v) < 0) out.push(+v); });
+    }
+    return out;
+  }
+  function wordsOf(el) { var out = []; el.childNodes.forEach(function (c) { var v = c.nodeType === 3 ? c.nodeValue.trim().replace(/\s+/g, ' ') : ''; if (v && v.length < 400 && out.indexOf(v) < 0) out.push(v); }); return out.slice(0, 8); }
+  // everything that changes together with it: by number, or by selector when the code has no number for it
+  function like(el) { var q; if (ids(el).length) return all(idOf(el)); q = selOf(el); return q ? doc.querySelectorAll(q) : []; }
   function all(id) { return id == null ? [] : STYLE ? (SELS[id] ? doc.querySelectorAll(SELS[id]) : []) : doc.querySelectorAll('[data-rk-use="' + id + '"],[data-rk-def="' + id + '"],[data-rk-part="' + id + '"]'); }
   function up(el) { return el.parentElement || (el.getRootNode && el.getRootNode().host) || null; }
   function ours(el) { return !!(el && el.closest && el.closest('#rk-ins,#rk-hand')); }
@@ -1046,10 +1088,10 @@ function __rkInspect() {
     if (pinned && !pinned.isConnected) pinned = null;
     if (hovered && !hovered.isConnected) hovered = null;
     var el = sizing ? pinned : hovered || pinned, u = 1 / Z, v = view();
-    if (pinned) all(idOf(pinned)).forEach(function (x) { if (x === pinned) return; var q = x.getBoundingClientRect(); add('tw', q.left, q.top, q.width, q.height); });
+    if (pinned) like(pinned).forEach(function (x) { if (x === pinned) return; var q = x.getBoundingClientRect(); add('tw', q.left, q.top, q.width, q.height); });
     if (el) {
       detail(el);
-      var r = el.getBoundingClientRect(), twins = all(idOf(el)), tag = add('tag', 0, 0);
+      var r = el.getBoundingClientRect(), twins = like(el), tag = add('tag', 0, 0);
       tag.textContent = name(el) + '  ' + N(r.width) + ' × ' + N(r.height);
       if (twins.length > 1) { var x = doc.createElement('b'); x.textContent = '×' + twins.length; tag.appendChild(x); }
       var tw = tag.offsetWidth * u, th = tag.offsetHeight * u, above = r.top - v.t > th + 14 * u;
@@ -1081,7 +1123,7 @@ function __rkInspect() {
 
   // ---- resizing: the contents rearrange as you drag, and it stops before anything would be cut off
   var SOLID = /^(IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA)$/i;
-  function canSize(el) { return ids(el).length > 0 && !el.ownerSVGElement && !/contents/.test(getComputedStyle(el).display); }
+  function canSize(el) { return (ids(el).length > 0 || !!selOf(el)) && !el.ownerSVGElement && !/contents/.test(getComputedStyle(el).display); }
   function inside(el) { return [].slice.call(el.querySelectorAll('*'), 0, 600); }
   // what sticks out of it or is cut off inside it
   function spills(el, t) {
@@ -1104,7 +1146,7 @@ function __rkInspect() {
     root.classList.add('rk-ins-sizing');
     var t = el, k;
     while ((k = flowKids(t)).length === 1) t = k[0];   // what holds the contents
-    if (k.length < 2 || !/flex/.test(getComputedStyle(t).display) || (t !== el && !ids(t).length)) t = null;
+    if (k.length < 2 || !/flex/.test(getComputedStyle(t).display) || (t !== el && !ids(t).length && !selOf(t))) t = null;
     var r = el.getBoundingClientRect(), par = up(el), pc = par && getComputedStyle(par), c = getComputedStyle(el), fix = {};
     if (c.display === 'inline') fix.display = 'inline-block';
     if (pc && /flex/.test(pc.display)) fix.flex = '0 1 auto';
@@ -1124,7 +1166,7 @@ function __rkInspect() {
     reset(s);
     var a = { 'box-sizing': 'border-box' }, b = mode === 'same' ? null : { 'flex-direction': mode, 'flex-wrap': mode === 'row' ? 'wrap' : 'nowrap' };
     for (var k in s.fix) a[k] = s.fix[k];
-    if (w != null) { a.width = N(w) + 'px'; a['min-width'] = STYLE ? 'min-content' : '0'; a['max-width'] = '100%'; }
+    if (w != null) { a.width = N(w) + 'px'; a['min-width'] = STYLE || !ids(s.el).length ? 'min-content' : '0'; a['max-width'] = '100%'; }
     // a minimum, so it still grows when its words wrap onto more lines
     if (h != null) { if (SOLID.test(s.el.tagName) || /^svg$/i.test(s.el.tagName)) a.height = N(h) + 'px'; else { a.height = 'auto'; a['min-height'] = N(h) + 'px'; a['max-height'] = 'none'; } }
     if (b && s.t === s.el) { for (k in b) a[k] = b[k]; b = null; }
@@ -1164,7 +1206,8 @@ function __rkInspect() {
   function finish(s, keep) {
     root.classList.remove('rk-ins-sizing', 'rk-size-w', 'rk-size-h'); sizing = null;
     if (!keep || !s.css) { reset(s); draw(); return; }
-    var edits = [{ n: +idOf(s.el), css: s.css.a }]; if (s.css.b) edits.push({ n: +ids(s.t)[0], css: s.css.b });
+    var one = function (el, css) { var id = el === s.el ? idOf(el) : ids(el)[0]; return { n: id == null ? null : +id, sel: id == null ? selOf(el) : null, css: css }; };
+    var edits = [one(s.el, s.css.a)]; if (s.css.b) edits.push(one(s.t, s.css.b));
     var r = s.el.getBoundingClientRect();
     if (STYLE) { edits.forEach(function (x) { x.sel = SELS[x.n]; }); reset(s); }   // it comes back as a rule
     parent.postMessage({ rkInspectBox: { edits: edits, w: Math.round(r.width), h: Math.round(r.height) } }, '*');
@@ -1192,20 +1235,27 @@ function __rkInspect() {
     var r = el.getBoundingClientRect(); scrollBy({ left: (r.left + r.right - innerWidth) / 2, top: (r.top + r.bottom - innerHeight) / 2, behavior: 'instant' });
   }
   // ---- pointing and picking
+  // looks for a part until the component has drawn it (its packages may still be loading), or until you pick something else
+  var seeking = 0;
+  function seek(get, then) {
+    var me = ++seeking, n = 0;
+    (function look() { if (me !== seeking) return; var el = null; try { el = get(); } catch (x) {} if (el || n++ > 200) then(el); else setTimeout(look, 150); })();
+  }
   function pin(el, quiet) {
     if (el !== pinned) focusId = null;
     pinned = el; draw();
-    if (!quiet) parent.postMessage({ rkInspectPick: el ? { n: ids(el).length ? +idOf(el) : null, sel: STYLE ? selOf(el) : null, places: ids(el).map(Number), label: name(el), tag: el.tagName.toLowerCase(), count: all(idOf(el)).length || 1, cs: snap(el) } : null }, '*');
+    if (!quiet) parent.postMessage({ rkInspectPick: el ? { n: ids(el).length ? +idOf(el) : null, sel: selOf(el), at: [].indexOf.call(like(el), el), words: wordsOf(el), uses: usesOf(el), places: ids(el).map(Number), label: name(el), tag: el.tagName.toLowerCase(), count: like(el).length || 1, cs: snap(el) } : null }, '*');
   }
   function bigger() { var p = pinned && layerOf(up(pinned)); if (p) { down.push(pinned); pin(p); } }
   function smaller() { var c = down.pop(); if (c && c.isConnected && pinned.contains(c)) return pin(c); down = []; var k = pinned && [].filter.call(pinned.querySelectorAll('*'), function (x) { return layerOf(x) === x; })[0]; if (k) pin(k); }
   doc.addEventListener('mousemove', function (e) { if (sizing || ours(e.target)) return; var p = pickAt(e); if (p !== hovered) { hovered = p; draw(); } }, true);
   doc.addEventListener('mouseleave', function () { if (!sizing) { hovered = null; draw(); } });
   ['click', 'pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (ev) {
-    doc.addEventListener(ev, function (e) { if (e.altKey || ours(e.target)) return; e.preventDefault(); e.stopPropagation(); if (ev === 'click') { down = []; window.focus(); pin(pickAt(e)); } }, true);
+    doc.addEventListener(ev, function (e) { if (e.altKey || ours(e.target)) return; e.preventDefault(); e.stopPropagation(); if (ev === 'click') { seeking++; down = []; window.focus(); pin(pickAt(e)); } }, true);
   });
   doc.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { if (sizing) return finish(sizing.s, false); if (VIEW) return parent.postMessage({ rkInspectWhole: true }, '*'); pin(null); return; }
+    if (/^(ArrowUp|ArrowDown|Enter)$/.test(e.key)) seeking++;
     if (pinned && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); hovered = null; if (e.key === 'ArrowUp') bigger(); else smaller(); return; }
     if (e.key === 'Enter' && doc.activeElement && layerOf(doc.activeElement)) { e.preventDefault(); down = []; pin(layerOf(doc.activeElement)); }
   }, true);
@@ -1215,9 +1265,14 @@ function __rkInspect() {
   addEventListener('message', function (e) {
     if (e.source !== parent) return;
     var d = e.data || {};
-    if ('rkInspectSelect' in d) { var tries = 0; (function find() { var el = d.rkInspectSelect == null ? null : all(d.rkInspectSelect)[0]; if (el || d.rkInspectSelect == null || tries++ > 30) { pin(el || null, true); focusId = d.rkInspectSelect; pin(el || null); } else setTimeout(find, 150); })(); }
+    if ('rkInspectSelect' in d) {
+      var put1 = function (el) { pin(el, true); focusId = d.rkInspectSelect; pin(el); };
+      if (d.rkInspectSelect == null) { seeking++; put1(null); } else seek(function () { var l = all(d.rkInspectSelect); return l[d.at] || l[0] || null; }, put1);
+    }
+    // a part without a number, after the code changed: the same one of those its selector matches
+    if (d.rkInspectFind) seek(function () { return doc.querySelectorAll(d.rkInspectFind)[d.at || 0] || null; }, function (el) { pin(el); });
     if (d.rkInspectUp) bigger();
-    if (d.rkInspectPreview) { var pv = d.rkInspectPreview; all(pv.n).forEach(function (el) { if (STYLE && !shown.some(function (x) { return x[0] === el; })) shown.push([el, el.getAttribute('style')]); for (var k in pv.css) el.style.setProperty(k, pv.css[k], 'important'); }); draw(); }
+    if (d.rkInspectPreview) { var pv = d.rkInspectPreview, hit = []; if (pv.n != null) hit = all(pv.n); else try { hit = doc.querySelectorAll(pv.sel); } catch (x) {} hit.forEach(function (el) { if (STYLE && !shown.some(function (x) { return x[0] === el; })) shown.push([el, el.getAttribute('style')]); for (var k in pv.css) el.style.setProperty(k, pv.css[k], 'important'); }); draw(); }
     if (STYLE && typeof d.rkInspectCss === 'string') {
       if (sizing) finish(sizing.s, false);
       root.classList.add('rk-ins-sizing');   // no transitions: what's read back is the final look
@@ -1233,7 +1288,7 @@ function __rkInspect() {
   });
   // the app needs the part map (TSX: made by the compiler; it may finish after this runs)
   var sent = false;
-  (function send() { if (window.__RK_MAP && !sent && (window.__RK_MAP.length || window.__RK_HTML)) { sent = true; parent.postMessage({ rkPartMap: window.__RK_MAP }, '*'); draw(); } else if (!sent) setTimeout(send, 150); })();
+  (function send() { if (window.__RK_MAP && !sent && (window.__RK_MAP.length || window.__RK_HTML || window.__RK_DONE)) { sent = true; parent.postMessage({ rkPartMap: window.__RK_MAP, rkWords: window.__RK_WORDS || [] }, '*'); draw(); } else if (!sent) setTimeout(send, 150); })();
   parent.postMessage({ rkInspectReady: true }, '*');
 }
 
