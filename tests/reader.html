@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Reading a page</title>
+<!-- Reading a page needs a real browser's HTML parser. Run serve.py, then open /tests/reader.html. -->
+<style>body{font:15px/1.6 system-ui;margin:32px;max-width:900px}.bad{color:#b2341a;white-space:pre-wrap}</style>
+<h1>Reading a page</h1><ul id="out"></ul>
+<script src="../engine.js"></script>
+<script>
+const out = document.getElementById('out'), results = window.RESULTS = [];
+function test(name, fn) {
+  let err = ''; try { fn(); } catch (e) { err = e.message; }
+  results.push({ name, err });
+  const li = out.appendChild(document.createElement('li')); li.textContent = (err ? '✗ ' : '✓ ') + name + (err ? '\n' + err : ''); if (err) li.className = 'bad';
+}
+const same = (a, b) => { const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) throw new Error(`got    ${x}\nwanted ${y}`); };
+const icon = '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 21h8"/></svg>';
+const page = (body, head = '') => `<!doctype html><html><head><title>Classes | Acme School</title>${head}</head><body>${body}</body></html>`;
+const header = `<header><button><span class="bg-brand-gold text-brand-blue" aria-hidden="true">2</span></button>
+  <a href="https://acme.test/"><img class="hidden dark:block" src="white.png" width="800" height="200" alt="Acme School home"><img class="dark:hidden" src="black.png" width="800" height="200" alt="Acme School home"></a>
+  <nav><a class="decoration-brand-cyan" href="https://acme.test/">Home</a><a href="https://acme.test/classes" aria-current="page">Classes</a><a href="https://acme.test/help">Help</a></nav></header>`;
+const course = (n, text = 'A good first class for anyone who wants to learn how this works.') => `<li><div><span>${icon}</span></div><h3><a href="/c/${n}">Class ${n}</a></h3><p class="line-clamp-3">${text}</p><p class="flex gap-2"><span>3 units</span><span aria-hidden="true">/</span><span>${n} items</span></p></li>`;
+
+test('the name and logo come from the link home, not a badge or a colour class', () => {
+  for (const head of ['<meta name="savepage-url" content="https://acme.test/classes">', '']) {
+    const m = extract(page(header + '<main id="content"><h1>Classes</h1><p>Pick one.</p></main>', head));
+    same([m.brand, m.logo, m.hideName, m.mainId], ['Acme School', { src: 'black.png', alt: 'Acme School', dark: 'white.png' }, true, 'content']);
+    same(m.nav.map(n => [n.text, !!n.current]), [['Home', false], ['Classes', true], ['Help', false]]);
+    same(m.hero.img, null);
+  }
+});
+test('a real brand class still works', () => {
+  same(extract(page('<header><a class="navbar-brand text-brand-blue" href="/x">Bees</a><nav><a href="/a">Shop</a><a href="/b">About</a></nav></header><h1>Honey</h1>')).brand, 'Bees');
+});
+test('words only screen readers find are left out, but labels stay', () => {
+  const m = extract(page(`<a class="sr-only" href="#main">Skip to content</a>${header}<main><h1>Classes</h1><span class="sr-only">Only read aloud</span>
+    <section><h2 class="sr-only">All classes</h2><p>Some words.</p><a class="btn" href="/go"><span class="sr-only">Start now</span></a></section></main><div aria-live="assertive">Classes | Acme School</div>`));
+  same([m.hero.buttons, m.hero.paras], [[], []]);
+  same(m.sections.map(s => [s.title, s.buttons.map(b => b.text)]), [['All classes', ['Start now']]]);
+});
+test('a list whose items are cards becomes cards, with their links, icons, facts and short text', () => {
+  const m = extract(page(`<h1>Classes</h1><section><h2>${icon}Basics</h2><ul>${[1, 2].map(n => course(n)).join('')}</ul></section>`)), s = m.sections[0], c = s.cards[0];
+  same([m.sections.length, s.title, s.kind, s.cards.length, s.lists.length, !!s.icon], [1, 'Basics', 'cards', 2, 0, true]);
+  same([c.title, c.href, c.text[1], c.clamp, c.icon.slice(0, 18)], ['Class 1', '/c/1', '3 units / 1 items', 3, 'data:image/svg+xml']);
+});
+test('no card is dropped: a section of 14 keeps all 14', () => {
+  same(extract(page(`<h1>Classes</h1><h2>All</h2><ul>${[...Array(14).keys()].map(n => course(n)).join('')}</ul>`)).sections[0].cards.length, 14);
+});
+test('it stays a list when reading it as cards would lose words, and nothing is lost', () => {
+  const s = extract(page('<h1>T</h1><h2>S</h2><ul><li><h3>One</h3> loose words that are not in any element of their own</li><li><h3>Two</h3><p>Text</p></li></ul>')).sections[0];
+  same([s.cards.length, s.lists.length, /loose words/.test(s.lists[0].text)], [0, 2, true]);
+});
+test('plain lists and headings keep their links', () => {
+  const m = extract(page('<h1>T</h1><h2><a href="/all">Posts</a></h2><ul><li><a href="/a">First post</a></li><li><strong>Second</strong> has <a href="/b">a link</a> inside</li></ul><h2 id="x">More<a href="#x">#</a></h2><p>Words</p>'));
+  same(m.sections[0].lists.map(l => l.href || ''), ['/a', '']);
+  same(m.sections.map(s => s.href), ['/all', '']);
+  const c = extract(page('<h1>T</h1><h2>S</h2><div><a href="/one"><h3>One</h3><p>Text</p></a></div><div><h3><a href="/two">Two</a></h3><p>Text</p></div>')).sections[0].cards;
+  same(c.map(x => x.href), ['/one', '/two']);
+});
+test('words split into letters aren’t pulled apart', () => {
+  same(extract(page('<h1>T</h1><h2>S</h2><p class="flex"><span>H</span><span>e</span><span>y</span></p>')).sections[0].intro, ['Hey']);
+});
+test('an icon is only ever a picture, and one that could run something is left out', () => {
+  const m = extract(page(`<h1>T</h1><h2>S</h2><ul><li>${icon.replace('<path', '<script>alert(1)<\/script><path')}<h3>One</h3><p>Text</p></li><li>${icon.replace('<path', `<path onload="x')"`)}<h3>Two</h3><p>Text</p></li></ul>`));
+  same(m.sections[0].cards.map(c => [!!c.icon, /['"()<>\s]/.test(c.icon)]), [[false, false], [true, false]]);
+});
+document.title = results.some(r => r.err) ? 'Failed' : 'All passed';
+</script>

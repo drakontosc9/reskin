@@ -88,8 +88,48 @@ function logoRatio(img) {
   } catch (e) {}
   return /horizontal|wordmark|logotype|lockup/i.test(src + ' ' + (img.getAttribute('class') || '')) ? 3 : null;
 }
+// Words only a screen reader or the keyboard finds aren't part of what the page shows. Labels of things stay
+// (a link, a button, a field, a heading can be named only that way).
+function dropUnseen(doc) {
+  doc.querySelectorAll('a[href*="#"]').forEach(a => { if (/^skip (to|past|navigation|nav|main|links?)\b/i.test(clean(a.textContent))) a.remove(); });
+  doc.querySelectorAll('.sr-only,.visually-hidden,.visuallyhidden,.screen-reader-text,.screen-reader-only').forEach(e => {
+    if (/(^|\s)(sm|md|lg|xl|2xl):not-sr-only(\s|$)/.test(e.getAttribute('class') || '')) return;   // shown on bigger screens
+    if (!e.closest('a,button,label,form,h1,h2,h3,h4,h5,h6,input,select,textarea') && !e.querySelector('h1,h2,h3,h4,h5,h6,input,select,textarea')) e.remove();
+  });
+  // what an app says when you change pages: its title, read out
+  const title = clean(doc.title);
+  doc.querySelectorAll('next-route-announcer,[class*="route-announcer"],[id*="route-announcer"]').forEach(e => e.remove());
+  doc.querySelectorAll('[aria-live]').forEach(e => { if (title && !e.children.length && clean(e.textContent) === title) e.remove(); });
+}
+// the page's own address, if the file says (or the site most of its menu links to): { host, path }
+function ownAddress(doc) {
+  const of = (sel, ...attrs) => { const e = doc.querySelector(sel); return e ? attrs.map(a => e.getAttribute(a)).find(Boolean) : ''; };
+  const parse = v => { try { const u = new URL(v); return /^https?:$/.test(u.protocol) ? { host: u.host.replace(/^www\./, ''), path: u.pathname } : null; } catch { return null; } };
+  for (const v of [of('meta[name="savepage-url"]', 'content'), of('link[rel="canonical"]', 'data-savepage-href', 'href'), of('meta[property="og:url"]', 'content'), of('base[href]', 'href')]) { const u = v && parse(v); if (u) return u; }
+  const n = {}; doc.querySelectorAll('header a[href],nav a[href]').forEach(a => { const u = parse(a.getAttribute('href')); if (u) n[u.host] = (n[u.host] || 0) + 1; });
+  const top = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+  return top && n[top] > 1 ? { host: top, path: '' } : null;
+}
+// A small drawing as a picture. It's only ever used as an image, so nothing inside it can run.
+function iconUrl(svg) {
+  const w = parseFloat(svg.getAttribute('width')), h = parseFloat(svg.getAttribute('height'));
+  if (w > 96 || h > 96 || !(svg.getAttribute('viewBox') || (w && h)) || !svg.children.length || svg.querySelector('script,style,foreignObject,image,use,text')) return '';
+  const s = new XMLSerializer().serializeToString(svg);
+  return s.length > 3000 ? '' : 'data:image/svg+xml,' + encodeURIComponent(s).replace(/[()'!*]/g, c => '%' + c.charCodeAt(0).toString(16));
+}
+// each heading keeps its icon: inside it, or before it in the same card
+function markIcons(doc) {
+  const HEADS = 'h1,h2,h3,h4,h5,h6';
+  doc.querySelectorAll('h2,h3,h4,h5,h6').forEach(h => {
+    let svgs = [...h.querySelectorAll('svg')];
+    for (let box = h.parentElement, d = 0; !svgs.length && box && box !== doc.body && d < 4 && box.querySelectorAll(HEADS).length === 1; box = box.parentElement, d++)
+      svgs = [...box.querySelectorAll('svg')].filter(v => !v.closest('button') && v.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const url = svgs.length && iconUrl(svgs[0]); if (url) h.setAttribute('data-rk-icon', url);
+  });
+}
 function extract(html) {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const doc = new DOMParser().parseFromString(html, 'text/html'), own = ownAddress(doc);
+  dropUnseen(doc);
   // forms first, while their fields are still here: a <form>, or (apps often skip the tag) any group of 2+ fields with a button.
   // Each field is named by its label, so "Project idea · Target users · Difficulty" survives the restyle.
   const FIELD = 'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]),textarea,select';
@@ -114,10 +154,19 @@ function extract(html) {
       if (box && box !== doc.body) { while (!box.querySelector('button,[type=submit]') && box.parentElement && box.parentElement !== doc.body) box = box.parentElement; markForm(box, loose.filter(f => box.contains(f))); }
     }
   }
+  markIcons(doc);
   doc.querySelectorAll('script,style,noscript,template,iframe,svg,canvas,link,meta,select,video,audio,pre,textarea').forEach(e => e.remove());
   const m = { title: clean(doc.title), brand: '', logo: null, images: [], nav: [], navCta: null, footer: '', footerLinks: [], hero: null, sections: [] };
   // a page isn't rendered here, so separate boxes' words would run together ("Original BlackSmooth…"): space them
   if (doc.body) doc.body.querySelectorAll('*').forEach(e => { if (e.tagName === 'BR') e.replaceWith(' '); else if (!INLINE.has(e.tagName) && e.firstChild) e.append(' '); });
+
+  // …and so would a row of small facts set apart only by its layout (<span>3 units</span><span>/</span><span>37 items</span>),
+  // but not a word split into letters to animate it
+  doc.querySelectorAll('p,div,li').forEach(e => {
+    const k = [...e.children], mark = x => /^[/·•|–—-]$/.test(clean(x.textContent));
+    if (k.length < 2 || k.some(x => x.tagName !== 'SPAN' || !(mark(x) || clean(x.textContent).length > 1)) || [...e.childNodes].some(n => n.nodeType === 3 && n.nodeValue.trim())) return;
+    if (k.some(mark) || /(^|\s)((inline-)?flex|gap-\S+)(\s|$)/.test(e.getAttribute('class') || '')) k.forEach(x => x.append(' '));
+  });
 
   // every image on the page (for the Advanced tab), before anything is removed
   const seen = new Set();
@@ -126,7 +175,9 @@ function extract(html) {
   doc.querySelectorAll('[style*="url("]').forEach(e => { const u = /url\(\s*['"]?([^'")]+)/.exec(e.getAttribute('style')); if (u && !/^#/.test(u[1])) addImg(u[1], ''); });
 
   const LOGO_SEL = '.logo,.brand,.site-title,[class*="logo"],[class*="brand"],nav strong,header strong';
-  const ownLogo = el => !/logos\b|partner|client|sponsor|press|featured/i.test(typeof el.className === 'string' ? el.className : '') && el.querySelectorAll('img').length <= 1 && !el.closest('[class*="logos"],[class*="partner"],[class*="client"],[class*="marquee"],footer');
+  // "bg-brand-gold" is a colour, not the brand; a badge or a button isn't either
+  const named = el => /^(STRONG)$/.test(el.tagName) || /logo|brand|site-title/.test((el.getAttribute('class') || '').split(/\s+/).filter(c => !/^(\S+:)?(bg|text|border|from|via|to|ring|fill|stroke|shadow|outline|decoration|accent|caret|divide|font)-/.test(c)).join(' '));
+  const ownLogo = el => named(el) && !el.closest('button,[aria-hidden="true"]') && !/logos\b|partner|client|sponsor|press|featured/i.test(typeof el.className === 'string' ? el.className : '') && el.querySelectorAll('img').length <= 1 && !el.closest('[class*="logos"],[class*="partner"],[class*="client"],[class*="marquee"],footer');
   const logo = [...doc.querySelectorAll(`header :is(${LOGO_SEL}),nav :is(${LOGO_SEL}),:is(${LOGO_SEL})[href="/"],a[href="/"] :is(${LOGO_SEL})`)].find(ownLogo) || [...doc.querySelectorAll(LOGO_SEL)].find(ownLogo) || null;
   m.brand = logo ? clean(logo.textContent) : '';
   const logoImg = logo && (logo.tagName === 'IMG' ? logo : logo.querySelector('img'));
@@ -136,15 +187,34 @@ function extract(html) {
   if (!m.brand && logoImg) m.brand = logoImg.alt;
   // the link back to the home page usually *is* the brand: its words, its picture's alt, or its label
   const firstHead = doc.querySelector('h1,h2');
-  const home = [...doc.querySelectorAll('a[href="/"],a[href="./"],a[href="#"][class*="logo"],a[href="index.html"]')].find(a => !a.closest('footer') && (!firstHead || a.compareDocumentPosition(firstHead) & Node.DOCUMENT_POSITION_FOLLOWING));
+  const isHome = a => {   // saved pages spell links out in full ("https://acme.com/")
+    const h = a.getAttribute('href');
+    if (/^(\/|\.\/|index\.html)$/.test(h) || (h === '#' && /logo/.test(a.getAttribute('class') || ''))) return true;
+    try { const u = new URL(h); return !!own && u.host.replace(/^www\./, '') === own.host && /^\/(index\.html?)?$/.test(u.pathname) && !u.search && !u.hash; } catch { return false; }
+  };
+  const homeName = a => {
+    const im = a.querySelector('img'), hn = clean(a.textContent) || (im && clean(im.alt)) || clean(a.getAttribute('aria-label') || a.getAttribute('title') || '');
+    const name = hn.replace(/\s*(home( ?page)?|go to home(page)?)\s*$/i, '').replace(/^(home|go to)\s+/i, '').replace(/\s+logo$/i, '').trim();
+    return name.length >= 2 && name.length <= 40 && !/^(home|logo)$/i.test(name) ? name : '';
+  };
+  const homes = [...doc.querySelectorAll('a[href]')].filter(a => isHome(a) && !a.closest('footer') && (!firstHead || a.compareDocumentPosition(firstHead) & Node.DOCUMENT_POSITION_FOLLOWING));
+  // the menu's own "Home" isn't it
+  const home = homes.find(a => a.querySelector('img') && homeName(a)) || (homes[0] && !/^home$/i.test(clean(homes[0].textContent)) ? homes[0] : null);
   if (home) {
-    const im = home.querySelector('img'), hn = clean(home.textContent) || (im && clean(im.alt)) || clean(home.getAttribute('aria-label') || home.getAttribute('title') || '');
-    const name = hn.replace(/\s*(home( ?page)?|go to home(page)?)\s*$/i, '').replace(/^(home|go to)\s+/i, '').trim();
-    if (name.length >= 2 && name.length <= 40 && !/^home$/i.test(name)) m.brand = name;
+    m.brand = homeName(home) || m.brand;
+    // its picture is the logo; sites with a dark theme often have one for each
+    const pics = m.logo ? [] : [...home.querySelectorAll('img[src]')].filter(i => i.getAttribute('src')), has = (i, re) => re.test(i.getAttribute('class') || '');
+    const light = pics.find(i => has(i, /(^|\s)dark:hidden(\s|$)/)), dark = pics.find(i => has(i, /(^|\s)hidden(\s|$)/) && has(i, /(^|\s)dark:(block|inline|inline-block|flex)(\s|$)/)), pic = light || pics[0];
+    if (pic) {
+      m.logo = { src: pic.getAttribute('src'), alt: m.brand || pic.alt || '' };
+      if (dark && dark !== pic) m.logo.dark = dark.getAttribute('src');
+      const r = logoRatio(pic); if (r && r >= 2.2) m.hideName = true;
+    }
   }
   if (m.brand.length > 40) m.brand = '';
+  const plainName = t => clean(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const declared = doc.querySelector('meta[property="og:site_name"],meta[name="application-name"],meta[name="apple-mobile-web-app-title"]');
-  if (declared && clean(declared.getAttribute('content')).length >= 2 && clean(declared.getAttribute('content')).length <= 40 && (!m.brand || !home)) m.brand = clean(declared.getAttribute('content'));
+  if (declared && clean(declared.getAttribute('content')).length >= 2 && clean(declared.getAttribute('content')).length <= 40 && (!m.brand || !home || plainName(m.brand) === plainName(declared.getAttribute('content')))) m.brand = clean(declared.getAttribute('content'));   // the same name, spelled the way the site spells it
   if (!m.brand) {   // "Raw Local Honey in Rochester | Nettie's Bees": the short part is the name
     const parts = (m.title || '').split(/\s*[|–—·]\s*|:\s+|\s+-\s+/).map(clean).filter(Boolean);
     m.brand = parts.length > 1 ? parts.reduce((a, b) => b.length < a.length ? b : a) : (parts[0] || '');
@@ -195,6 +265,7 @@ function extract(html) {
   if (navEl) {
     navLinks(navEl).forEach(({ a, t }) => {
       const item = { text: t, href: a.getAttribute('href') || '#' };
+      if (/^(page|true)$/.test(a.getAttribute('aria-current') || '')) item.current = true;
       if (isBtn(a) && a.tagName === 'A' && !m.navCta) m.navCta = item; else if (m.nav.length < 7) m.nav.push(item);
     });
     // a "book now" style button elsewhere in the header is the call to action
@@ -204,6 +275,9 @@ function extract(html) {
     doc.querySelectorAll('nav').forEach(n => { if (!inFooter(n) && !n.querySelector('h1,h2')) n.remove(); });
   }
   if (logo && logo.isConnected) logo.remove();
+  if (home && home.isConnected && m.logo && home.closest('header,nav,[class*="header"],[class*="nav"]') && !home.querySelector('h1,h2')) home.remove();   // not a picture for the page
+  const mainEl = doc.querySelector('main,[role="main"]');
+  m.mainId = (mainEl && mainEl.id) || 'main';
   // a logo set as a heading (<h1 class="logo">Brand</h1>) isn't the page's title
   // …only when the page has a title of its own elsewhere (on a one-screen app, the brand heading *is* the title)
   doc.querySelectorAll('header h1,header h2,a[href="/"] h1,h1 a[href="/"]').forEach(h => {
@@ -213,8 +287,39 @@ function extract(html) {
   });
 
   const blocks = [];
-  const push = b => blocks.push(b);
+  let into = blocks;
+  const push = b => into.push(b);
+  // where a heading goes: the link in it or around it (not the "#" that links to the heading itself)
+  const headLink = h => {
+    const a = h.querySelector('a[href]') || h.closest('a[href]'), to = a && a.getAttribute('href');
+    return !to || to === '#' || (h.id && to === '#' + h.id) || (h.contains(a) && (clean(a.textContent).length < 2 || (/^#/.test(to) && clean(a.textContent) !== clean(h.textContent)))) ? '' : to;
+  };
+  const onlyLink = el => { const to = [...new Set([...el.querySelectorAll('a[href]')].map(a => a.getAttribute('href')))]; return to.length === 1 && to[0] && to[0] !== '#' ? to[0] : ''; };
+  // a list item that's a whole card: it has its own heading, and reading it as a card keeps (nearly) all its words
+  const cardItem = li => {
+    const hs = li.querySelectorAll('h2,h3,h4,h5,h6'); if (!hs.length || hs.length > 2) return null;
+    const all = clean(li.textContent).length, b = [];
+    const back = into; into = b; try { walk(li); } finally { into = back; }
+    const h = b.find(x => x.t === 'h'); if (!h) return null;
+    const card = { title: h.text, text: [], img: null, buttons: [], href: h.href || '', icon: h.icon || '' };
+    let got = h.text.length;
+    b.forEach(x => {
+      if (x.t === 'p' && x.text !== card.title && !card.text.includes(x.text)) { got += x.text.length; if (card.text.length < 3) card.text.push(x.text); if (x.clamp && !card.clamp) card.clamp = x.clamp; }
+      else if (x.t === 'img' && !card.img) card.img = x;
+      else if (x.t === 'btn') { got += x.text.length; if (x.text === card.title) card.href = card.href || x.href; else card.buttons.push(x); }
+      else if (x.t === 'list') { const t = x.items.map(i => [i.title, i.text].filter(Boolean).join(' ')).join(' · '); got += t.length; if (card.text.length < 3) card.text.push(t); }
+      else if (x.t === 'h' && x.text === card.title) got += x.text.length;   // the same title twice (one for phones)
+    });
+    if (got < all * 0.6 || !(card.text.length || card.img || card.href || card.buttons.length)) return null;
+    if (!card.href && !card.buttons.length) card.href = onlyLink(li);
+    return card;
+  };
   const listItem = li => {
+    const item = listWords(li), to = onlyLink(li), a = to && li.querySelector('a[href]'), says = a && clean(a.textContent);
+    if (to && (says === item.title || says === item.text || says === clean(li.textContent))) item.href = to;
+    return item;
+  };
+  const listWords = li => {
     const first = li.querySelector('strong,b,h3,h4');
     const all = clean(li.textContent);
     if (first && all.startsWith(clean(first.textContent)) && all.length > clean(first.textContent).length + 1) {
@@ -226,17 +331,24 @@ function extract(html) {
   function walk(el) {
     for (const c of el.children) {
       const t = c.tagName, txt = clean(c.textContent);
-      if (/^H[1-6]$/.test(t)) { if (txt) push({ t: 'h', lvl: +t[1], text: txt, id: c.id || '' }); }
+      if (/^H[1-6]$/.test(t)) { if (txt) push({ t: 'h', lvl: +t[1], text: txt, id: c.id || '', href: headLink(c), icon: c.getAttribute('data-rk-icon') || '' }); }
       else if (t === 'P') {
         const links = [...c.querySelectorAll('a,button')];
         c.querySelectorAll('img').forEach(i => i.getAttribute('src') && push({ t: 'img', src: i.getAttribute('src'), alt: i.alt }));
         if (links.length && clean(links.map(a => a.textContent).join(' ')) === txt) links.forEach(a => push({ t: 'btn', text: clean(a.textContent), href: a.getAttribute('href') || '#' }));
-        else if (txt) push({ t: 'p', text: txt });
+        else if (txt) { const cut = /(^|\s)line-clamp-([1-9])(\s|$)/.exec(c.getAttribute('class') || ''); push({ t: 'p', text: txt, ...(cut ? { clamp: +cut[2] } : {}) }); }
       }
       else if (t === 'UL' || t === 'OL' || t === 'DL') {
+        const lis = t === 'DL' ? [] : [...c.children].filter(li => li.tagName === 'LI' && clean(li.textContent));
+        if (lis.length && lis.every(li => li.querySelector('h2,h3,h4,h5,h6'))) {
+          const words = lis.map(listItem), cards = lis.map(cardItem);
+          if (cards.every(Boolean)) cards.slice(0, 24).forEach(k => push({ t: 'card', card: k }));
+          else push({ t: 'list', items: words.slice(0, 24) });
+          continue;
+        }
         const items = t === 'DL' ? [...c.querySelectorAll('dt')].map(dt => ({ title: clean(dt.textContent), text: clean(dt.nextElementSibling?.textContent) }))
                                  : [...c.children].filter(li => li.tagName === 'LI').map(listItem).filter(i => i.text || i.title);
-        if (items.length) push({ t: 'list', items: items.slice(0, 12) });
+        if (items.length) push({ t: 'list', items: items.slice(0, 24) });
       }
       else if (t === 'TABLE') {
         const items = [...c.querySelectorAll('tr')].map(tr => [...tr.children].map(td => clean(td.textContent)).filter(Boolean))
@@ -276,7 +388,7 @@ function extract(html) {
         if (sec) push({ t: 'break', id: c.id || '' });
         const kids = [...c.children];
         if (!kids.length) { if (txt) push({ t: 'p', text: txt }); }
-        else if (kids.every(k => INLINE.has(k.tagName))) {
+        else if (kids.every(k => INLINE.has(k.tagName)) && !c.querySelector('h1,h2,h3,h4,h5,h6')) {   // (a link can hold a whole card)
           // a row of short links is buttons; a link holding a whole card's words is content
           if (kids.every(k => k.tagName === 'A' || k.tagName === 'BR') && kids.every(k => k.tagName !== 'A' || clean(k.textContent).length < 40)) kids.filter(k => k.tagName === 'A').forEach(a => push({ t: 'btn', text: clean(a.textContent), href: a.getAttribute('href') || '#' }));
           else if (txt) push({ t: 'p', text: txt });
@@ -330,10 +442,11 @@ function extract(html) {
   const flush = () => { if (!empty(cur)) m.sections.push(cur); cur = newSec(); card = null; };
   for (const b of rest) {
     if (b.t === 'break') { const keep = empty(cur) ? cur.id : ''; flush(); if (b.id || keep) cur.id = b.id || keep; continue; }
-    if (b.t === 'h' && b.lvl <= secLvl) { const keep = empty(cur) ? cur.id : ''; flush(); cur.title = b.text; cur.id = b.id || keep || ''; continue; }
-    if (b.t === 'h') { card = { title: b.text, text: [], img: null, buttons: [] }; cur.cards.push(card); continue; }
+    if (b.t === 'h' && b.lvl <= secLvl) { const keep = empty(cur) ? cur.id : ''; flush(); cur.title = b.text; cur.id = b.id || keep || ''; cur.href = b.href || ''; cur.icon = b.icon || ''; continue; }
+    if (b.t === 'card') { cur.cards.push(b.card); card = null; continue; }
+    if (b.t === 'h') { card = { title: b.text, text: [], img: null, buttons: [], href: b.href || '', icon: b.icon || '' }; cur.cards.push(card); continue; }
     if (card) {
-      if (b.t === 'p') { if (card.text.length < 3) card.text.push(b.text); continue; }
+      if (b.t === 'p') { if (card.text.length < 3) card.text.push(b.text); if (b.clamp && !card.clamp) card.clamp = b.clamp; continue; }
       if (b.t === 'img' && !card.img) { card.img = b; continue; }
       if (b.t === 'btn') { card.buttons.push(b); continue; }
       if (b.t === 'list') { card.text.push(b.items.map(i => [i.title, i.text].filter(Boolean).join(' ')).join(' · ')); continue; }
@@ -349,7 +462,7 @@ function extract(html) {
 
   m.sections = m.sections.slice(0, 14);
   m.sections.forEach(s => {
-    s.intro = s.intro.slice(0, 4); s.cards = s.cards.slice(0, 9); s.imgs = s.imgs.slice(0, 8); s.buttons = s.buttons.slice(0, 3);
+    s.intro = s.intro.slice(0, 4); s.cards = s.cards.slice(0, 24); s.imgs = s.imgs.slice(0, 8); s.buttons = s.buttons.slice(0, 3);
     if (s.cards.length) s.kind = 'cards';
     else if (s.quotes.length && !s.lists.length && s.intro.length <= 1) s.kind = 'quote';
     else if (!s.lists.length && s.imgs.length < 2 && (s.buttons.length || s.forms.length) && s.intro.length <= 2) s.kind = 'cta';
@@ -1731,9 +1844,11 @@ function __transplant(DATA) {
       if (brandEl) {
         var bt = norm(brandEl.textContent);
         if (C.logo) {
+          // light words: a dark background, so the logo made for one
+          var lc = /(\d+)\D+(\d+)\D+(\d+)/.exec(doc.defaultView.getComputedStyle(brandEl).color), logoSrc = C.logo.dark && lc && +lc[1] + +lc[2] + +lc[3] > 480 ? C.logo.dark : C.logo.src;
           var im = brandEl.tagName === 'IMG' ? brandEl : brandEl.querySelector('img'), sv = brandEl.querySelector('svg');
-          if (im) { im.removeAttribute('srcset'); im.src = C.logo.src; }
-          else { var ni = doc.createElement('img'); ni.src = C.logo.src; ni.alt = C.brand; var hh = sv ? sv.getBoundingClientRect().height : 0; ni.style.cssText = 'height:' + (hh || 28) + 'px;width:auto;display:inline-block;vertical-align:middle'; if (sv) sv.replaceWith(ni); else brandEl.prepend(ni); }
+          if (im) { im.removeAttribute('srcset'); im.src = logoSrc; }
+          else { var ni = doc.createElement('img'); ni.src = logoSrc; ni.alt = C.brand; var hh = sv ? sv.getBoundingClientRect().height : 0; ni.style.cssText = 'height:' + (hh || 28) + 'px;width:auto;display:inline-block;vertical-align:middle'; if (sv) sv.replaceWith(ni); else brandEl.prepend(ni); }
         }
         if (bt) { setText(brandEl, C.logo && C.hideName ? '' : C.brand); if (bt.length > 1) dict.set(bt, C.brand); }
         done.add(brandEl);
@@ -1798,6 +1913,11 @@ function __transplant(DATA) {
       fillTexts(blocks(tc.box), c.text, tc.head);
       var im = images(tc.box); if (c.img && im[0]) setImg(im[0], c.img);
       if (c.buttons && c.buttons.length) fillButtons(buttons(tc.box), c.buttons);
+      if (c.href && tc.head) {
+        var la = tc.head.querySelector('a') || tc.head.closest('a');
+        if (!la || !(tc.box === la || tc.box.contains(la))) { la = doc.createElement('a'); la.style.cssText = 'color:inherit;text-decoration:none'; while (tc.head.firstChild) la.appendChild(tc.head.firstChild); tc.head.appendChild(la); }
+        la.setAttribute('href', c.href);
+      }
     }
     function fillSection(box, us) {
       if (us.id) box.id = us.id;
@@ -1806,7 +1926,7 @@ function __transplant(DATA) {
       var head = box.querySelector('[data-rk-h="' + secLvl + '"]');
       if (head) { if (us.title) setText(head, us.title); else hide(head); }
       var cards = cardsOf(box), cardBoxes = cards.map(function (c) { return c.box; }), extra = [];
-      var uc = us.cards.length ? us.cards : (cards.length ? us.lists.map(function (it) { return { title: it.title || it.text, text: it.title && it.text ? [it.text] : [], img: null, buttons: [] }; }) : []);
+      var uc = us.cards.length ? us.cards : (cards.length ? us.lists.map(function (it) { return { title: it.title || it.text, text: it.title && it.text ? [it.text] : [], img: null, buttons: [], href: it.href || '' }; }) : []);
       if (cards.length) {
         var prev = cards[cards.length - 1].box;
         uc.forEach(function (c, j) {
@@ -2187,6 +2307,7 @@ const IMPORT_MAP = { imports: {
 function liveContent(m) {
   const v = structuredClone(m), fix = im => im ? { ...im, src: resolveSrc(im.src) } : im;
   v.logo = fix(v.logo); v.hero.img = fix(v.hero.img);
+  if (v.logo && v.logo.dark) v.logo.dark = resolveSrc(v.logo.dark);
   v.sections.forEach(s => { s.imgs = s.imgs.map(fix); s.cards.forEach(c => { c.img = fix(c.img); }); });
   delete v.images;
   return v;
@@ -2736,6 +2857,14 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&l
 const safeHref = h => /^\s*javascript:/i.test(h || '') ? '#' : (h || '#');
 const img = (im, cls = 'img') => `<div class="${cls}" role="img" aria-label="${esc(im.alt)}" style="background-image:url('${String(im.src).replace(/['"()\\\s]/g, c => encodeURIComponent(c))}'), var(--deco)"></div>`;
 const btns = (list, extra = '') => list.length ? `<div class="btns ${extra}">${list.slice(0, 3).map((b, i) => `<a class="btn${i ? ' alt' : ''}" ${L(b.href)}>${esc(b.text)}</a>`).join('')}</div>` : '';
+const icoStyle = url => ` style="--ico:url('${esc(url)}')"`;
+// its words, as a link if it goes somewhere
+const linked = (x, text) => x.href ? `<a class="title-link" ${L(x.href)}>${esc(text)}</a>` : esc(text);
+// a short fact after a card's description ("3 units / 37 items")
+const isFact = (t, k) => k > 0 && t.length <= 40 && /\d/.test(t) && !/[.!?]$/.test(t);
+// the menu on phones: one list of links, opened by a button (Esc, or choosing a link, closes it)
+const MENU_BTN = `<button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" onclick="this.setAttribute('aria-expanded',this.getAttribute('aria-expanded')!=='true')"></button>`;
+const MENU_ON = ` onkeydown="var b=this.querySelector('.menu-btn');if(b&amp;&amp;event.key==='Escape'&amp;&amp;b.getAttribute('aria-expanded')==='true'){b.setAttribute('aria-expanded','false');b.focus()}" onclick="var b=this.querySelector('.menu-btn');if(b&amp;&amp;event.target.closest('nav a'))b.setAttribute('aria-expanded','false')"`;
 const fontLink = names => 'https://fonts.googleapis.com/css2?' + [...new Set(names)].map(n => `family=${n.replace(/ /g, '+')}:wght@${FONTS[n] || '400;700'}`).join('&') + '&display=swap';
 
 /* links: in previews, #anchors scroll, real URLs open in a new tab, unresolvable relative links do nothing */
@@ -2794,10 +2923,14 @@ function renderSite(m, s, opt = {}) {
   if (s.live) return liveDoc(m, s, opt);
   s = withOverrides(s);
   LINKOPT = opt;
-  const navLinks = m.nav.map(l => `<li><a ${L(l.href)}>${esc(l.text)}</a></li>`).join('');
-  const brand = `<a class="brand" ${L(m.brandHref || '#')}>${m.logo ? `<img class="logo" src="${esc(m.logo.src)}" alt="${esc(m.logo.alt || m.brand)}">` : ''}${m.logo && m.hideName ? '' : esc(m.brand)}</a>`;
+  const navLinks = m.nav.map(l => `<li><a ${L(l.href)}${l.current ? ' aria-current="page"' : ''}>${esc(l.text)}</a></li>`).join('');
+  const menu = navLinks ? `${MENU_BTN}<nav aria-label="Main"><ul>${navLinks}</ul></nav>` : '';
+  // on: the colour of the words beside it. Light words mean a dark background, so the logo made for one
+  const onDark = on => { try { const c = cssToRgb(on); return Cx.lum(c) > 0.4; } catch { return false; } };
+  const brandOn = on => `<a class="brand" ${L(m.brandHref || '#')}>${m.logo ? `<img class="logo" src="${esc(m.logo.dark && onDark(on) ? m.logo.dark : m.logo.src)}" alt="${esc(m.logo.alt || m.brand)}">` : ''}${m.logo && m.hideName ? '' : esc(m.brand)}</a>`;
+  const brand = brandOn(s.pal.navText || s.pal.text);
   const cta = m.navCta ? `<a class="btn btn-sm" ${L(m.navCta.href)}>${esc(m.navCta.text)}</a>` : '';
-  const nav = `<header class="nav nav-${s.nav}"><div class="wrap">${brand}${navLinks ? `<ul>${navLinks}</ul>` : ''}${cta}</div></header>`;
+  const nav = `<header class="nav nav-${s.nav}"${MENU_ON}><div class="wrap">${brand}${menu}${cta}</div></header>`;
 
   const h = m.hero;
   const heroText = `${h.eyebrow ? `<span class="eyebrow">${esc(h.eyebrow)}</span>` : ''}<h1>${esc(h.title)}</h1>${h.paras.slice(0, 2).map(t => `<p>${esc(t)}</p>`).join('')}${btns(h.buttons)}${(h.stats || []).length ? `<dl class="hero-stats">${h.stats.slice(0, 4).map(x => `<div><dt>${esc(x.value)}</dt>${x.label ? `<dd>${esc(x.label)}</dd>` : ''}</div>`).join('')}</dl>` : ''}`;
@@ -2805,20 +2938,22 @@ function renderSite(m, s, opt = {}) {
   if (s.hero === 'split') hero = `<section class="hero hero-split"><div class="wrap"><div class="hero-text">${heroText}</div><div class="hero-visual">${h.img ? img(h.img, 'img fill') : '<span class="deco-dot"></span>'}</div></div></section>`;
   else hero = `<section class="hero hero-${s.hero}"><div class="wrap"><div class="hero-text">${heroText}</div>${h.img ? `<div class="hero-media">${img(h.img, 'img fill')}</div>` : ''}</div></section>`;
 
+  const mainId = m.mainId || 'main';
   const sectionList = m.sections.map((sec, i) => {
     const alt = s.alt && i % 2 === 0 ? ' alt' : '';
     const intro = sec.intro.map(t => `<p>${esc(t)}</p>`).join('');
     const forms = sec.forms.map(fm => `<form class="form" onsubmit="return false">${fm.fields.map(x => `<input placeholder="${esc(x)}">`).join('')}<button class="btn" type="button">${esc(fm.submit)}</button></form>`).join('');
-    const idA = sec.id ? ` id="${esc(sec.id)}"` : '';
-    if (sec.kind === 'cta') return `<section class="sec"${idA}><div class="wrap"><div class="cta">${sec.title ? `<h2>${esc(sec.title)}</h2>` : ''}${intro}${forms}${btns(sec.buttons, 'center')}</div></div></section>`;
+    const idA = sec.id && sec.id !== mainId ? ` id="${esc(sec.id)}"` : '';
+    const h2 = sec.title ? `<h2>${sec.icon ? `<span class="ico" aria-hidden="true"${icoStyle(sec.icon)}></span>` : ''}${linked(sec, sec.title)}</h2>` : '';
+    if (sec.kind === 'cta') return `<section class="sec"${idA}><div class="wrap"><div class="cta">${h2}${intro}${forms}${btns(sec.buttons, 'center')}</div></div></section>`;
     if (sec.kind === 'quote') {
       const q = sec.quotes.map(qq => `<figure class="quote"><blockquote>${esc(qq.text)}</blockquote>${qq.cite ? `<figcaption>— ${esc(qq.cite)}</figcaption>` : ''}</figure>`).join('');
-      return `<section class="sec${alt}"${idA}><div class="wrap">${sec.title ? `<div class="sec-head"><h2>${esc(sec.title)}</h2></div>` : ''}${q}${intro ? `<div class="prose center">${intro}</div>` : ''}${btns(sec.buttons)}</div></section>`;
+      return `<section class="sec${alt}"${idA}><div class="wrap">${h2 ? `<div class="sec-head">${h2}</div>` : ''}${q}${intro ? `<div class="prose center">${intro}</div>` : ''}${btns(sec.buttons)}</div></section>`;
     }
-    const head = sec.title || (sec.kind !== 'text' && intro) ? `<div class="sec-head">${sec.title ? `<h2>${esc(sec.title)}</h2>` : ''}${sec.kind === 'text' ? '' : intro}</div>` : '';
+    const head = sec.title || (sec.kind !== 'text' && intro) ? `<div class="sec-head">${h2}${sec.kind === 'text' ? '' : intro}</div>` : '';
     const prose = sec.kind === 'text' && intro ? `<div class="prose">${intro}</div>` : '';
-    const cards = sec.cards.length ? `<div class="cards cards-${s.cards}">${sec.cards.map((c, k) => `<article class="card">${c.img ? img(c.img, 'img card-img') : ''}<span class="num">${String(k + 1).padStart(2, '0')}</span><div><h3>${esc(c.title)}</h3>${c.text.map(t => `<p>${esc(t)}</p>`).join('')}${c.buttons.length ? `<a class="link" ${L(c.buttons[0].href)}>${esc(c.buttons[0].text)} →</a>` : ''}</div></article>`).join('')}</div>` : '';
-    const list = sec.lists.length ? `<ul class="list">${sec.lists.map(it => `<li><span>${it.title ? `<b>${esc(it.title)}</b>` : ''}${it.text ? `<span>${esc(it.text)}</span>` : ''}</span></li>`).join('')}</ul>` : '';
+    const cards = sec.cards.length ? `<div class="cards cards-${s.cards}">${sec.cards.map((c, k) => `<article class="card">${c.img ? img(c.img, 'img card-img') : ''}${c.icon ? `<span class="num ico" aria-hidden="true"${icoStyle(c.icon)}></span>` : `<span class="num">${String(k + 1).padStart(2, '0')}</span>`}<div><h3>${linked(c, c.title)}</h3>${c.text.map((t, n) => `<p${isFact(t, n) ? ' class="fact"' : c.clamp && c.href && t.length > 60 ? ` class="clamp" style="--clamp:${+c.clamp}"` : ''}>${esc(t)}</p>`).join('')}${c.buttons.length ? `<a class="link" ${L(c.buttons[0].href)}>${esc(c.buttons[0].text)} →</a>` : ''}</div></article>`).join('')}</div>` : '';
+    const list = sec.lists.length ? `<ul class="list">${sec.lists.map(it => `<li><span>${it.title ? `<b>${linked(it, it.title)}</b>` : ''}${it.text ? `<span>${it.title ? esc(it.text) : linked(it, it.text)}</span>` : ''}</span></li>`).join('')}</ul>` : '';
     const gallery = sec.imgs.length ? `<div class="gallery">${sec.imgs.map(im => img(im, 'img')).join('')}</div>` : '';
     const quotes = sec.quotes.map(qq => `<figure class="quote small"><blockquote>${esc(qq.text)}</blockquote>${qq.cite ? `<figcaption>— ${esc(qq.cite)}</figcaption>` : ''}</figure>`).join('');
     return `<section class="sec${alt}"${idA}><div class="wrap">${head}${prose}${cards}${list}${gallery}${quotes}${forms}${btns(sec.buttons)}</div></section>`;
@@ -2830,11 +2965,11 @@ function renderSite(m, s, opt = {}) {
     : hero + sectionList.join('');
 
   const fl = (m.footerLinks.length ? m.footerLinks : m.nav).map(l => `<li><a ${L(l.href)}>${esc(l.text)}</a></li>`).join('');
-  const footer = `<footer><div class="wrap"><div>${brand}${m.footer ? `<p>${esc(m.footer)}</p>` : ''}</div>${fl ? `<ul>${fl}</ul>` : ''}</div></footer>`;
+  const footer = `<footer><div class="wrap"><div>${brandOn(s.pal.text)}${m.footer ? `<p>${esc(m.footer)}</p>` : ''}</div>${fl ? `<ul>${fl}</ul>` : ''}</div></footer>`;
 
   const body = s.nav === 'side'
-    ? `<div class="shell"><aside class="side">${brand}${navLinks ? `<ul>${navLinks}</ul>` : ''}${cta}</aside><main class="main">${sections}${opt.hideFooter ? '' : footer}</main></div>`
-    : `${opt.hideNav ? '' : nav}\n${sections}\n${opt.hideFooter ? '' : footer}`;
+    ? `<div class="shell"><aside class="side"${MENU_ON}>${brand}${menu}${cta}</aside><main class="main" id="${esc(mainId)}">${sections}${opt.hideFooter ? '' : footer}</main></div>`
+    : `${opt.hideNav ? '' : nav}\n<main id="${esc(mainId)}">${sections}</main>\n${opt.hideFooter ? '' : footer}`;
   const fonts = s.headExtra != null ? s.headExtra
     : `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="${fontLink([s.font.d, s.font.b])}" rel="stylesheet">`;
 
@@ -2846,7 +2981,7 @@ function renderSite(m, s, opt = {}) {
 <title>${esc(m.title || m.brand)}</title>
 ${opt.base ? `<base href="${esc(opt.base)}">` : ''}${fonts}
 <style>
-${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(s) : ''}${opt.thumb ? '\n' + THUMB_CSS : ''}
+${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(s) : ''}${opt.preview ? '' : '\n' + CARD_CLICK}${opt.thumb ? '\n' + THUMB_CSS : ''}
 </style>${opt.extraHead || ''}
 </head>
 <body>
@@ -2855,6 +2990,8 @@ ${body}${opt.extraBody || ''}
 </html>`;
 }
 
+// on the finished page the whole card follows its title's link; while editing, its parts stay separate
+const CARD_CLICK = '.card:has(h3 .title-link){position:relative}.card h3 .title-link::after{content:"";position:absolute;inset:0}.card :is(.link,.btn,.rk-e){position:relative;z-index:1}';
 function siteCss(s) {
   const p = s.pal, f = s.font || {};
   const caps = s.caps ? 'uppercase' : 'none';
@@ -2887,6 +3024,15 @@ p{color:var(--muted)}
 .nav .brand{font-size:22px;text-decoration:none;margin-right:auto}
 .nav ul{display:flex;gap:30px;list-style:none;font-size:15px;font-weight:500}
 .nav ul a{text-decoration:none;opacity:.82}
+.nav ul a[aria-current]{opacity:1;text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:8px}
+.menu-btn{display:none;width:44px;height:44px;flex:none;border:0;border-radius:10px;background:none;color:inherit;cursor:pointer;place-items:center;padding:0}
+.menu-btn::before{content:"";width:22px;height:14px;background:linear-gradient(currentColor,currentColor) 0 0/100% 2px,linear-gradient(currentColor,currentColor) 0 50%/100% 2px,linear-gradient(currentColor,currentColor) 0 100%/100% 2px;background-repeat:no-repeat}
+.title-link{color:inherit;text-decoration:none}
+.title-link:hover{text-decoration:underline}
+.ico::before{content:"";display:inline-block;width:1.4em;height:1.4em;background:currentColor;-webkit-mask:var(--ico) center/contain no-repeat;mask:var(--ico) center/contain no-repeat}
+h2 .ico{color:var(--accent);margin-right:.35em}
+h2 .ico::before{width:.85em;height:.85em;vertical-align:-.06em}
+.cta h2 .ico{color:inherit}
 ${s.navCaps ? '.nav ul{text-transform:uppercase;letter-spacing:.14em;font-size:12px}' : ''}
 .nav-center .wrap{flex-direction:column;height:auto;padding-top:26px;padding-bottom:20px;gap:14px}
 .nav-center .brand{margin:0;font-size:30px}
@@ -2894,7 +3040,7 @@ ${s.navCaps ? '.nav ul{text-transform:uppercase;letter-spacing:.14em;font-size:1
 ${s.editorial ? '.nav-center{border-bottom:3px double var(--border)}' : ''}
 .nav-pill{background:transparent;border:0;padding-top:20px;position:relative;z-index:3}
 .nav-pill .wrap{background:var(--nav-bg);border:var(--bw) solid var(--border);border-radius:999px;height:62px;padding:0 10px 0 28px;max-width:1080px;box-shadow:var(--shadow);${s.glass ? 'backdrop-filter:blur(14px);' : ''}}
-.nav-pill + .hero{margin-top:-82px;padding-top:calc(var(--hp) + 82px)}
+.nav-pill + main > .hero:first-child{margin-top:-82px;padding-top:calc(var(--hp) + 82px)}
 
 /* sidebar app layout */
 .shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
@@ -2902,7 +3048,7 @@ ${s.editorial ? '.nav-center{border-bottom:3px double var(--border)}' : ''}
 .side .brand{font-size:20px;padding:0 12px;text-decoration:none}
 .side ul{list-style:none;display:flex;flex-direction:column;gap:2px}
 .side ul a{display:block;padding:10px 12px;border-radius:min(var(--r),10px);text-decoration:none;opacity:.78;font-size:15px;font-weight:500}
-.side ul li:first-child a{background:color-mix(in srgb, var(--accent) 16%, transparent);color:var(--accent);opacity:1}
+.side ul:not(:has([aria-current])) li:first-child a,.side ul a[aria-current]{background:color-mix(in srgb, var(--accent) 16%, transparent);color:var(--accent);opacity:1}
 .side .btn{margin-top:auto;justify-content:center}
 .main{min-width:0}
 .main .wrap{max-width:1080px}
@@ -2965,6 +3111,8 @@ ${s.editorial ? '.prose{columns:2;column-gap:56px;max-width:none;font-size:18px}
 .cards-rows .num{background:none;color:var(--accent);font-size:44px;width:auto;height:auto;margin:0;line-height:1}
 .cards-rows .card-img{display:none}
 .card p{font-size:16px}
+.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--clamp);line-clamp:var(--clamp);overflow:hidden}
+.card .fact{margin-top:14px;font-size:14px;font-weight:600}
 
 /* list */
 .list{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 48px}
@@ -3006,8 +3154,15 @@ footer ul a{text-decoration:none;color:var(--muted)}
 
 @media (max-width:820px){
   .wrap{padding:0 22px}
-  .nav ul{display:none}
-  .nav .wrap{height:64px}
+  .menu-btn{display:grid}
+  .nav,.side{z-index:45}
+  .nav .wrap{height:64px;gap:12px;position:relative}
+  .brand{min-width:0}
+  .nav nav,.side nav{display:none;position:absolute;top:100%;left:0;right:0;padding:10px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:0 0 14px 14px;box-shadow:0 18px 40px rgba(0,0,0,.25)}
+  .nav-pill nav{top:calc(100% + 8px);border-radius:14px}
+  .menu-btn[aria-expanded="true"] + nav{display:block}
+  .nav ul,.side ul{flex-direction:column;gap:2px}
+  .nav ul a,.side ul a{display:block;padding:12px 14px;font-size:16px;opacity:1}
   .nav-center .wrap{height:auto}
   .hero{--hp:72px}
   .hero-split .wrap{grid-template-columns:1fr;gap:40px}
@@ -3018,8 +3173,8 @@ footer ul a{text-decoration:none;color:var(--muted)}
   .prose{columns:1 !important}
   .hero-media{aspect-ratio:4/3}
   .shell{grid-template-columns:1fr}
-  .side{position:static;height:auto;flex-direction:row;align-items:center;padding:14px 20px;border-right:0;border-bottom:var(--bw) solid var(--border)}
-  .side ul{display:none}
-  .side .btn{margin:0 0 0 auto}
+  .side{position:relative;overflow:visible;height:auto;gap:12px;flex-direction:row;align-items:center;padding:14px 20px;border-right:0;border-bottom:var(--bw) solid var(--border)}
+  .side .menu-btn{margin-left:auto}
+  .side .btn{margin:0}
 }`;
 }

@@ -52,8 +52,8 @@ function pageModel(p = B.project, opts = {}) {
   if (pages.length < 2) return m;
   const link = pg => opts.files ? pageFile(pg) : '#rk-page-' + pg.id;
   const toHome = h => (opts.files && id !== HOME && /^#./.test(h || '') ? 'index.html' + h : h);   // your home page's own sections
-  const extra = pages.filter(pg => pg.id !== HOME && pg.inNav !== false).map(pg => ({ text: pg.name, href: link(pg), page: pg.id }));
-  m.nav = home.nav.map(l => ({ ...l, href: toHome(l.href) })).concat(extra);
+  const extra = pages.filter(pg => pg.id !== HOME && pg.inNav !== false).map(pg => ({ text: pg.name, href: link(pg), page: pg.id, current: pg.id === id }));
+  m.nav = home.nav.map(l => ({ ...l, href: toHome(l.href), current: !!l.current && id === HOME })).concat(extra);
   if (home.footerLinks.length) m.footerLinks = home.footerLinks.map(l => ({ ...l, href: toHome(l.href) })).concat(extra);
   if (home.navCta) m.navCta = { ...home.navCta, href: toHome(home.navCta.href) };
   m.brandHref = id === HOME ? '#' : link(pageRec(HOME, p) || { id: HOME });
@@ -126,7 +126,8 @@ function addPage(kind) {
 function switchPage(id) {
   const p = B.project; if (!p || curPageId(p) === id) return;
   if (!loadPage(p, id)) return;
-  B.sel = null; S.scrollAt = 0; S.reveal = null;
+  B.sel = null; S.scrollAt = 0; S.reveal = null; S.sec = null; S.addAt = null;
+  HIST.look = true;   // going to another page isn't a change to undo
   saveProject(); renderEditorWs();
 }
 function pageMenu(id, x, y) {
@@ -160,7 +161,7 @@ function paintPageBar() {
   bar = document.createElement('div'); bar.id = 'pgBar'; bar.className = 'pg-bar';
   bar.innerHTML = `<div class="pg-tabs" role="tablist" aria-label="Pages">${pages.map(pg => `<button type="button" role="tab" class="pg-tab${pg.id === cur ? ' on' : ''}${pg.inNav === false ? ' off' : ''}" data-pg="${esc(pg.id)}" aria-selected="${pg.id === cur}" title="${pg.id === cur ? 'Right-click to rename' + (pg.id === HOME ? '' : ', leave out of the menu or remove') : 'Go to ' + esc(pg.name)}">${esc(pg.name)}${pg.inNav === false ? ' <small>not in menu</small>' : ''}${pg.id === cur ? '<i class="pg-more" aria-hidden="true">⋯</i>' : ''}</button>`).join('')}</div>
     <button type="button" class="pg-add" id="pgAdd" title="Add a page in your site’s style">＋ Page</button>`;
-  tool.after(bar);
+  (tool.querySelector('.ws-pages') || tool).append(bar);
   bar.querySelectorAll('[data-pg]').forEach(b => {
     b.onclick = e => { const id = b.dataset.pg; if (id === curPageId(p) && e.target.closest('.pg-more')) { const r = b.getBoundingClientRect(); return pageMenu(id, r.left, r.bottom + 4); } if (id === curPageId(p)) return; switchPage(id); };
     b.oncontextmenu = e => { e.preventDefault(); pageMenu(b.dataset.pg, e.clientX, e.clientY); };

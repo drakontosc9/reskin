@@ -13,6 +13,10 @@ const S = {
   drag: null,          // component id being dragged from the rail
   swapFor: null,       // { editId | blockId } waiting for "pick the component to swap in"
   flash: null,         // component to highlight in the rail (e.g. from the Library)
+  addAt: null,         // { scope, pos } waiting for "pick the component to add there"
+  tab: 'add',          // the side panel: add | sections | styles
+  sec: null,           // the section you're working on
+  look: 'edit',        // the stage: edit | try (links work) | code
   matched: null,       // design already applied to the page on import
   mode: 'edit',        // (kept for older code paths in builder.js / shell.js)
 }
@@ -457,7 +461,11 @@ function __rkStudio(EDITS, MODE, IC) {
 
   // ---- frames: "crop" shows just the content (buttons), "fit" scales the content into a tile
   // scroll this page only (scrollIntoView would also scroll the editor page around the preview)
-  function goTo(el, where) { var r = el.getBoundingClientRect(); scrollTo({ top: Math.max(0, r.top + scrollY - (where === 'center' ? (innerHeight - r.height) / 2 : 0)), behavior: 'smooth' }); }
+  function goTo(el, where) {
+    var r = el.getBoundingClientRect(), y = scrollY, top = Math.max(0, r.top + y - (where === 'center' ? (innerHeight - r.height) / 2 : 0));
+    scrollTo({ top: top, behavior: 'smooth' });
+    setTimeout(function () { if (scrollY === y) scrollTo({ top: top, behavior: 'instant' }); }, 500);   // the browser can drop a smooth scroll
+  }
   var F = window.__rkFrames = {};   // frame state (handy when debugging a layout)
   var PAD = 14, CROP_W = 900, CROP_H = 360, CROP_MAXW = 560, CROP_MAXH = 240, WAIT = 9000;
   var BAR_H = 600;   // a navigation bar's frame: tall enough to measure it; the tile shows just the bar
@@ -774,6 +782,14 @@ function __rkStudio(EDITS, MODE, IC) {
   function mk(cls) { var d = document.createElement('div'); d.className = cls; document.body.appendChild(d); return d; }
   var sst = document.createElement('style');
   sst.textContent = 'body.rk-dragging iframe{pointer-events:none!important}' +
+    'body{padding-bottom:78px!important}' +   // room to scroll past the app's bottom bar
+    '.rk-sec{position:fixed;z-index:2147483000;display:flex;align-items:center;gap:2px;padding:4px;background:#1d1b19;color:#fff;border-radius:11px;box-shadow:0 8px 24px rgba(0,0,0,.3);font:600 12px/1 Inter,system-ui,sans-serif}' +
+    '.rk-sec b{padding:0 8px 0 7px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}' +
+    '.rk-sec button{border:0;background:none;color:inherit;font:inherit;min-width:30px;height:30px;padding:0 7px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}.rk-sec button:hover{background:rgba(255,255,255,.15)}.rk-sec button:disabled{opacity:.35;cursor:default}' +
+    '.rk-sec button:focus-visible{outline:2px solid #8fb1ff}.rk-sec svg{width:15px;height:15px}' +
+    '.rk-sec-add{transform:translate(-50%,-50%);background:#2f6bff;padding:2px}' +
+    '.rk-sec-ol{position:fixed;z-index:2147482999;pointer-events:none;border:2px solid rgba(47,107,255,.55);border-radius:3px}' +
+    'body.rk-dragging :is(.rk-sec,.rk-sec-ol){display:none!important}' +
     '.rk-ol{position:fixed;z-index:2147483002;pointer-events:none;border:3px solid #2f6bff;border-radius:12px;background:rgba(47,107,255,.08);display:none;transition:left .1s,top .1s,width .1s,height .1s}' +
     '.rk-ol.rk-slot{display:grid;place-items:center;border:2px dashed #2f6bff;background:rgba(47,107,255,.2);border-radius:8px;transition:none}.rk-ol.rk-slot::before{content:"+";color:#fff;background:#2f6bff;border-radius:50%;width:20px;height:20px;font:700 16px/20px system-ui,sans-serif;text-align:center}' +
     '.rk-line{position:fixed;z-index:2147483002;pointer-events:none;height:4px;margin-top:-2px;border-radius:4px;background:#2f6bff;box-shadow:0 0 0 5px rgba(47,107,255,.16);display:none;transition:top .1s}' +
@@ -964,6 +980,41 @@ function __rkStudio(EDITS, MODE, IC) {
     hideBar();
   });
 
+  // ---- the section you're on: its name and what you can do with it, and a way to add one below
+  var sb = mk('rk-sec'), sa = mk('rk-sec rk-sec-add'), so = mk('rk-sec-ol'), SEC = null;
+  function placeSec() {
+    var el = SEC && root(SEC.id), r = el && el.getBoundingClientRect(), on = !!r && r.height > 0 && r.bottom > 50 && r.top < innerHeight - 20;
+    [sb, so].forEach(function (x) { x.style.display = on ? '' : 'none'; });
+    sa.style.display = on && r.bottom > 60 && r.bottom < innerHeight - 78 ? '' : 'none';
+    if (!on) return;
+    so.style.left = r.left + 1 + 'px'; so.style.top = r.top + 1 + 'px'; so.style.width = r.width - 2 + 'px'; so.style.height = r.height - 2 + 'px';
+    sb.style.left = Math.max(8, r.left + 12) + 'px'; sb.style.top = Math.max(8, r.top + 10) + 'px';
+    sa.style.left = r.left + r.width / 2 + 'px'; sa.style.top = r.bottom + 'px';
+  }
+  function secBtn(a, icon, title, off) { return '<button type="button" data-s="' + a + '" title="' + title + '" aria-label="' + title + '"' + (off ? ' disabled' : '') + '>' + (icon || '') + '</button>'; }
+  function setSec(d) {
+    SEC = d;
+    if (d) {
+      sb.innerHTML = '<b></b>' + secBtn('up', IC.up, 'Move this section up', d.first) + secBtn('down', IC.down, 'Move this section down', d.last) + secBtn('hide', IC.hide, 'Hide this section');
+      sb.querySelector('b').textContent = d.name;
+      sa.innerHTML = '<button type="button" data-s="add">' + (IC.plus || '+') + ' Add below</button>';
+      var el = root(d.id); if (el && d.scroll) goTo(el);
+    }
+    placeSec();
+  }
+  [sb, sa].forEach(function (x) { x.addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (b && SEC) parent.postMessage({ rkSecDo: { id: SEC.id, action: b.getAttribute('data-s') } }, '*');
+  }); });
+  addEventListener('scroll', placeSec, { passive: true }); addEventListener('resize', placeSec);
+  if (window.ResizeObserver) new ResizeObserver(placeSec).observe(document.body);   // components load, and the page grows
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('.rk-block'); if (b && !eatClick && (!SEC || SEC.id !== b.getAttribute('data-block'))) parent.postMessage({ rkSecPick: b.getAttribute('data-block') }, '*');
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || document.querySelector('[contenteditable="true"],[contenteditable="plaintext-only"]')) return;
+    var k = ev.key.toLowerCase(); if (k === 'z' || k === 'y') { ev.preventDefault(); parent.postMessage({ rkHist: k === 'y' || ev.shiftKey ? 1 : -1 }, '*'); }
+  });
+
   // ---- move a placed component: the ✥ Move grip, or press and hold the component (its frame tells us). It's lifted,
   //      the page shows the same drop spots as a drag, and it lands where you let go. Esc puts it back.
   //      Let go without moving and it stays picked up: it follows the pointer and the next click puts it down.
@@ -1136,6 +1187,7 @@ function __rkStudio(EDITS, MODE, IC) {
       else if (h.phase === 'end' && MV && !MV.sticky) { var p2 = at(h.x, h.y); moveTo(p2[0], p2[1]); moveRelease(); }
       else if (h.phase === 'cancel') moveDone(false);
     }
+    if ('rkSec' in d) setSec(d.rkSec);
     if ('rkNavish' in d) NAVISH = !!d.rkNavish;
     // carried in from the Library: the app sends where the pointer is; show where it would land, and drop it there
     if ('rkCarry' in d) {
@@ -1240,7 +1292,7 @@ function studioScript(p, mode, pick) {
     };
   });
   if (!edits.length && mode !== 'edit') return '';
-  const icons = mode === 'edit' ? { move: ic('move'), size: ic('unfold-vertical'), place: ic('layout-grid'), swap: ic('arrow-left-right'), remove: ic('x') } : {};
+  const icons = mode === 'edit' ? { move: ic('move'), size: ic('unfold-vertical'), place: ic('layout-grid'), swap: ic('arrow-left-right'), remove: ic('x'), up: ic('arrow-up'), down: ic('arrow-down'), hide: ic('eye-off'), plus: ic('plus') } : {};
   return `<script>(${__rkStudio})(${jsonForScript(edits)}, ${JSON.stringify(mode)}, ${jsonForScript(icons)});<\/script>`;
 }
 // "make all my buttons look like this one"
@@ -1267,7 +1319,18 @@ function renderStudio() {
     const exact = state.styles.find(st => st.exact && !st.live);
     if (exact) { B.project.style = exact; saveProject(); toast(`Your page — and Reskin — now look like “${T.name}”. Try the others below.`, 4500); }
   }
-  box.innerHTML = `<div id="stBody"></div><div class="film" id="stFilm"></div>`;
+  const tabs = [['add', 'Add', 'plus'], ['sections', 'Sections', 'layers-2'], ['styles', 'Styles', 'sparkles']];
+  box.innerHTML = `<div class="ws">
+    <div class="ws-scrim" id="wsScrim"></div>
+    <aside class="bx-panel ws-side" id="wsSide" aria-label="Tools">
+      <div class="ws-tabs">${tabs.map(([k, l, i]) => `<button type="button" data-tab="${k}">${ic(i)} ${l}</button>`).join('')}</div>
+      <div class="ws-pane st-rail" id="wsAdd"></div><div class="ws-pane" id="wsSections"></div><div class="ws-pane film" id="stFilm"></div>
+    </aside>
+    <div class="ws-main" id="stBody"></div></div>`;
+  $('wsSide').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => wsTab(b.dataset.tab));
+  $('wsScrim').onclick = () => wsPanel(false);
+  document.body.classList.add('in-studio');
+  histNote();
   renderEditorWs();
   renderFilm();
   if (typeof wearStyle === 'function') wearStyle(B.project.style);
@@ -1276,21 +1339,26 @@ const goWs = ws => { if (ws === 'component') return setView('library'); if (stat
 
 // the stage's toolbar, shared by every mode
 function stToolbar() {
-  const hint = 'drag a component onto your page · double-click words to edit them';
-  return `<div class="bx-h st-tool"><h3>${esc(B.project.name)} <small>· ${hint}</small></h3>
-    <div class="bx-row">
-      <div class="seg" id="stDev"><button data-d="desktop" class="${S.device === 'desktop' ? 'on' : ''}">Desktop</button><button data-d="mobile" class="${S.device === 'mobile' ? 'on' : ''}">Mobile</button></div>
-      <button class="icon st-gear" id="stGear" title="Page settings: colours, hero, images" aria-label="Page settings">${ic('settings')}</button>
-      <button class="ghost" id="stOpen">Open full page</button>
-      <button class="st-save quiet" id="stSave" type="button">${ic('check')} Saved</button>
-      <button class="primary" id="stDl" style="height:34px;padding:0 12px;font-size:13px">Download site</button>
-    </div></div>`;
+  const btn = (id, icon, title, cls = '') => `<button class="ws-btn ${cls}" id="${id}" type="button" title="${title}" aria-label="${title}">${ic(icon)}</button>`;
+  const dev = [['desktop', 'laptop', 'Desktop'], ['tablet', 'tablet', 'Tablet'], ['mobile', 'smartphone', 'Phone']];
+  return `<div class="bx-panel st-tool" title="${esc(B.project.name)}">
+      ${btn('wsMenu', 'menu', 'Add, sections and styles', 'ws-menu')}
+      <div class="ws-pages"></div>
+      <div class="ws-tools">
+        ${btn('stUndo', 'rotate-ccw', 'Undo (Ctrl+Z)')}${btn('stRedo', 'rotate-cw', 'Redo (Ctrl+Shift+Z)')}
+        <div class="seg" id="stDev" role="group" aria-label="Screen size">${dev.map(([k, i, l]) => `<button type="button" data-d="${k}" class="${S.device === k ? 'on' : ''}" aria-pressed="${S.device === k}" title="${l}" aria-label="${l}">${ic(i)}</button>`).join('')}</div>
+        ${btn('stGear', 'settings', 'Page settings: colours, hero, images')}${btn('stOpen', 'square-arrow-up-right', 'Open full page')}
+        <button class="st-save quiet" id="stSave" type="button">${ic('check')} Saved</button>
+        <button class="primary ws-dl" id="stDl" type="button" title="Download your site" aria-label="Download your site">${ic('arrow-down-to-line')} <span>Download</span></button>
+      </div></div>`;
 }
 function wireStToolbar() {
   const p = B.project;
+  $('wsMenu').onclick = () => wsPanel(!document.body.classList.contains('ws-open'));
+  $('stUndo').onclick = () => histGo(-1); $('stRedo').onclick = () => histGo(1); paintHist();
   $('stDev').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; S.device = b.dataset.d;
-    $('stDev').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    $('stDev').querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
     const fr = $('stFrame'); if (fr) fr.className = 'bx-frame ' + S.device;
   };
   $('stGear').onclick = () => openGear();
@@ -1344,7 +1412,8 @@ function renderFilm() {
     el.innerHTML = `<div class="film-th"><button class="film-zoom" title="Full preview" aria-label="Full preview">${ic('square-arrow-up-right')}</button></div><b>${esc(st.name)}</b><small>${st.live ? ic('sparkles') + ' animated · preview only' : esc(st.label)}</small>`;
     const f = document.createElement('iframe'); f.setAttribute('sandbox', sandboxFor(st)); f.setAttribute('tabindex', '-1'); f.setAttribute('loading', 'lazy'); f.title = st.name;
     f.srcdoc = renderSite(viewModel(), st, { preview: true, thumb: true, base: state.base });
-    el.querySelector('.film-th').prepend(f);
+    const th = el.querySelector('.film-th'), fit = () => { if (th.clientWidth) f.style.transform = `scale(${th.clientWidth / 1280})`; };
+    th.prepend(f); fit(); new ResizeObserver(fit).observe(th);
     const use = () => {
       if (st.live) { openModal(st); return; }
       p.style = st; saveProject();
@@ -1439,29 +1508,35 @@ function applyStyleDialog(c) {
 
 /* ---- 3. Editor ---- */
 function renderEditorWs() {
-  const body = $('stBody');
-  body.innerHTML = `
-    <div class="st-ed st-one">
-      <div class="bx-panel st-rail">
-        <div class="bx-h"><h3>Components <small>· drag one onto your page</small></h3></div>
+  if (S.swapFor || S.addAt || S.flash) S.tab = 'add';
+  const addBlock = S.addAt && blockById(S.addAt.scope); if (!addBlock) S.addAt = null;
+  $('wsAdd').innerHTML = `
         <form class="st-add" id="stAdd">
           <input id="stAddIn" placeholder="Paste a link or code (all files at once is fine) — uiverse, 21st.dev, React Bits, MUI…" autocomplete="off">
           <div class="bx-row"><button class="primary" id="stAddGo" type="submit">Add</button><button class="ghost" type="button" id="stAddFile">Upload a file</button></div>
           <p class="st-muted">Or drop a file — or drag a component’s link from another tab — straight onto your page.</p>
           ${adoptBox('stAdopt')}
         </form>
-        ${S.swapFor ? `<div class="st-banner st-swapbar"><span>${ic('arrow-left-right')} Pick the component to swap in</span><button class="ghost" id="stSwapX" type="button">Cancel</button></div>` : ''}
-        <div class="st-chips" id="stRail">${comps.list.length ? '' : '<div class="bx-empty">No components yet — paste a link above.</div>'}</div>
-      </div>
-      <div class="bx-panel st-prev">${stToolbar()}
-        <div class="st-stage"><div class="bx-frame ${S.device}" id="stFrame"></div><div class="st-drop-hint" id="stDropHint">Drop it on your page</div></div>
-      </div>
-    </div>`;
+        ${S.swapFor ? `<div class="st-banner st-swapbar"><span>${ic('arrow-left-right')} Pick the component to swap in</span><button class="ghost" id="stSwapX" type="button">Cancel</button></div>`
+          : S.addAt ? `<div class="st-banner st-swapbar"><span>${ic('plus')} Pick a component to add below “${esc(addBlock.label)}”</span><button class="ghost" id="stSwapX" type="button">Cancel</button></div>`
+          : '<p class="ws-tip">Drag one onto your page, or click it and then click where it goes.</p>'}
+        <div class="st-chips" id="stRail">${comps.list.length ? '' : '<div class="bx-empty">No components yet. Paste a link above to add your first.</div>'}</div>`;
+  const look = (k, icon, label, title) => `<button type="button" data-look="${k}" title="${title}" aria-label="${title}" aria-pressed="${S.look === k}">${ic(icon)} <span>${label}</span></button>`;
+  $('stBody').innerHTML = `
+      <div class="st-prev">${stToolbar()}
+        <div class="bx-panel st-stage"><div class="bx-frame ${S.device}" id="stFrame"></div><div class="st-drop-hint" id="stDropHint">Drop it on your page</div>
+          <div class="ws-dock" id="wsDock" role="toolbar" aria-label="Page">${look('edit', 'pencil', 'Edit', 'Edit your page')}${look('try', 'pointer', 'Browse', 'Browse it: links and buttons work')}<i></i><button type="button" id="wsAddSec" title="Add a section below the one you’re on" aria-label="Add a section">${ic('plus')} <span>Section</span></button><i></i>${look('code', 'code', 'Code', 'See your page’s code')}</div>
+        </div>
+      </div>`;
+  $('wsDock').querySelectorAll('[data-look]').forEach(b => b.onclick = () => setLook(b.dataset.look));
+  $('wsAddSec').onclick = () => secDo(S.sec || (shownBlocks().pop() || {}).id, 'add');
+  wsTab(S.tab, true);
+  renderSections();
   const rail = $('stRail');
   comps.list.forEach(c => {
     const el = document.createElement('div');
-    el.className = 'st-chip' + (S.flash === c.id ? ' flash' : '') + (S.swapFor ? ' pickable' : '') + (CARRY.id === c.id ? ' armed' : ''); el.dataset.c = c.id;
-    el.title = S.swapFor ? 'Swap this one in' : 'Drag it onto your page — or click it, then click where it should go';
+    el.className = 'st-chip' + (S.flash === c.id ? ' flash' : '') + (S.swapFor || S.addAt ? ' pickable' : '') + (CARRY.id === c.id ? ' armed' : ''); el.dataset.c = c.id;
+    el.title = S.swapFor ? 'Swap this one in' : S.addAt ? 'Add this one' : 'Drag it onto your page — or click it, then click where it should go';
     el.innerHTML = `<div class="th"></div><span>${esc(c.name)}</span><small>${esc(c.source)}</small>`;
     const th = el.querySelector('.th');
     if (c.icon) th.innerHTML = `<img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(c.svg)}" style="width:44px;height:44px;margin:auto;display:block;position:relative;top:50%;transform:translateY(-50%)">`;
@@ -1469,15 +1544,17 @@ function renderEditorWs() {
     // drag it onto the page, or click it and then click where it should go (the same carry as the Library's cards)
     makeCarryable(el, c, e => {
       if (S.swapFor) { const w = S.swapFor; S.swapFor = null; return placeComp(c.id, w.editId ? { kind: 'swap', editId: w.editId } : { kind: 'swapblock', scope: w.blockId }); }
+      if (S.addAt) return placeComp(c.id, { kind: 'gap', ...S.addAt });
       if (CARRY.id === c.id) return carryCancel();   // clicking it again puts it back
       startCarry(c, e.clientX, e.clientY, { sticky: true });
     });
     rail.appendChild(el);
   });
   S.flash = null;
-  if ($('stSwapX')) $('stSwapX').onclick = () => { S.swapFor = null; renderEditorWs(); };
+  if ($('stSwapX')) $('stSwapX').onclick = () => { S.swapFor = S.addAt = null; renderEditorWs(); };
   const addPasted = async v => {
-    const id = await importDropped([], v);
+    const at = S.addAt, id = await importDropped([], v);
+    if (id && at && S.addAt === at) { $('stAddIn').value = ''; placeComp(id, { kind: 'gap', ...at }); return; }
     if (id) { $('stAddIn').value = ''; S.flash = id; renderEditorWs(); toast(`Added “${compById(id).name}” — drag it onto your page`, 3500); }
   };
   $('stAdd').onsubmit = async e => { e.preventDefault(); const v = $('stAddIn').value.trim(); if (v) addPasted(v); };
@@ -1622,6 +1699,7 @@ function withoutEdit(list, id) {
 }
 function placeComp(compId, it) {
   const c = compById(compId); if (!c || !it) return;
+  S.addAt = null; wsPanel(false);
   ensureLibs(c, () => { if (state.view === 'studio') renderStudioPreview(); });
   const snap = snapshotPage(), edits = projectEdits(), recolor = !!(brandColor() && c.tokens && (c.tokens.accent || c.tokens.btnBg));
   let msg = '', placed = null;   // placed: something with a place of its own to choose
@@ -1712,7 +1790,9 @@ function startCarry(c, x, y, opts) {
   document.body.appendChild(g); moveGhost(x, y);
   document.body.classList.add('carrying');
   document.querySelectorAll(`.st-chip[data-c="${c.id}"]`).forEach(x => x.classList.add('armed'));
-  CARRY.ready = state.view === 'studio' && !!stageRect();
+  const other = S.look !== 'edit'; if (other) setLook('edit');   // it can only be put down while editing
+  wsPanel(false);
+  CARRY.ready = !other && state.view === 'studio' && !!stageRect();
   if (state.view !== 'studio') setView('studio');
   let seen = false; try { seen = !!localStorage.getItem('reskin.carryTip'); localStorage.setItem('reskin.carryTip', '1'); } catch {}
   if (seen) return carryListen();
@@ -1801,9 +1881,11 @@ function makeCarryable(el, c, onClick) {
 
 function renderStudioPreview() {
   const box = $('stFrame'); if (!box) return;
+  renderSections();
+  if (S.look === 'code') return renderCode(box);
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox'); f.title = 'Your page';
-  f.srcdoc = injectPreviewCss(composeDoc({ preview: true, rules: false, studio: 'edit' }));
+  f.srcdoc = injectPreviewCss(S.look === 'try' ? composeDoc({ preview: true }) : composeDoc({ preview: true, rules: false, studio: 'edit' }));
   box.replaceChildren(f);
 }
 
@@ -1815,6 +1897,10 @@ addEventListener('message', e => {
   if ('rkScrollAt' in d) { S.scrollAt = d.rkScrollAt; S.scrollFor = B.project && B.project.id; return; }
   if (d.rkReady && S.reveal) { stPost({ rkHi: { editId: S.reveal }, scroll: true }); S.reveal = null; }
   else if (d.rkReady && S.scrollAt && B.project && S.scrollFor === B.project.id) stPost({ rkScrollTo: S.scrollAt });   // back where you were
+  if (d.rkReady) sendSec(S.secScroll), S.secScroll = false;
+  if (d.rkSecPick) { if (blockById(d.rkSecPick)) pickSec(d.rkSecPick, false); return; }
+  if (d.rkSecDo) { secDo(d.rkSecDo.id, d.rkSecDo.action); return; }
+  if (d.rkHist) { histGo(d.rkHist); return; }
   if (d.rkReady) {   // a fresh stage (after a tab switch or a re-render): pick up where the carry is
     if (CARRY.id) { CARRY.ready = true; stPost({ rkNavish: isNavish(compById(CARRY.id)) }); if (CARRY.drop) stPost({ rkCarryDrop: CARRY.drop }); else if (CARRY.at) stPost({ rkCarry: CARRY.at }); }
     return;
@@ -2003,6 +2089,131 @@ function ctxItems(t) {
 
 /* ---- the questions ---- */
 
+
+/* ------------------------------------------------------------------ the workspace around the stage */
+function wsTab(k, quiet) {
+  S.tab = k; const side = $('wsSide'); if (!side) return;
+  side.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === k));
+  $('wsAdd').hidden = k !== 'add'; $('wsSections').hidden = k !== 'sections'; $('stFilm').hidden = k !== 'styles';
+  if (quiet && (S.swapFor || S.addAt)) wsPanel(true);
+}
+// on small screens the side panel slides over the page
+function wsPanel(on) {
+  const was = document.body.classList.contains('ws-open'); document.body.classList.toggle('ws-open', on);
+  if (on !== was && $('wsMenu') && getComputedStyle($('wsMenu')).display !== 'none') (on ? $('wsSide').querySelector('[aria-pressed="true"]') : $('wsMenu')).focus({ preventScroll: true });
+}
+function setLook(k) {
+  S.look = k;
+  const dock = $('wsDock'); if (dock) dock.querySelectorAll('[data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === k));
+  renderStudioPreview();
+}
+// the page as it downloads; long embedded files are shortened on screen, never in what's copied
+function renderCode(box) {
+  const html = composeDoc({}), d = document.createElement('div'); d.className = 'ws-code';
+  d.innerHTML = `<button class="ghost" type="button">${ic('copy')} Copy</button><pre tabindex="0"></pre>`;
+  d.querySelector('pre').textContent = html.replace(/(data:[\w/+.-]+(?:;[\w=-]+)*,)[^"'()\s<>]{200,}/g, '$1…');
+  d.querySelector('button').onclick = async () => { try { await navigator.clipboard.writeText(html); toast('Copied your page’s code'); } catch { toast('Your browser didn’t allow copying. Use Download instead.'); } };
+  box.replaceChildren(d);
+}
+
+/* ---- undo and redo: every saved change to the page, newest last ---- */
+const HIST = { id: null, list: [], at: -1, busy: false, look: false };
+const HIST_KEYS = ['style', 'pages', 'pageId', 'blocks', 'edits', 'btnCss', 'btnFrom', 'hideNav', 'hideFooter'];
+function histNote() {
+  const p = B.project, look = HIST.look; HIST.look = false;
+  if (!p || B.away || HIST.busy) return;
+  const snap = JSON.stringify(HIST_KEYS.map(k => p[k] === undefined ? null : p[k]));
+  if (HIST.id !== p.id) Object.assign(HIST, { id: p.id, list: [snap], at: 0 });
+  else if (look) HIST.list[HIST.at] = snap;
+  else if (snap !== HIST.list[HIST.at]) { HIST.list = HIST.list.slice(Math.max(0, HIST.at - 48), HIST.at + 1).concat(snap); HIST.at = HIST.list.length - 1; }
+  paintHist();
+}
+function paintHist() {
+  const u = $('stUndo'), r = $('stRedo'); if (!u || !r) return;
+  u.disabled = HIST.at < 1; r.disabled = HIST.at >= HIST.list.length - 1;
+}
+function histGo(by) {
+  const p = B.project, snap = p && HIST.id === p.id && HIST.list[HIST.at + by]; if (!snap || CARRY.id) return;
+  HIST.at += by;
+  JSON.parse(snap).forEach((v, i) => { if (v === null) delete p[HIST_KEYS[i]]; else p[HIST_KEYS[i]] = v; });
+  TOASTS.items.filter(t => t.undo).forEach(toastGone);   // their Undo is for a page that's gone
+  S.swapFor = S.addAt = null;
+  HIST.busy = true; try { saveProject(); renderEditorWs(); } finally { HIST.busy = false; }
+  renderFilm(); if (typeof wearStyle === 'function') wearStyle(p.style);
+  toast(by < 0 ? 'Undone' : 'Redone', 1500);
+}
+{ const base = saveProject; saveProject = function () { const r = base.apply(this, arguments); histNote(); return r; }; }
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.body.classList.contains('ws-open')) wsPanel(false);
+  if (state.view !== 'studio' || !(e.ctrlKey || e.metaKey) || e.altKey || !$('modal').hidden || e.target.closest('input,textarea,select,[contenteditable]')) return;
+  const k = e.key.toLowerCase(); if (k === 'z' || k === 'y') { e.preventDefault(); histGo(k === 'y' || e.shiftKey ? 1 : -1); }
+});
+
+/* ---- sections: the page's parts in order, with what you've put in each ---- */
+const shownBlocks = () => B.project.blocks.filter(b => !b.hidden);
+// a small sketch of what kind of section it is
+function secSketch(kind) {
+  const r = (x, y, w, h, o = .5, rx = 1.5) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" opacity="${o}"/>`, lines = (x, y, w) => r(x, y, w, 4, .8) + r(x, y + 8, w * .8, 3, .35) + r(x, y + 14, w * .6, 3, .35);
+  const art = { hero: lines(34, 8, 52) + r(48, 30, 24, 6, 1, 3), cards: [8, 45, 82].map(x => r(x, 8, 30, 28, .2, 3) + r(x + 5, 14, 14, 4, .9) + r(x + 5, 22, 20, 3)).join(''),
+    list: [8, 19, 30].map(y => r(22, y, 5, 5, 1, 2.5) + r(32, y + 1, 66, 3)).join(''), quote: r(22, 10, 76, 5, .8) + r(32, 19, 56, 5, .8) + r(46, 32, 28, 3, .35), cta: r(12, 7, 96, 30, .2, 4) + r(36, 14, 48, 4, .9) + r(48, 25, 24, 6, 1, 3),
+    gallery: [8, 45, 82].map(x => r(x, 8, 30, 28, .4, 3)).join(''), text: lines(20, 10, 80), comp: r(30, 7, 60, 30, .2, 4) + r(52, 17, 16, 10, 1, 3) }[kind];
+  return `<svg class="sec-art" viewBox="0 0 120 44" fill="currentColor" aria-hidden="true">${art}</svg>`;
+}
+function secKind(b, m) {
+  if (b.kind !== 'site') return 'comp';
+  if (b.ref === 'hero') return 'hero';
+  const s = m.sections[+String(b.ref).split(':')[1]]; if (!s) return 'text';
+  return s.kind === 'text' && s.lists.length ? 'list' : s.kind || 'text';
+}
+function renderSections() {
+  const box = $('wsSections'); if (!box || !B.project) return;
+  const p = B.project, m = typeof pageModel === 'function' ? pageModel() : viewModel(), shown = shownBlocks(), edits = projectEdits();
+  if (!shown.some(b => b.id === S.sec)) S.sec = (shown[0] || {}).id || null;
+  const btn = (a, icon, title, off) => `<button type="button" class="ws-mini" data-do="${a}" title="${title}" aria-label="${title}"${off ? ' disabled' : ''}>${ic(icon)}</button>`;
+  const fixed = (key, label) => `<li class="sec-fixed${p[key] ? ' off' : ''}"><span>${label}</span><button type="button" class="ws-mini" data-fix="${key}" title="${p[key] ? 'Show' : 'Hide'} the ${label.toLowerCase()}" aria-label="${p[key] ? 'Show' : 'Hide'} the ${label.toLowerCase()}">${ic(p[key] ? 'eye-off' : 'eye')}</button></li>`;
+  const placed = sc => edits.filter(e => e.compId && compById(e.compId) && e.target.scope === sc);
+  const focus = document.activeElement && box.contains(document.activeElement) && document.activeElement.closest('[data-sec]') ? [document.activeElement.closest('[data-sec]').dataset.sec, document.activeElement.dataset.do] : null;
+  box.innerHTML = `<ol class="sec-list">${fixed('hideNav', 'Menu bar')}${p.blocks.map((b, i) => `<li class="sec-item${b.id === S.sec ? ' on' : ''}${b.hidden ? ' off' : ''}" data-sec="${esc(b.id)}">
+      <div class="sec-h"><button type="button" class="sec-pick" data-do="pick"${b.id === S.sec ? ' aria-current="true"' : ''}>${esc(b.label)}</button>${btn('up', 'arrow-up', 'Move up', i === 0)}${btn('down', 'arrow-down', 'Move down', i === p.blocks.length - 1)}${btn('hide', b.hidden ? 'eye-off' : 'eye', b.hidden ? 'Show it' : 'Hide it')}</div>
+      ${secSketch(secKind(b, m))}
+      ${placed(b.id).map(e => `<div class="sec-comp" data-edit="${esc(e.id)}"><button type="button" data-do="show" title="Show it on the page">${ic('puzzle')} ${esc(compById(e.compId).name)}</button>${btn('open', 'sliders-horizontal', 'Inspect and edit it in your Library')}</div>`).join('')}
+    </li>`).join('')}${fixed('hideFooter', 'Footer')}</ol>
+    <button type="button" class="ghost ws-wide" id="secAdd">${ic('plus')} Add a section</button>`;
+  box.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => { const k = b.dataset.fix; p[k] = !p[k]; saveProject(); renderStudioPreview(); const again = box.querySelector(`[data-fix="${k}"]`); if (again) again.focus(); });
+  box.querySelectorAll('[data-do]').forEach(b => b.onclick = () => {
+    const a = b.dataset.do, e = b.closest('[data-edit]');
+    if (a === 'show') { if (S.look !== 'edit') { S.reveal = e.dataset.edit; setLook('edit'); } else stPost({ rkHi: { editId: e.dataset.edit }, scroll: true }); wsPanel(false); }
+    else if (a === 'open') { LIB.detail = editById(e.dataset.edit).compId; setView('library'); }
+    else secDo(b.closest('[data-sec]').dataset.sec, a);
+  });
+  $('secAdd').onclick = () => secDo(S.sec || (shown[shown.length - 1] || {}).id, 'add');
+  if (focus) { const li = [...box.querySelectorAll('[data-sec]')].find(x => x.dataset.sec === focus[0]), t = li && li.querySelector(`[data-do="${focus[1]}"]`); if (t) (t.disabled ? li.querySelector('.sec-pick') : t).focus({ preventScroll: true }); }
+}
+// tell the page which section you're on
+function sendSec(scroll) {
+  const b = S.sec && blockById(S.sec), all = B.project.blocks;
+  stPost({ rkSec: b && !b.hidden ? { id: b.id, name: b.label, first: all[0] === b, last: all[all.length - 1] === b, scroll: !!scroll } : null });
+}
+function pickSec(id, scroll) { S.sec = id; renderSections(); if (S.look === 'edit') sendSec(scroll); else { S.secScroll = scroll; setLook('edit'); } }
+function secDo(id, what) {
+  const all = B.project.blocks, b = id && blockById(id), i = all.indexOf(b); if (!b) return toast('Show a section first, then add one below it');
+  if (what === 'pick') { if (b.hidden) return toast(`“${b.label}” is hidden. Show it first.`); pickSec(id, true); return wsPanel(false); }
+  if (what === 'add') {
+    if (b.hidden) return toast(`“${b.label}” is hidden. Show it first.`);
+    S.swapFor = null; S.addAt = { scope: id, pos: 'after' };
+    if (S.look !== 'edit') S.look = 'edit';
+    return renderEditorWs();
+  }
+  const snap = snapshotPage();
+  if (what === 'hide') { b.hidden = !b.hidden; if (!b.hidden) S.sec = id; }
+  else {
+    const j = i + (what === 'up' ? -1 : 1); if (j < 0 || j >= all.length) return;
+    [all[i], all[j]] = [all[j], all[i]]; S.sec = id;
+  }
+  S.secScroll = what !== 'hide';
+  saveProject(); renderStudioPreview();
+  toastUndo(what === 'hide' ? `${b.hidden ? 'Hid' : 'Showing'} “${b.label}”` : `Moved “${b.label}” ${what}`, snap);
+}
 
 /* ------------------------------------------------------------------ hook into the app */
 VIEWS.studio = renderStudio;
