@@ -66,14 +66,33 @@ function __rkElem(D) {
     if (b.querySelector('svg,img')) { css['flex-direction'] = 'row'; css['align-items'] = 'center'; css['justify-content'] = 'center'; css.gap = '8px'; }
     for (var k in css) b.style.setProperty(k, css[k], 'important');
   }
+  // The part of an element you can see: what its overflow-hidden parents cut off doesn't count (a ripple growing inside
+  // a button). Ask for parents before their children; fixed and absolute ones are only cut by what holds them.
+  function seenPart() {
+    var info = new Map(), none = { flow: null, abs: null, fix: null };
+    return function (el) {
+      var cs = getComputedStyle(el), r = el.getBoundingClientRect(), up = info.get(el.parentElement) || none;
+      var c = cs.position === 'fixed' ? up.fix : cs.position === 'absolute' ? up.abs : up.flow;
+      var L = r.left, T = r.top, R = r.right, B = r.bottom;
+      var out = c ? { left: Math.max(L, c.left), top: Math.max(T, c.top), right: Math.min(R, c.right), bottom: Math.min(B, c.bottom) } : { left: L, top: T, right: R, bottom: B };
+      var cutX = cs.overflowX !== 'visible', cutY = cs.overflowY !== 'visible', inner = c;
+      if ((cutX || cutY) && !/^(inline|contents)$/.test(cs.display)) inner = {
+        left: cutX ? out.left : c ? c.left : -1e9, right: cutX ? out.right : c ? c.right : 1e9, top: cutY ? out.top : c ? c.top : -1e9, bottom: cutY ? out.bottom : c ? c.bottom : 1e9 };
+      var moved = (cs.transform && cs.transform !== 'none') || (cs.filter && cs.filter !== 'none');
+      info.set(el, { flow: inner, abs: moved || cs.position !== 'static' ? inner : up.abs, fix: moved ? inner : up.fix });
+      out.width = out.right - out.left; out.height = out.bottom - out.top;
+      return out;
+    };
+  }
   // where the content is, ignoring full-screen wrappers (a min-h-screen div is not "content")
   function box() {
     if (!document.body) return null;
     var vw = innerWidth, vh = innerHeight, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, all = document.body.getElementsByTagName('*');
+    var part = seenPart();
     BG = opaque(document.body) || opaque(document.documentElement); var stage = [document.documentElement, document.body];
     for (var i = 0; i < all.length && i < 3000; i++) {
       var el = all[i]; if (/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT|BR)$/.test(el.tagName)) continue;
-      var r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
+      var r = part(el); if (r.width < 1 || r.height < 1) continue;
       // a full-screen wrapper: its colour is the backdrop — but a full-screen canvas, video or picture IS the
       // component (a WebGL lens, a shader), not staging
       if (r.width >= vw * 0.97 && r.height >= vh * 0.9 && !/^(CANVAS|VIDEO|IMG|SVG|IFRAME|PICTURE)$/i.test(el.tagName)) { BG = opaque(el) || BG; stage.push(el); continue; }
@@ -103,10 +122,14 @@ function __rkElem(D) {
     for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && n.nodeValue.trim()) return false;
     return true;
   }
+  // pointed at just now: a hover effect may be playing (or still ending)
+  var hovAt = -1e9;
+  ['mousemove', 'mouseout'].forEach(function (t) { document.addEventListener(t, function () { hovAt = performance.now(); }, { capture: true, passive: true }); });
   var last = '';
   function report() {
     var b = box(), de = document.documentElement;
     var msg = { rkE: D.id, box: b, bg: BG, err: window.__reskinErr || null, sw: de.scrollWidth, sh: de.scrollHeight, vw: innerWidth, vh: innerHeight };
+    if (D.mode === 'crop') msg.hov = document.documentElement.matches(':hover') || performance.now() - hovAt < 1500;
     var k = JSON.stringify(msg); if (k !== last) { last = k; parent.postMessage(msg, '*'); }
   }
   // ---- parts of the component that are linked to the site (a folder, a file, a menu item…)
@@ -381,7 +404,7 @@ function __rkElem(D) {
 // and (in the editor) lets you pick / drop onto parts of the page
 function __rkStudio(EDITS, MODE, IC) {
   IC = IC || {};   // Reskin's icons for the toolbar drawn on your page (icons.js lives in the app, not in this page)
-  var KINDS = { button: 'a.btn,button.btn,.btns a', link: 'ul a', image: 'img', heading: 'h1,h2,h3', text: 'p,blockquote', card: 'article.card,figure.quote,.list li' };
+  var KINDS = { button: 'a.btn,button.btn,.btns a', link: 'ul a', image: 'img', heading: 'h1,h2,h3', text: 'p,blockquote', card: 'article.card,figure.quote,.list li:not(.rk-li)' };
   var ORDER = ['button', 'link', 'image', 'heading', 'text', 'card'], ONLY = null;
   var SIZES = { s: [1, 1], wide: [2, 1], tall: [1, 2], big: [2, 2], full: [4, 2], band: [4, 1] };
   function root(scope) {
@@ -462,7 +485,7 @@ function __rkStudio(EDITS, MODE, IC) {
   function empty(k, why) {
     if (k.seen || k.emptyShown) return; k.emptyShown = true;
     if (k.mode === 'crop') { k.wrap.style.display = 'none'; if (k.orig) k.orig.style.display = ''; if (MODE !== 'edit') return; }
-    var host = k.mode === 'crop' ? k.orig : k.tile; if (!host) return;
+    var host = k.mode === 'crop' ? k.wrap : k.tile; if (!host) return;
     if (MODE !== 'edit') { k.tile.style.display = 'none'; return; }
     var n = document.createElement('div'); n.className = 'rk-empty';
     n.textContent = why ? 'This component stopped working here. It probably needs data Reskin can’t guess (a list, some settings). Set it in Library, or swap it.' : 'Nothing showed up. This component may need a picture or some text. Set it in Library, or swap it.';
@@ -485,8 +508,13 @@ function __rkStudio(EDITS, MODE, IC) {
     if (d.box) { k.seen = true; var em = k.tile && k.tile.querySelector('.rk-empty'); if (em) em.remove(); }
     if (k.mode === 'crop') {
       if (!d.box) return;
+      // a small hover effect fits in the room around it: making more would push its neighbours around
+      var o = k.box, b = d.box;
+      if (o && d.hov && Math.max(Math.abs(b.x - o.x), Math.abs(b.y - o.y), Math.abs(b.x + b.w - o.x - o.w), Math.abs(b.y + b.h - o.y - o.h)) <= PAD) return;
+      k.box = b;
       // a big component dropped on a button is shown smaller, so it can't push the page around
-      var s = Math.min(1, CROP_MAXW / d.box.w, CROP_MAXH / d.box.h);
+      // (smaller still when it's added to the menu, which has to keep room for the links)
+      var s = Math.min(1, (k.menu ? 240 : CROP_MAXW) / d.box.w, (k.menu ? 48 : CROP_MAXH) / d.box.h);
       k.wrap.style.width = Math.round(d.box.w * s + 2 * PAD) + 'px'; k.wrap.style.height = Math.round(d.box.h * s + 2 * PAD) + 'px';
       k.f.style.transform = s < 1 ? 'scale(' + s + ')' : '';
       k.f.style.left = Math.round(PAD - d.box.x * s) + 'px'; k.f.style.top = Math.round(PAD - d.box.y * s) + 'px';
@@ -538,7 +566,7 @@ function __rkStudio(EDITS, MODE, IC) {
     var r = el.getBoundingClientRect();
     w.style.cssText = 'display:inline-block;position:relative;overflow:hidden;vertical-align:middle;margin:-' + PAD + 'px;visibility:hidden;width:' + Math.round(r.width + 2 * PAD) + 'px;height:' + Math.round(r.height + 2 * PAD) + 'px';
     var f = frame(e.id, e.doc, 'component'); f.style.width = CROP_W + 'px'; f.style.height = CROP_H + 'px';
-    w.appendChild(f); var k = F[e.id] = { mode: 'crop', f: f, wrap: w, orig: el };
+    w.appendChild(f); var k = F[e.id] = { mode: 'crop', f: f, wrap: w, orig: e.mode === 'replace' ? el : null, menu: e.mode !== 'replace' && e.target.scope === 'nav' };
     setTimeout(function () { empty(k); }, WAIT);
     return w;
   }
@@ -553,18 +581,21 @@ function __rkStudio(EDITS, MODE, IC) {
   // Bento: the tile joins the grid it's dropped into (cards, gallery…) and the rest reflows around it;
   // anywhere else it gets a bento row of its own (shared with other tiles dropped at the same spot)
   function isGroup(p) { var d = getComputedStyle(p).display; return /grid|flex/.test(d) && p.children.length >= 2 && !p.classList.contains('btns'); }
+  // what stands where el was: its replacement, if it has one, so "before el" is before that too
+  function shown(el) { return el.__rkIn && el.__rkIn.parentNode === el.parentNode ? el.__rkIn : el; }
   function bentoSpot(el, e) {
-    var p = el.parentElement;
+    var p = el.parentElement, before = e.mode === 'before';
     if (e.target.kind !== 'section' && p && isGroup(p)) {
       if (!p.classList.contains('rk-bento')) { p.classList.add('rk-bento'); Array.prototype.forEach.call(p.children, function (c) { c.classList.add('rk-cell'); }); }
-      return { box: p, before: e.mode === 'replace' ? el : el.nextSibling };
+      return { box: p, before: before ? shown(el) : e.mode === 'replace' ? el : el.nextSibling };
     }
-    var next = el.nextElementSibling;
-    if (next && next.classList.contains('rk-bento-row')) return { box: next.querySelector('.rk-bento'), before: null };
+    var next = before ? el.previousElementSibling : el.nextElementSibling;
+    if (next && next.classList.contains('rk-bento-row') && next.classList.contains('rk-before') === before) return { box: next.querySelector('.rk-bento'), before: null };
     var row;
     if (e.target.kind === 'section') { row = document.createElement('section'); row.className = 'sec rk-bento-row'; row.innerHTML = '<div class="wrap"><div class="rk-bento"></div></div>'; }
     else { row = document.createElement('div'); row.className = 'rk-bento-row'; row.innerHTML = '<div class="rk-bento"></div>'; }
-    el.parentNode.insertBefore(row, el.nextSibling);
+    if (before) row.classList.add('rk-before');
+    el.parentNode.insertBefore(row, before ? el : el.nextSibling);
     return { box: row.querySelector('.rk-bento'), before: null };
   }
 
@@ -606,11 +637,13 @@ function __rkStudio(EDITS, MODE, IC) {
       return;
     }
     if (e.doc && e.inline) {
-      var w = cropFrame(e, el), row = el.parentNode;
+      var w = cropFrame(e, el), row = el.parentNode, put = w, at = el;
+      // next to a link in a menu: an item of its own, so it's spaced like the others
+      if (e.mode !== 'replace' && row && row.tagName === 'LI') { put = document.createElement('li'); put.className = 'rk-li'; put.appendChild(w); at = row; row = row.parentNode; }
       // a tall component in a row of buttons shouldn't stretch its neighbours
       if (row && row.nodeType === 1 && /flex|grid/.test(getComputedStyle(row).display)) row.style.alignItems = 'center';
-      if (e.mode === 'replace') { el.parentNode.insertBefore(w, el); el.style.display = 'none'; }
-      else el.parentNode.insertBefore(w, el.nextSibling);
+      if (e.mode === 'replace') { row.insertBefore(w, el); el.style.display = 'none'; el.__rkIn = w; }
+      else row.insertBefore(put, e.mode === 'before' ? shown(at) : at.nextSibling);
     } else if (e.doc) {
       var L = e.layout || { flow: true, size: 'auto' };
       var tile = document.createElement('div');
@@ -635,9 +668,9 @@ function __rkStudio(EDITS, MODE, IC) {
         // keep everything where it is: take the old element's exact space (or a band below it)
         var r = el.getBoundingClientRect(), cr = SIZES[L.size] || SIZES.big;
         tile.style.cssText = 'width:100%;height:' + Math.max(e.mode === 'replace' ? Math.round(r.height) : cr[1] * 170, 120) + 'px';
-        el.parentNode.insertBefore(tile, e.mode === 'replace' ? el : el.nextSibling);
+        el.parentNode.insertBefore(tile, e.mode === 'after' ? el.nextSibling : el);
       }
-      if (e.mode === 'replace') el.style.display = 'none';
+      if (e.mode === 'replace') { el.style.display = 'none'; el.__rkIn = tile; }
       tileFrame(e.id, e.doc, tile, L.flow && L.size === 'auto', L.flow && L.size === 'auto' && L.row);
     } else if (e.action) el.setAttribute('data-rk-edit', e.id);
   });
@@ -742,6 +775,7 @@ function __rkStudio(EDITS, MODE, IC) {
   var sst = document.createElement('style');
   sst.textContent = 'body.rk-dragging iframe{pointer-events:none!important}' +
     '.rk-ol{position:fixed;z-index:2147483002;pointer-events:none;border:3px solid #2f6bff;border-radius:12px;background:rgba(47,107,255,.08);display:none;transition:left .1s,top .1s,width .1s,height .1s}' +
+    '.rk-ol.rk-slot{display:grid;place-items:center;border:2px dashed #2f6bff;background:rgba(47,107,255,.2);border-radius:8px;transition:none}.rk-ol.rk-slot::before{content:"+";color:#fff;background:#2f6bff;border-radius:50%;width:20px;height:20px;font:700 16px/20px system-ui,sans-serif;text-align:center}' +
     '.rk-line{position:fixed;z-index:2147483002;pointer-events:none;height:4px;margin-top:-2px;border-radius:4px;background:#2f6bff;box-shadow:0 0 0 5px rgba(47,107,255,.16);display:none;transition:top .1s}' +
     '.rk-pill{position:fixed;z-index:2147483003;pointer-events:none;font:600 12.5px/1 Inter,system-ui,sans-serif;background:#2f6bff;color:#fff;padding:7px 12px;border-radius:99px;box-shadow:0 6px 20px rgba(47,107,255,.35);white-space:nowrap;display:none;transform:translate(-50%,-50%)}' +
     '.rk-bar{position:fixed;z-index:2147483004;display:none;gap:2px;padding:4px;background:#1d1b19;border-radius:11px;box-shadow:0 10px 28px rgba(0,0,0,.32)}' +
@@ -771,54 +805,112 @@ function __rkStudio(EDITS, MODE, IC) {
   function blocksOnPage() { return Array.prototype.filter.call(document.querySelectorAll('.rk-block'), function (b) { return b.offsetHeight > 0; }); }
   var clicky = function (k) { return k === 'button' || k === 'link'; };
   var NAVISH = false;   // the app says whether what's being carried is a navigation bar
+  // which edge of a box the pointer is at: its sides if it's in a row with others, else its top and bottom.
+  // mid: how much of the middle isn't an edge (replace, swap); 0 = the nearer half
+  function edgeOf(x, y, r, inRow, mid) {
+    var at = inRow ? x - r.left : y - r.top, len = inRow ? r.right - r.left : r.bottom - r.top, zone = Math.min(len * (1 - mid) / 2, mid ? 180 : len);
+    return at < zone ? (inRow ? 'left' : 'top') : at > len - zone ? (inRow ? 'right' : 'bottom') : null;
+  }
+  var SIDE = { left: 'on the left', right: 'on the right', top: 'above', bottom: 'below' };
+  function posOf(side) { return side === 'left' || side === 'top' ? 'before' : 'after'; }
+  // is it in a row with others? (a link in a menu: its list item)
+  function inRow(el) {
+    var me = el.parentElement && el.parentElement.tagName === 'LI' ? el.parentElement : el, r = me.getBoundingClientRect(), sibs = me.parentElement ? me.parentElement.children : [];
+    for (var i = 0; i < sibs.length; i++) {
+      var q = sibs[i].getBoundingClientRect();
+      if (sibs[i] !== me && q.width && q.height && Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > Math.min(q.height, r.height) / 2) return true;
+    }
+    return false;
+  }
+  function addTo(t, side, label) {
+    var it = { side: side, pos: posOf(side), el: t.el, label: label || 'Add it ' + SIDE[side] };
+    if (t.editId) { it.kind = 'next'; it.editId = t.editId; it.own = !!t.el.closest('.rk-bento-row'); }
+    else { it.kind = 'here'; it.addr = t.addr; it.info = t.info; }
+    return it;
+  }
+  // in the space around buttons and links: beside the nearest one
+  function addNear(x, y, node) {
+    var box = node && node.closest && node.closest('.rk-block,header.nav,aside.side,footer'); if (!box) return null;
+    var best = null, d = 41;
+    Array.prototype.forEach.call(box.querySelectorAll(KINDS.button + ',' + KINDS.link + ',.rk-crop'), function (el) {
+      var r = el.getBoundingClientRect(); if (!r.width || el.classList.contains('rk-lifted')) return;
+      var n = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+      if (n < d) { d = n; best = el; }
+    });
+    var t = best && targetOf(best); if (!t) return null;
+    return addTo(t, edgeOf(x, y, t.el.getBoundingClientRect(), inRow(t.el) || t.addr && t.addr.kind === 'button', 0) || 'right');
+  }
   function intentAt(x, y, node) {
     var bs = blocksOnPage(), EDGE = 30;
     for (var i = 0; i < bs.length; i++) {
       var r = bs[i].getBoundingClientRect();
       if (y < r.top - 2 || y > r.bottom + 2) continue;
-      if (y - r.top < EDGE && i > 0) return { kind: 'gap', scope: bs[i - 1].getAttribute('data-block'), y: r.top, x0: r.left, x1: r.right };
+      if (y - r.top < EDGE) return { kind: 'gap', scope: bs[i ? i - 1 : 0].getAttribute('data-block'), pos: i ? 'after' : 'before', y: r.top, x0: r.left, x1: r.right };
       if (r.bottom - y < EDGE) return { kind: 'gap', scope: bs[i].getAttribute('data-block'), y: r.bottom, x0: r.left, x1: r.right };
       break;
     }
     var t = targetOf(node);
     if (t && t.editId) {
       // a component already on your page: its left or right edge puts the new one beside it, the middle swaps it
-      var er = t.el.getBoundingClientRect(), zone = Math.min(180, er.width * 0.28);
-      if (er.width >= 120 && x < er.left + zone) return { kind: 'beside', side: 'left', editId: t.editId, el: t.el, label: '⇤ Beside it, on the left' };
-      if (er.width >= 120 && x > er.right - zone) return { kind: 'beside', side: 'right', editId: t.editId, el: t.el, label: 'Beside it, on the right ⇥' };
-      return { kind: 'swap', editId: t.editId, el: t.el, label: 'Swap this component' };
+      // (a wide one's top or bottom edge puts it above or below; in a button's place, or among cards, it joins that row)
+      var er = t.el.getBoundingClientRect(), crop = t.el.classList.contains('rk-crop'), bar = t.el.classList.contains('rk-navbar'), tile = t.el.classList.contains('rk-tile') && !t.el.classList.contains('rk-beside');
+      var grid = t.el.parentElement, part = tile && grid.classList.contains('rk-bento') && er.width < grid.getBoundingClientRect().width * 0.9, sd;
+      if (crop || part) { sd = edgeOf(x, y, er, part || inRow(t.el) || er.width >= er.height, 0.44); if (sd) return addTo(t, sd); }
+      else {
+        sd = tile && !bar && Math.min(y - er.top, er.bottom - y) < Math.min(x - er.left, er.right - x) && edgeOf(x, y, er, false, 0.5);
+        if (sd) return addTo(t, sd);
+        sd = er.width >= 120 && edgeOf(x, y, er, true, 0.44);
+        if (sd) return { kind: 'beside', side: sd, editId: t.editId, el: t.el, label: 'Add it beside this, ' + SIDE[sd] };
+      }
+      return { kind: 'swap', editId: t.editId, el: t.el, label: 'Swap this component · edges add next to it' };
     }
-    // the site's navigation: a navigation component takes its place (with the site's links); anything else dropped on
-    // one of its links replaces just that link, and on the bar itself replaces the bar
+    // the site's navigation: a navigation component takes its place (with the site's links); anything else goes next to
+    // a link or button in it, on one replaces just that one, and on an empty stretch of the bar replaces the bar
     var nav = node && node.closest && node.closest('header.nav,aside.side');
+    var near = !NAVISH && (!t || t.addr.kind === 'section') && addNear(x, y, node);
+    if (near) return near;
     if (nav && (NAVISH || !t || !clicky(t.addr.kind))) return { kind: 'nav', el: nav, label: 'Replace your navigation — keeps your links' };
     if (!t) return null;
     var k = t.addr.kind;
-    if (clicky(k)) return { kind: 'replace', addr: t.addr, info: t.info, el: t.el, label: 'Replace “' + (t.info.label || 'button').slice(0, 28) + '”' };
+    if (clicky(k)) {   // its edges add next to it, the middle replaces it
+      var ce = edgeOf(x, y, t.el.getBoundingClientRect(), k === 'button' || inRow(t.el), 0.44);
+      return ce ? addTo(t, ce) : { kind: 'replace', addr: t.addr, info: t.info, el: t.el, label: 'Replace “' + (t.info.label || 'button').slice(0, 28) + '” · edges add next to it' };
+    }
     if (k === 'section') {
       if (t.el.querySelector('iframe.rk-comp')) return { kind: 'swapblock', scope: t.addr.scope, el: t.el, label: 'Swap this component' };
       var rr = t.el.getBoundingClientRect();
       return { kind: 'gap', scope: t.addr.scope, y: rr.bottom, x0: rr.left, x1: rr.right };
     }
-    return { kind: 'here', addr: t.addr, info: t.info, el: t.el, label: 'Add it here' };
+    // words or a picture in a card: the card's own edges still add next to the card
+    var card = k !== 'card' && t.el.closest(KINDS.card), ct = card && targetOf(card), cs = ct && ct.addr && edgeOf(x, y, card.getBoundingClientRect(), inRow(card), 0.7);
+    if (cs) return addTo(ct, cs);
+    // a card in a grid: left or right of it; anything else gets its own row, above or below
+    return addTo(t, edgeOf(x, y, t.el.getBoundingClientRect(), isGroup(t.el.parentElement) && inRow(t.el), 0) || 'bottom');
   }
+  // what the app needs to know about a drop
+  function dropOf(it) { return it && { kind: it.kind, addr: it.addr || null, info: it.info || null, editId: it.editId || null, scope: it.scope || null, side: it.side || null, pos: it.pos || null, own: !!it.own }; }
   function hideDrop() { ol.style.display = line.style.display = pill.style.display = 'none'; }
   function showDrop(it) {
     hideDrop(); if (!it) return;
+    ol.classList.toggle('rk-slot', !!it.side);
     if (it.kind === 'gap') {
       line.style.display = 'block'; line.style.left = (it.x0 + 12) + 'px'; line.style.width = Math.max(0, it.x1 - it.x0 - 24) + 'px'; line.style.top = it.y + 'px';
       pill.textContent = '＋ New section here'; pill.style.display = 'block'; pill.style.left = ((it.x0 + it.x1) / 2) + 'px'; pill.style.top = it.y + 'px';
       return;
     }
     var r = it.el.getBoundingClientRect();
-    if (it.kind === 'beside') {   // a bar on the edge where it'll go
-      var bx = it.side === 'left' ? r.left - 4 : r.right - 4;
-      ol.style.display = 'block'; ol.style.left = bx + 'px'; ol.style.top = (r.top + 2) + 'px'; ol.style.width = '8px'; ol.style.height = Math.max(24, r.height - 4) + 'px';
-      pill.textContent = it.label; pill.style.display = 'block'; pill.style.left = Math.max(90, Math.min(innerWidth - 90, bx + (it.side === 'left' ? 90 : -90))) + 'px'; pill.style.top = Math.min(innerHeight - 20, r.bottom + 18) + 'px';
+    if (it.side) {   // it's added, nothing is replaced: an empty slot on the edge where it'll go
+      var T = 28, tall = it.side === 'left' || it.side === 'right', w = tall ? T : r.width, h = tall ? Math.max(T, r.height) : T;
+      var sx = it.side === 'left' ? r.left - T : it.side === 'right' ? r.right : r.left, sy = it.side === 'top' ? r.top - T : it.side === 'bottom' ? r.bottom : r.top + (r.height - h) / 2;
+      sx = Math.max(2, Math.min(innerWidth - w - 2, sx));
+      ol.style.display = 'grid'; ol.style.left = sx + 'px'; ol.style.top = sy + 'px'; ol.style.width = w + 'px'; ol.style.height = h + 'px';
+      pill.textContent = it.label; pill.style.display = 'block';
+      var half = pill.offsetWidth / 2 + 8;
+      pill.style.left = Math.max(half, Math.min(innerWidth - half, sx + w / 2)) + 'px'; pill.style.top = (sy >= 36 ? sy - 20 : Math.min(innerHeight - 20, sy + h + 20)) + 'px';   // above it: what you're carrying is drawn below the pointer
       return;
     }
     ol.style.display = 'block'; ol.style.left = (r.left - 6) + 'px'; ol.style.top = (r.top - 6) + 'px'; ol.style.width = (r.width + 12) + 'px'; ol.style.height = (r.height + 12) + 'px';
-    pill.textContent = it.label; pill.style.display = 'block'; pill.style.left = (r.left + r.width / 2) + 'px'; pill.style.top = Math.max(16, r.top - 6) + 'px';
+    pill.textContent = it.label; pill.style.display = 'block'; var pw = pill.offsetWidth / 2 + 8; pill.style.left = Math.max(pw, Math.min(innerWidth - pw, r.left + r.width / 2)) + 'px'; pill.style.top = Math.max(16, r.top - 6) + 'px';
   }
   var dragT = null;
   function dragging(on) { document.body.classList.toggle('rk-dragging', !!on); if (!on) hideDrop(); hideBar(); }
@@ -835,8 +927,7 @@ function __rkStudio(EDITS, MODE, IC) {
     if (!it) return;
     var dt = ev.dataTransfer, files = dt && dt.files ? Array.prototype.slice.call(dt.files) : [];
     var text = dt ? (dt.getData('text/uri-list') || dt.getData('text/plain') || '') : '';
-    var send = { kind: it.kind, addr: it.addr || null, info: it.info || null, editId: it.editId || null, scope: it.scope || null, side: it.side || null };
-    parent.postMessage({ rkDrop: send, files: files, text: text }, '*');
+    parent.postMessage({ rkDrop: dropOf(it), files: files, text: text }, '*');
   });
 
   // ---- a small toolbar on whatever component you point at
@@ -848,13 +939,15 @@ function __rkStudio(EDITS, MODE, IC) {
     var b = node.closest('.rk-block'); if (b && b.querySelector('iframe.rk-comp') && (node.tagName === 'IFRAME' || node === b)) return { el: b, blockId: b.getAttribute('data-block') };
     return null;
   }
+  // on a big component, inside its top edge; on a small one that would cover it, so just above (or below, at the top of the page)
+  function barTop(r) { var h = bar.offsetHeight; return Math.max(6, r.height >= 140 ? r.top + 8 : r.top >= h + 6 ? r.top - h : r.bottom); }
   function showBar(bx) {
     if (barFor && barFor.el === bx.el) return;
     hideBar(); barFor = bx; bx.el.classList.add('rk-hl');
     var tile = bx.editId && bx.el.classList.contains('rk-tile') && !bx.el.classList.contains('rk-navbar');
     bar.innerHTML = (bx.editId ? '<button data-a="move" class="rk-grip" title="Move it: drag to a new spot (or press and hold the component itself) · Esc cancels">' + (IC.move || '') + ' Move</button>' : '') + (tile ? '<button data-a="size" title="Change its size">' + (IC.size || '') + ' Size</button>' : '') + (bx.editId && !bx.el.classList.contains('rk-navbar') ? '<button data-a="place" title="Centre it, or make it its own section">' + (IC.place || '') + ' Place</button>' : '') + '<button data-a="swap" title="Drag another component onto it, or pick one">' + (IC.swap || '') + ' Swap</button><button data-a="remove" title="Take it off the page">' + (IC.remove || '') + ' Remove</button>';
     var r = bx.el.getBoundingClientRect();
-    bar.style.display = 'flex'; bar.style.left = Math.max(6, Math.min(r.right - bar.offsetWidth - 6, innerWidth - bar.offsetWidth - 6)) + 'px'; bar.style.top = Math.max(6, r.top + 8) + 'px';
+    bar.style.display = 'flex'; bar.style.left = Math.max(6, Math.min(r.right - bar.offsetWidth - 6, innerWidth - bar.offsetWidth - 6)) + 'px'; bar.style.top = barTop(r) + 'px';
     if (bx.editId) placeRs(bx.el);
   }
   document.addEventListener('mouseover', function (ev) {
@@ -863,7 +956,7 @@ function __rkStudio(EDITS, MODE, IC) {
     var bx = boxOf(ev.target);
     if (bx) { clearTimeout(barT); showBar(bx); } else { clearTimeout(barT); barT = setTimeout(hideBar, 350); }
   });
-  addEventListener('scroll', function () { if (barFor) { var r = barFor.el.getBoundingClientRect(); bar.style.top = Math.max(6, r.top + 8) + 'px'; if (barFor.editId) placeRs(barFor.el); } }, { passive: true });
+  addEventListener('scroll', function () { if (barFor) { var r = barFor.el.getBoundingClientRect(); bar.style.top = barTop(r) + 'px'; if (barFor.editId) placeRs(barFor.el); } }, { passive: true });
   bar.addEventListener('click', function (ev) {
     var b = ev.target.closest('button'); if (!b || !barFor || b.getAttribute('data-a') === 'move') return;
     var br = b.getBoundingClientRect();
@@ -906,13 +999,13 @@ function __rkStudio(EDITS, MODE, IC) {
     // never onto itself, or beside something that sits beside it
     if (it && (it.editId === MV.id || (it.el && (MV.el.contains(it.el) || it.el.contains(MV.el))))) it = null;
     MV.it = it; showDrop(it);
-    mvTag.textContent = it ? (it.kind === 'gap' ? 'Move it here' : it.kind === 'swap' ? 'Trade places with it' : it.label) : MV.sticky ? 'Click where it should go · Esc puts it back' : 'Move it… (Esc puts it back)';
+    mvTag.textContent = it ? (it.kind === 'gap' ? 'Move it here' : it.kind === 'swap' ? 'Trade places with it' : it.label.replace(/^Add it/, 'Move it')) : MV.sticky ? 'Click where it should go · Esc puts it back' : 'Move it… (Esc puts it back)';
     mvTag.style.display = 'block'; mvTag.style.left = Math.min(x + 16, innerWidth - mvTag.offsetWidth - 8) + 'px'; mvTag.style.top = Math.max(y - 34, 6) + 'px';
   }
   function moveDone(keep) {
     if (!MV) return; var m = MV; MV = null; clearInterval(m.iv); eatNextClick();
     document.body.classList.remove('rk-dragging', 'rk-moving'); m.el.classList.remove('rk-lifted'); hideDrop(); mvTag.style.display = 'none';
-    if (keep && m.it) parent.postMessage({ rkMove: { editId: m.id, drop: { kind: m.it.kind, addr: m.it.addr || null, info: m.it.info || null, editId: m.it.editId || null, scope: m.it.scope || null, side: m.it.side || null } } }, '*');
+    if (keep && m.it) parent.postMessage({ rkMove: { editId: m.id, drop: dropOf(m.it) } }, '*');
   }
   bar.addEventListener('pointerdown', function (ev) {
     var b = ev.target.closest('[data-a="move"]'); if (!b || !barFor || !barFor.editId) return;
@@ -1052,7 +1145,7 @@ function __rkStudio(EDITS, MODE, IC) {
     }
     if (d.rkCarryDrop) {
       var p = d.rkCarryDrop, it = intentAt(p.x, p.y, document.elementFromPoint(p.x, p.y)); dragging(false);
-      parent.postMessage({ rkDrop: it ? { kind: it.kind, addr: it.addr || null, info: it.info || null, editId: it.editId || null, scope: it.scope || null, side: it.side || null } : null, carried: true }, '*');
+      parent.postMessage({ rkDrop: dropOf(it), carried: true }, '*');
     }
     if (d.rkScrollBy) scrollBy(0, d.rkScrollBy);
     // back where you were: the page may still be growing (fonts, components loading), so keep trying for a moment
@@ -1458,6 +1551,19 @@ function orderEdits(list) {   // something beside another comes after it, so the
   }
   return out;
 }
+// Next to a component already on the page, as one of its neighbours (not tied to it, like "beside": removing one keeps
+// the other). It gets the same target, and its place in the list says which comes first. Those in a row of their own
+// are drawn in list order; those put after a button or a card go right after it, so the last in the list is nearest.
+function nextTo(list, anchorId, pos, own) {
+  let a = list.find(e => e.id === anchorId);
+  for (let n = 0; a && a.besideOf && n < 20; n++) a = list.find(e => e.id === a.besideOf);
+  if (!a) return null;
+  if (!own && a.mode === 'replace') return { a, mode: pos, at: list.length };
+  const mode = a.mode === 'before' ? 'before' : 'after', back = !own && mode === 'after';
+  return { a, mode, at: list.indexOf(a) + ((pos === 'after') !== back ? 1 : 0) };
+}
+const posMode = it => it.pos === 'before' ? 'before' : 'after';
+const gapLabel = it => (it.pos === 'before' ? 'above ' : '') + blockLabel(it.scope);
 function moveEdit(id, it) {
   const e = editById(id); if (!e || !it) return;
   const snap = snapshotPage(), name = (compById(e.compId) || {}).name || 'it';
@@ -1470,6 +1576,9 @@ function moveEdit(id, it) {
     msg = `“${name}” and “${(compById(o.compId) || {}).name || 'it'}” traded places`;
   } else {
     if (it.kind === 'beside' && sitsBeside(it.editId, e.id)) { toast('It can’t go beside something that sits beside it'); return; }
+    const rest = projectEdits().filter(x => x !== e), near = it.kind === 'next' && nextTo(projectEdits(), it.editId, it.pos, it.own);
+    if (near && near.a === e) { toast('It can’t go next to something that sits beside it'); return; }
+    let at = rest.length;   // newly placed things go last among their neighbours, like a fresh drop
     const size = e.layout && !e.layout.bar ? { size: e.layout.size || 'auto', cols: e.layout.cols, rows: e.layout.rows } : { size: 'auto' };
     const keepAction = e.action && e.action.type !== 'keep' ? e.action : null;
     delete e.besideOf; delete e.side; e.text = null; e.action = keepAction; delete e.targetHref;
@@ -1478,16 +1587,19 @@ function moveEdit(id, it) {
       Object.assign(e, { target: it.addr, mode: 'replace', targetLabel: (it.info && it.info.label) || '', targetHref: href || '', text: (it.info && it.info.label) || null });
       if (!keepAction && href && href !== '#') e.action = { type: 'keep', href };
       msg = `Moved “${name}” into “${((it.info && it.info.label) || 'the button').slice(0, 30)}”’s place`;
-    } else if (it.kind === 'here') { Object.assign(e, { target: it.addr, mode: 'after', targetLabel: (it.info && it.info.label) || '', layout: { flow: true, ...size } }); msg = `Moved “${name}”`; }
-    else if (it.kind === 'gap') { Object.assign(e, { target: { scope: it.scope, kind: 'section', idx: 0 }, mode: 'after', targetLabel: blockLabel(it.scope), layout: { flow: true, ...size, row: true } }); msg = `Moved “${name}” to its own section`; }
+    } else if (near) {
+      at = nextTo(rest, it.editId, it.pos, it.own).at;
+      Object.assign(e, { target: near.a.target, mode: near.mode, targetLabel: near.a.targetLabel || '', layout: { flow: true, ...size, ...(near.a.layout && near.a.layout.row ? { row: true } : {}) } });
+      msg = `Moved “${name}” next to “${(compById(near.a.compId) || {}).name || 'it'}”`;
+    } else if (it.kind === 'here') { Object.assign(e, { target: it.addr, mode: posMode(it), targetLabel: (it.info && it.info.label) || '', layout: { flow: true, ...size } }); msg = `Moved “${name}”`; }
+    else if (it.kind === 'gap') { Object.assign(e, { target: { scope: it.scope, kind: 'section', idx: 0 }, mode: posMode(it), targetLabel: gapLabel(it), layout: { flow: true, ...size, row: true } }); msg = `Moved “${name}” to its own section`; }
     else if (it.kind === 'beside') {
       const a = editById(it.editId); if (!a) return;
       Object.assign(e, { target: a.target, mode: 'beside', besideOf: a.id, side: it.side === 'left' ? 'left' : 'right', targetLabel: `beside “${(compById(a.compId) || {}).name || 'it'}”`, layout: { bar: !!(a.layout && a.layout.bar) } });
       msg = `Moved “${name}” beside “${(compById(a.compId) || {}).name || 'it'}”`;
     } else if (it.kind === 'nav') { Object.assign(e, { target: { scope: 'nav', kind: 'section', idx: 0 }, mode: 'replace', targetLabel: 'your navigation', layout: { bar: true } }); msg = `“${name}” is your navigation now`; }
     else { toast('It can’t go there — try next to something, between two sections, or on a button'); return; }
-    // newly placed things go last among their neighbours, like a fresh drop
-    B.project.edits = projectEdits().filter(x => x !== e).concat(e);
+    rest.splice(at, 0, e); B.project.edits = rest;
   }
   B.project.edits = orderEdits(projectEdits());
   saveProject(); renderEditorWs(); toastUndo(msg, snap);
@@ -1512,7 +1624,7 @@ function placeComp(compId, it) {
   const c = compById(compId); if (!c || !it) return;
   ensureLibs(c, () => { if (state.view === 'studio') renderStudioPreview(); });
   const snap = snapshotPage(), edits = projectEdits(), recolor = !!(brandColor() && c.tokens && (c.tokens.accent || c.tokens.btnBg));
-  let msg = '';
+  let msg = '', placed = null;   // placed: something with a place of its own to choose
   if (it.kind === 'swap') {
     const e = editById(it.editId); if (!e) return;
     e.compId = c.id; delete e.inner; delete e.props; delete e.links; msg = `Swapped in “${c.name}”`;
@@ -1531,11 +1643,16 @@ function placeComp(compId, it) {
     edits.push({ id: newEditId(), target: it.addr, targetLabel: (it.info && it.info.label) || '', targetHref: href || '', mode: 'replace', compId: c.id,
       text: (it.info && it.info.label) || null, recolor, action: href && href !== '#' ? { type: 'keep', href } : null });
     msg = `“${c.name}” replaced “${((it.info && it.info.label) || 'the button').slice(0, 30)}” — same words, same link`;
+  } else if (it.kind === 'next') {
+    const near = nextTo(edits, it.editId, it.pos, it.own); if (!near) return;
+    placed = { id: newEditId(), target: near.a.target, targetLabel: near.a.targetLabel || '', mode: near.mode, compId: c.id, recolor, layout: { flow: true, size: 'auto', ...(near.a.layout && near.a.layout.row ? { row: true } : {}) } };
+    edits.splice(near.at, 0, placed); B.project.edits = orderEdits(edits);
+    msg = `Added “${c.name}” next to “${(compById(near.a.compId) || {}).name || 'it'}”`;
   } else if (it.kind === 'here') {
-    edits.push({ id: newEditId(), target: it.addr, targetLabel: (it.info && it.info.label) || '', mode: 'after', compId: c.id, recolor, layout: { flow: true, size: 'auto' } });
-    msg = `Added “${c.name}”`;
+    edits.push({ id: newEditId(), target: it.addr, targetLabel: (it.info && it.info.label) || '', mode: posMode(it), compId: c.id, recolor, layout: { flow: true, size: 'auto' } });
+    msg = `Added “${c.name}”${it.info && it.info.label ? ` next to “${it.info.label.slice(0, 30)}”` : ''} — nothing was replaced`;
   } else if (it.kind === 'gap') {
-    edits.push({ id: newEditId(), target: { scope: it.scope, kind: 'section', idx: 0 }, targetLabel: blockLabel(it.scope), mode: 'after', compId: c.id, recolor, layout: { flow: true, size: 'auto' } });
+    edits.push({ id: newEditId(), target: { scope: it.scope, kind: 'section', idx: 0 }, targetLabel: gapLabel(it), mode: posMode(it), compId: c.id, recolor, layout: { flow: true, size: 'auto' } });
     edits[edits.length - 1].layout.row = true; msg = `Added “${c.name}” as a new section`;
   } else if (it.kind === 'nav') {
     // your navigation, replaced: the bar shows your links, brand and call to action; Undo or Remove gives yours back
@@ -1546,7 +1663,7 @@ function placeComp(compId, it) {
   } else return;
   saveProject(); renderEditorWs();
   // right after a drop: where it should sit, without hunting for a menu
-  const placed = it.kind === 'swap' || it.kind === 'swapblock' || it.kind === 'nav' || it.kind === 'beside' ? null : edits[edits.length - 1];
+  if (['replace', 'here', 'gap'].includes(it.kind)) placed = edits[edits.length - 1];
   const more = placed ? placeItems(placed).map(x => ({ ...x, short: /^Center/.test(x.label) ? 'Center' : /section/.test(x.label) ? 'Own section' : x.label })) : [];
   // "restyle my whole site to match what I add": the drop and the restyle are one step, undone together
   if (ADOPT.on) adoptCompStyle(c, { snap, more, msg }); else toastUndo(msg, snap, more);
@@ -1600,7 +1717,7 @@ function startCarry(c, x, y, opts) {
   let seen = false; try { seen = !!localStorage.getItem('reskin.carryTip'); localStorage.setItem('reskin.carryTip', '1'); } catch {}
   if (seen) return carryListen();
   const h = CARRY.hint = document.createElement('div'); h.className = 'carry-hint';
-  h.innerHTML = 'On a button: <b>replaces it</b> · on a card or heading: <b>sits beside it</b> · between sections: <b>a full-width row</b> · <kbd>Esc</kbd> to cancel';
+  h.innerHTML = '<b>Edges add</b> next to what’s there (a dashed + shows where) · the <b>middle</b> of a button or component <b>replaces</b> it · between sections: <b>a full-width row</b> · <kbd>Esc</kbd> to cancel';
   document.body.appendChild(h); setTimeout(() => h.classList.add('fade'), 6000);
   carryListen();
 }

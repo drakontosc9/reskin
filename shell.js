@@ -1000,19 +1000,19 @@ async function importIconZip(file) {
 }
 
 /* ------------------------------------------------------------------ 7. right-click menu (Studio canvas) */
-// one "click outside closes it" listener at a time: a menu closed by its own item used to leave its listener behind, and
-// after a right-click inside the page (which the app never hears) that stale listener closed the next menu on the first press
-let CTX_OFF = null;
-function closeCtx() { const m = $('ctxMenu'); if (m) m.remove(); if (CTX_OFF) { removeEventListener('mousedown', CTX_OFF); CTX_OFF = null; } }
+// a clear sheet behind the menu takes the click that closes it: the page is in its own frame, whose clicks the app never hears
+function closeCtx() { ['ctxMenu', 'ctxOff'].forEach(id => { const x = $(id); if (x) x.remove(); }); }
 function openCtx(x, y, items) {
   closeCtx();
-  const m = document.createElement('div'); m.id = 'ctxMenu'; m.className = 'ctx';
+  const off = document.createElement('div'); off.id = 'ctxOff'; off.onpointerdown = off.onwheel = closeCtx;
+  document.body.appendChild(off);
+  const m = document.createElement('div'); m.id = 'ctxMenu'; m.className = 'ctx'; m.tabIndex = -1;
   m.innerHTML = items.map((it, i) => it === '-' ? '<hr>' : `<button data-i="${i}" ${it.danger ? 'class="danger"' : ''}><i>${it.icon || ''}</i>${esc(it.label)}${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</button>`).join('');
   document.body.appendChild(m);
   const r = m.getBoundingClientRect();
   m.style.left = Math.min(x, innerWidth - r.width - 8) + 'px'; m.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
   m.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { closeCtx(); items[+b.dataset.i].run(); });
-  setTimeout(() => { if (!m.isConnected) return; CTX_OFF = e => { if (!m.contains(e.target)) closeCtx(); }; addEventListener('mousedown', CTX_OFF); }, 0);
+  m.focus({ preventScroll: true });   // so Esc reaches the app, not the page's frame
 }
 
 /* ------------------------------------------------------------------ 8. Reskin's own colour picker */
