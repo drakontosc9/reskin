@@ -24,7 +24,7 @@ function supabase(rows, uid) {
   };
   return s;
 }
-async function open(ls, sb, { answer, project = null } = {}) {
+async function open(ls, sb, { answer, project = null, src: text = project && project.srcText, opening = null, unreadable = false } = {}) {
   const w = { toasts: [], saves: {}, reloads: 0, asked: 0 };
   const el = () => ({ set innerHTML(v) {}, querySelectorAll: () => [{ dataset: { add: '1' }, set onclick(f) { this.f = f; w.add = f; } }, { dataset: { add: '' }, set onclick(f) { w.keep = f; } }],
     setAttribute() {}, appendChild() {}, remove() {}, addEventListener(_k, f) { this.closed = f; }, close() { this.closed(); },
@@ -33,7 +33,9 @@ async function open(ls, sb, { answer, project = null } = {}) {
     localStorage: ls, window: { RESKIN_CONFIG: { supabaseUrl: 'x', supabaseAnonKey: 'y' } }, SAMPLE: 'sample', structuredClone, setTimeout, clearTimeout, URLSearchParams, console,
     document: { createElement: el, body: el(), querySelector: el, getElementById: id => (nodes[id] ||= el()) },
     location: { search: '', hash: '', pathname: '/', reload() { w.reloads++; } }, alert() {}, esc: x => x,
-    toast: x => w.toasts.push(x), queueMicrotask, B: { project }, state: { view: 'all' },
+    toast: x => w.toasts.push(x), queueMicrotask, B: { project, opening }, state: { view: 'all' }, $: () => ({ value: text }), HIST: { id: project && project.id },
+    readProject: async p => { w.read = { text: p.srcText, base: p.base }; if (unreadable) throw new Error('its page is empty'); ctx.x.B.project = p; },
+    away: async (_msg, fn) => { try { await fn(); return true; } catch { return false; } },
     closeProject: async () => { ctx.x.B.project = null; w.closed = true; }, restoreProject() {}, setView() {}, pushToast: o => w.toasts.push(o.text),
     renderLibrary() {}, renderStudio() { w.redrew = true; }, renderGrid() {}, updateSavedCount() {}, __saved: told => Object.assign(w.saves, told), __client: () => sb.client });
   const app = src('app.js');
@@ -202,6 +204,42 @@ test('a project deleted elsewhere while it’s open here is closed, unless it ha
     const w = await open(ls, supabase(rows, 'ann'), { project: page('p', mine) }); await wait(50);
     assert.equal(!!w.closed, closed); assert.equal(!!rows.ann.projects.p, !closed);
   }
+});
+
+test('a newer copy of the open project brings its own page and site link with it', async () => {
+  const at = (o, updated) => ({ id: 'p', name: 'Site', srcText: 'old page', base: '', updated, ...o });
+  const sync = async (theirs, opts = {}) => {
+    const mine = at({}, 1), ls = browser({ 'reskin.owner': 'ann', 'reskin.projects@ann': [mine] });
+    return open(ls, supabase({ ann: { projects: { p: { id: 'p', name: 'Site', data: at(theirs, 2) } }, components: {} } }, 'ann'), { project: mine, ...opts });
+  };
+  let w = await sync({ base: 'https://example.com/' });
+  assert.deepEqual({ ...w.read }, { text: 'old page', base: 'https://example.com/' }, 'a link added elsewhere');
+  assert.equal(w.B.project.updated, 2);
+  w = await sync({ srcText: 'new page' });
+  assert.equal(w.read.text, 'new page', 'a page changed elsewhere');
+  w = await sync({ name: 'Renamed' });
+  assert.equal(w.read, undefined, 'the same page isn’t read again');
+  assert.equal(w.B.project.name, 'Renamed');
+  w = await sync({ srcText: 'new page' }, { src: 'another site, just pasted' });
+  assert.equal(w.read, undefined, 'what was just pasted is left alone');
+});
+
+test('a newer copy that can’t be opened is kept, and nothing here can save over it', async () => {
+  const mine = { id: 'p', name: 'Site', srcText: 'old page', base: '', updated: 1 }, theirs = { ...mine, srcText: 'new page', updated: 2 };
+  const ls = browser({ 'reskin.owner': 'ann', 'reskin.projects@ann': [mine] });
+  const w = await open(ls, supabase({ ann: { projects: { p: { id: 'p', name: 'Site', data: theirs } }, components: {} } }, 'ann'), { project: mine, unreadable: true });
+  assert.equal(w.B.project, null);
+  assert.equal(w.store.get('reskin.projects', [])[0].srcText, 'new page');
+});
+
+test('syncing waits for your last project to finish opening', async () => {
+  let opened; const opening = new Promise(r => { opened = r; });
+  const mine = { id: 'p', name: 'Site', srcText: 'page', base: '', updated: 1 };
+  const ls = browser({ 'reskin.owner': 'ann', 'reskin.projects@ann': [mine] });
+  const w = await open(ls, supabase({ ann: { projects: { p: { id: 'p', name: 'Site', data: { ...mine, base: 'https://example.com/', updated: 2 } } }, components: {} } }, 'ann'), { opening, src: 'page' });
+  assert.equal(w.store.get('reskin.projects', [])[0].updated, 1, 'nothing changes while it opens');
+  w.B.project = mine; opened(); await wait(20);
+  assert.equal(w.read.base, 'https://example.com/');
 });
 
 test('deleting while signed out sends nothing and marks nothing', async () => {

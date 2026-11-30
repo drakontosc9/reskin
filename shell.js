@@ -1128,6 +1128,6 @@ document.addEventListener('keydown', e => {
     $('src').value = p.srcText; $('base').value = p.base || ''; state.srcName = p.srcName || ''; state.srcKey = null;
     document.querySelector('.intro').hidden = true;
     // Studio's page is made once and then updated in place, so it waits for everything that goes into it (grab, fix, pages)
-    addEventListener('reskin:ready', () => { if (state.view === 'all') setView('studio'); }, { once: true });
+    addEventListener('reskin:ready', () => { if (state.view === 'all') B.opening = setView('studio').catch(e => console.error(e)); }, { once: true });   // syncing waits for it
   }
 })();

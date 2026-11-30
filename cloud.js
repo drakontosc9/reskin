@@ -227,6 +227,7 @@ const Cloud = (() => {
         sb.from('components').select('id,collection,data'),
       ]);
       if (e1 || e2) throw e1 || e2;
+      await B.opening;                 // your last project is still being opened
       if (B.away) await B.away.done;   // another project is loaded for a moment
       if (!mine(uid)) return;
       const remote = (ps || []).map(r => ({ ...r.data, id: r.id })), at = new Map(remote.map(p => [p.id, editedAt(p)]));
@@ -243,7 +244,20 @@ const Cloud = (() => {
       }
       all.filter(p => !p.untouched && (!at.has(p.id) || editedAt(p) > at.get(p.id))).forEach(p => dirty.set(p.id, p));
       const open = B.project && all.find(p => p.id === B.project.id), newer = !!open && editedAt(open) > editedAt(B.project);
-      if (newer) { B.project = open; B.sel = null; B.wizard = null; }   // edited on another device since it was opened here
+      if (newer) {   // edited on another device since it was opened here
+        const was = B.project, shown = $('src').value === was.srcText;   // (not when another site has been pasted in)
+        B.project = open; B.sel = null; B.wizard = null;   // first, so nothing saves the older copy over it
+        // its page or the site's link changed too: without reading it again, the old ones would be saved back
+        if (shown && (open.srcText !== was.srcText || (open.base || '') !== (was.base || ''))) {
+          HIST.id = null;   // Undo was for the old page
+          if (!await away(`Opening the newer copy of “${open.name}”…`, () => readProject(open))) {
+            await closeProject();
+            if (state.view === 'studio') setView('all');
+            toast(`The newer copy of “${open.name}” couldn’t be opened. It’s safe in your Library.`, 8000);
+          }
+          if (!mine(uid)) return;
+        }
+      }
 
       noteDeleted(comps.list);
       const list = mergeComponents(comps.list, cs || [], store.get('reskin.synced', {}), store.get('reskin.deleted', {}), (cs || []).length < 1000);   // Supabase sends at most 1000 rows
