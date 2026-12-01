@@ -8,7 +8,7 @@ import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
-FILES = [HERE / n for n in ("manifest.json", "background.js", "site.js", "pick.js", "icon.png")] + [ROOT / "part.js", ROOT / "config.js"]
+FILES = [HERE / n for n in ("manifest.json", "background.js", "site.js", "pick.js", "allow.html", "allow.js", "icon.png")] + [ROOT / "part.js", ROOT / "config.js"]
 
 with zipfile.ZipFile(ROOT / "reskin-extension.zip", "w") as z:
     for f in FILES:

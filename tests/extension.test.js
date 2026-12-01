@@ -5,7 +5,7 @@ const text = f => read(f).toString('utf8').replace(/\r\n/g, '\n');
 
 test('the download has the current files (if not: python extension/pack.py)', () => {
   const zip = read('reskin-extension.zip');
-  for (const f of ['extension/manifest.json', 'extension/background.js', 'extension/site.js', 'extension/pick.js', 'part.js', 'config.js']) assert.ok(zip.includes(Buffer.from(text(f))), `${f} changed since it was packed`);
+  for (const f of ['extension/manifest.json', 'extension/background.js', 'extension/site.js', 'extension/pick.js', 'extension/allow.html', 'extension/allow.js', 'part.js', 'config.js']) assert.ok(zip.includes(Buffer.from(text(f))), `${f} changed since it was packed`);
   assert.ok(zip.includes(read('extension/icon.png')), 'icon.png');
 });
 
@@ -71,4 +71,50 @@ test('a refused save says so, and only Reskin’s own site can say who is signed
   assert.equal(w.stored.session.token, 't');
   w.message({ session: null }, { origin: 'https://drakontosc9.github.io' });
   assert.equal(w.stored.session, null);
+});
+
+// the parts of background.js that reach frames. list: what each frame in the tab says it's showing
+function frames(list, reachable) {
+  const w = { started: [], asked: [], given: [], sent: [] };
+  const ctx = vm.createContext({
+    URL, URLSearchParams, setTimeout, Date, Promise, JSON, Error, importScripts() {}, location: { origin: '' }, RESKIN_CONFIG: {},
+    chrome: {
+      runtime: { getManifest: () => JSON.parse(text('extension/manifest.json')), getURL: p => 'chrome-extension://abc/' + p, onMessage: { addListener: f => { w.message = f; } } },
+      action: { onClicked: { addListener() {} } }, storage: { session: {} },
+      permissions: { remove: async p => void w.given.push(...p.origins) },
+      tabs: { query: async () => [], create: async t => void w.asked.push(t.url), sendMessage: async (tab, m, to) => void w.sent.push([tab, to]) },
+      scripting: { executeScript: async o => { if (o.target.allFrames) return list.map((result, frameId) => ({ frameId, result })).filter(f => reachable(f.result)); if (o.files) w.started.push(...o.target.frameIds); return []; } },
+    },
+  });
+  vm.runInContext(text('extension/background.js'), ctx);
+  w.say = (m, sender) => new Promise(r => { if (w.message(m, sender, r) !== true) r('no answer'); });
+  return w;
+}
+
+test('a frame on the page’s own site needs no permission; another site’s is asked for, and only that one', async () => {
+  const own = frames(['https://a.com', 'https://a.com'], () => true);
+  assert.equal((await own.say({ frame: 'https://a.com' }, { tab: { id: 5, index: 0 } })).started, true);
+  assert.deepEqual([own.started, own.asked, own.given], [[1], [], []], 'never the page itself');
+  const other = frames(['https://a.com', 'https://b.net'], o => o === 'https://a.com');
+  assert.equal((await other.say({ frame: 'https://b.net' }, { tab: { id: 5, index: 0 } })).asked, true);
+  assert.equal(new URL(other.asked[0]).searchParams.get('site'), 'https://b.net');
+  assert.deepEqual(other.started, []);
+  assert.equal(await other.say({ frame: 'http://b.net' }, { tab: { id: 5, index: 0 } }), null, 'https only');
+});
+
+test('access is given back whether or not the picker started, and only allow.html can say it was allowed', async () => {
+  const from = { url: 'chrome-extension://abc/allow.html?site=x' }, ok = frames(['https://a.com', 'https://b.net'], () => true), gone = frames(['https://a.com'], () => true);
+  assert.equal((await ok.say({ allowed: 'https://b.net', tabId: 5 }, from)).started, true);
+  assert.equal((await gone.say({ allowed: 'https://b.net', tabId: 5 }, from)).started, false);
+  assert.deepEqual([ok.given, gone.given], [['https://b.net/*'], ['https://b.net/*']]);
+  assert.equal(await ok.say({ allowed: 'https://b.net', tabId: 5 }, { url: 'https://evil.example/allow.html', tab: { id: 5 } }), 'no answer');
+  const m = JSON.parse(text('extension/manifest.json'));
+  assert.deepEqual(m.host_permissions, ['https://drakontosc9.github.io/reskin/*'], 'nothing more when it’s installed');
+});
+
+test('a frame’s messages only reach the page around it, in the same tab', async () => {
+  const w = frames([], () => true);
+  await w.say({ up: { say: 'hi' } }, { tab: { id: 7 }, frameId: 3 });
+  await w.say({ up: { say: 'hi' } }, { tab: { id: 7 }, frameId: 0 });
+  assert.equal(JSON.stringify(w.sent), '[[7,{"frameId":0}]]');
 });

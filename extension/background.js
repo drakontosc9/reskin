@@ -1,5 +1,7 @@
 /* The Reskin button starts the picker on the page you're on; what you click is saved to your account's components
-   (the same table cloud.js syncs). It has access to a page only after you press the button there (activeTab). */
+   (the same table cloud.js syncs). It has access to a page only after you press the button there (activeTab).
+   A frame showing another site isn't part of that: allow.html asks for that one site, which is given back once the
+   picker has started. */
 if (globalThis.importScripts) importScripts('config.js');   // Chrome's service worker; Firefox loads it from the manifest
 const SITE = chrome.runtime.getManifest().host_permissions[0], HOME = SITE.slice(0, -1);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -15,8 +17,34 @@ chrome.action.onClicked.addListener(async tab => {
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if ('session' in m && sender.origin === new URL(HOME).origin) chrome.storage.session.set({ session: m.session });
+  // between a frame's picker and the page around it, which shows its messages and saves its parts. Only within one tab.
+  if (m.up && sender.frameId) chrome.tabs.sendMessage(sender.tab.id, { ...m, frameId: sender.frameId }, { frameId: 0 }).catch(() => {});
+  if (m.down && sender.tab && !sender.frameId) chrome.tabs.sendMessage(sender.tab.id, { down: m.down }, m.frameId ? { frameId: m.frameId } : {}).catch(() => {});
+  if (m.frame && sender.tab) { openFrame(sender.tab, m.frame).then(reply, () => reply(null)); return true; }
+  if (m.allowed && (sender.url || '').startsWith(chrome.runtime.getURL('allow.html'))) { allowed(m.tabId, m.allowed).then(reply, () => reply(null)); return true; }
   if (m.save) { save(m.save).then(reply, e => reply({ error: e.message })); return true; }   // answered later
 });
+
+// Starts the picker in every frame of a tab that shows this site, if they can be reached → whether there was one
+async function startIn(tabId, site) {
+  const all = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true, func: () => location.origin }).catch(() => []);
+  const frameIds = all.filter(r => r.frameId && r.result === site).map(r => r.frameId);
+  if (!frameIds.length) return false;
+  const target = { tabId, frameIds };
+  await chrome.scripting.executeScript({ target, func: () => { globalThis.__reskinWant = true; } });   // on, even if it was left on
+  await chrome.scripting.executeScript({ target, files: ['part.js', 'pick.js'] });
+  return true;
+}
+async function openFrame(tab, site) {
+  if (await startIn(tab.id, site)) return { started: true };   // the same site as the page, or one it can already reach
+  if (!site.startsWith('https://')) return null;
+  await chrome.tabs.create({ url: chrome.runtime.getURL('allow.html?' + new URLSearchParams({ site, tab: tab.id })), index: tab.index + 1, openerTabId: tab.id });
+  return { asked: true };
+}
+async function allowed(tabId, site) {
+  try { return { started: await startIn(tabId, site) }; }
+  finally { await chrome.permissions.remove({ origins: [`https://${new URL(site).hostname}/*`] }).catch(() => {}); }   // what's already running there carries on
+}
 
 // what a Reskin tab says: a session, null (signed out), or undefined (no answer)
 function ask(tabId) {
