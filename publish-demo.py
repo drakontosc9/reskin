@@ -1,12 +1,14 @@
-"""Publishes the demo version of Reskin to its own site (Cloudflare Pages), never to the live one.
+"""Publishes the demo version of Reskin to its own site (a Cloudflare Worker that only serves files), never to the live one.
 
   python publish-demo.py              build what's committed here, and publish it
   python publish-demo.py --build DIR  only build it, into DIR (a new folder)
+  python publish-demo.py --check      build it, and say what would be published, without publishing it
 
 The demo has its own address, so it shares nothing with the live site in your browser. It has no accounts: nothing in it
 can sign in or change saved work. It's the last commit that's published, so commit first.
 """
 import glob
+import json
 import os
 import pathlib
 import re
@@ -14,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-PROJECT = "reskin-demo"
+NAME = "reskin-demo"   # not reskin-proxy: that's the live site's link reader
 LIVE = "https://drakontosc9.github.io/reskin/"
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -48,12 +50,15 @@ def build(out):
     return commit
 
 
-def publish(folder, commit):
+def publish(folder, commit, check):
     found = glob.glob(os.path.join(os.environ["LOCALAPPDATA"], "npm-cache/_npx/*/node_modules/wrangler/bin/wrangler.js"))
     if not found:
         sys.exit("Wrangler isn't here yet. Run this once, then try again:  npx wrangler@4.163.0 --version")
-    # run outside this project, so nothing here (like the link reader's settings) is picked up
-    subprocess.run(["node", found[0], "pages", "deploy", str(folder), f"--project-name={PROJECT}", "--branch=main", f"--commit-message=Demo {commit}"],
+    # its own settings, outside this project, so nothing here (like the link reader's) is picked up. No code: only files
+    config = folder.parent / "wrangler.json"
+    config.write_text(json.dumps({"name": NAME, "compatibility_date": "2026-11-01", "workers_dev": True, "preview_urls": False,
+                                  "assets": {"directory": folder.name}}), encoding="utf-8")
+    subprocess.run(["node", found[0], "deploy", f"--config={config}", f"--message=Demo {commit}"] + (["--dry-run"] if check else []),
                    cwd=folder.parent, check=True, env={**os.environ, "WRANGLER_SEND_METRICS": "false"})
 
 
@@ -62,9 +67,9 @@ if __name__ == "__main__":
         print("Note: changes that aren't committed won't be in the demo.")
     if sys.argv[1:2] == ["--build"]:
         build(pathlib.Path(sys.argv[2]))
-    elif sys.argv[1:]:
+    elif sys.argv[1:] not in ([], ["--check"]):
         sys.exit(__doc__)
     else:
         with tempfile.TemporaryDirectory() as tmp:
             site = pathlib.Path(tmp).resolve() / "site"
-            publish(site, build(site))
+            publish(site, build(site), bool(sys.argv[1:]))
