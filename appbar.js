@@ -68,7 +68,7 @@ function fitAppBar() {
   if (ABAR.f.style.width !== vw + 'px') ABAR.calm = performance.now() + 1500;   // it's laying itself out again
   ABAR.f.style.cssText = `width:${vw}px;height:${APP_BAR_H}px;left:${ABAR.f.style.left || 0};top:${ABAR.f.style.top || 0};transform:scale(${ABAR.s})`;
 }
-function tellAppBar() { if (ABAR.f && ABAR.f.contentWindow) ABAR.f.contentWindow.postMessage({ rkAppAt: state.view }, '*'); }
+function tellAppBar() { if (ABAR.f && ABAR.f.contentWindow) ABAR.f.contentWindow.postMessage({ rkAppAt: state.view, n: state.saved.length + comps.list.length }, '*'); }
 function paintAppBar(d) {
   const top = document.querySelector('.top'), box = $('appBar'), hold = box.firstElementChild;
   if (!ABAR.base) {   // it's up: it takes the menu's place, with the tabs out of the way to see whether it needs them
@@ -86,9 +86,13 @@ function paintAppBar(d) {
   const s = ABAR.s, wide = o.w * s >= W * 0.9;
   box.style.height = Math.round(o.h * s) + 'px';
   hold.style.height = Math.round(Math.max(o.h, b.y + b.h - o.y) * s) + 'px';
-  ABAR.f.style.left = Math.round(wide ? -o.x * s : (W - o.w * s) / 2 - o.x * s) + 'px';
+  // only as wide as it is (and its open menus): what it sits on doesn't fill the rest of the bar
+  const x0 = wide ? o.x : Math.min(o.x, b.x), x1 = Math.max(o.x + o.w, b.x + b.w);
+  hold.style.left = Math.round(wide ? 0 : (W - o.w * s) / 2 - (o.x - x0) * s) + 'px';
+  hold.style.width = wide ? '100%' : Math.ceil((x1 - x0) * s) + 'px';
+  ABAR.f.style.left = Math.round(-x0 * s) + 'px';
   ABAR.f.style.top = Math.round(-o.y * s) + 'px';
-  box.style.background = d.bg || 'transparent';
+  box.style.background = wide && d.bg || 'transparent';
   if (calm && ABAR.tabs === 'links' && ABAR.links < 3) settleTabs();
 }
 function settleTabs() {
@@ -128,8 +132,8 @@ addEventListener('message', e => {
   addEventListener('pagehide', barSafe);
   const sv = setView; setView = async function () { const r = await sv.apply(this, arguments); tellAppBar(); return r; };
   // components changed, were removed, or arrived from your account
-  const cs = comps.save; comps.save = function () { cs.apply(this, arguments); renderAppBar(); };
-  const us = updateSavedCount; updateSavedCount = function () { us.apply(this, arguments); renderAppBar(); };
+  const cs = comps.save; comps.save = function () { cs.apply(this, arguments); renderAppBar(); tellAppBar(); };
+  const us = updateSavedCount; updateSavedCount = function () { us.apply(this, arguments); renderAppBar(); tellAppBar(); };
   $('barBack').innerHTML = ic('rotate-ccw'); $('barBack').onclick = () => setAppBar(null);
   const stuck = store.get('reskin.appBarTry', null);
   if (stuck && stuck === ABAR.id) { barSafe(); if (compById(stuck)) dropAppBar('stopped Reskin last time'); } else renderAppBar();

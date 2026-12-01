@@ -264,7 +264,7 @@ body,.bx-panel,.tile,.ctile,.ghost,.st-chip,.nd-node{transition:background-color
 
 /* a component in place of Reskin's own menu (appbar.js) */
 .app-bar{display:none;position:relative;flex:1 1 0;min-width:0;margin-right:8px;border-radius:12px}
-.app-bar-in{position:absolute;left:0;right:0;top:0;overflow:hidden;border-radius:inherit;z-index:24}
+.app-bar-in{position:absolute;left:0;width:100%;top:0;overflow:hidden;border-radius:inherit;z-index:24}
 .app-bar iframe{position:absolute;border:0;background:transparent;transform-origin:0 0;color-scheme:normal}
 .top.has-bar>.logo,.top.bar-links>.tabs{display:none}
 .top.has-bar>.tabs{margin:0 12px 0 0;flex:none}

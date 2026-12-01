@@ -97,7 +97,7 @@ function __rkElem(D) {
     if (!document.body) return null;
     var vw = innerWidth, vh = innerHeight, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, all = document.body.getElementsByTagName('*');
     var part = seenPart();
-    BG = opaque(document.body) || opaque(document.documentElement); var stage = [document.documentElement, document.body];
+    BG = opaque(document.body) || opaque(document.documentElement) || darkCanvas(); var stage = [document.documentElement, document.body];
     for (var i = 0; i < all.length && i < 3000; i++) {
       var el = all[i]; if (/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT|BR)$/.test(el.tagName)) continue;
       var r = part(el); if (r.width < 1 || r.height < 1) continue;
@@ -111,10 +111,10 @@ function __rkElem(D) {
     // the content brings its own surface (a white card on a grey demo page): the backdrop was only staging
     if (BG) for (var j = 0; j < all.length && j < 3000; j++) {
       var q = all[j].getBoundingClientRect();
-      if (Math.abs(q.left - x0) < 3 && Math.abs(q.top - y0) < 3 && Math.abs(q.right - x1) < 3 && Math.abs(q.bottom - y1) < 3) { if (opaque(all[j])) { BG = null; stage.forEach(function (x) { x.style.setProperty('background', 'transparent', 'important'); }); } break; }
+      if (Math.abs(q.left - x0) < 3 && Math.abs(q.top - y0) < 3 && Math.abs(q.right - x1) < 3 && Math.abs(q.bottom - y1) < 3) { if (opaque(all[j])) { BG = null; unstage(stage); } break; }
     }
     // in a pop-up there's only the component: what it sat on becomes the colour the page is dimmed with, so it still reads
-    if (POP) { if (BG) { POPBG = BG; stage.forEach(function (x) { x.style.setProperty('background', 'transparent', 'important'); }); } BG = POPBG || darkWords(); }
+    if (POP) { if (BG) { POPBG = BG; unstage(stage); } BG = POPBG || darkWords(); }
     return { x: Math.floor(x0 + scrollX), y: Math.floor(y0 + scrollY), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0), full: (x1 - x0) >= vw * 0.85 && (y1 - y0) >= vh * 0.6 };
   }
   // the colour the component sits on, if it brings its own (a dark card UI on a black page); null = see-through
@@ -123,6 +123,19 @@ function __rkElem(D) {
     if (!el) return null; var c = getComputedStyle(el), m = /rgba?\(([^)]+)\)/.exec(c.backgroundColor);
     if (c.backgroundImage && c.backgroundImage !== 'none') return c.backgroundImage.indexOf('gradient') >= 0 ? c.backgroundImage : null;
     if (!m) return null; var a = m[1].split(','); return a.length < 4 || +a[3] > 0.5 ? c.backgroundColor : null;
+  }
+  // A dark color-scheme with no background of its own: in a frame on a light page, the browser fills it with black.
+  function darkCanvas() {
+    var s = getComputedStyle(document.documentElement).colorScheme;
+    return /dark/.test(s) && (!/light/.test(s) || matchMedia('(prefers-color-scheme:dark)').matches) ? 'rgb(18, 18, 18)' : null;
+  }
+  // what it sat on, taken away. Its fields and buttons stay dark if they were.
+  function unstage(stage) {
+    stage.forEach(function (x) { x.style.setProperty('background', 'transparent', 'important'); });
+    if (!darkCanvas()) return;
+    var ink = getComputedStyle(document.body).color;
+    document.body.style.setProperty('color-scheme', 'dark', 'important'); document.documentElement.style.setProperty('color-scheme', 'light', 'important');
+    if (getComputedStyle(document.body).color !== ink) document.body.style.color = ink;   // it was the browser's own light words
   }
   // any colour as [r, g, b, a], however it's written (Tailwind 4 uses oklch)
   var INK = null, INKS = {};
@@ -156,17 +169,49 @@ function __rkElem(D) {
   var hovAt = -1e9;
   ['mousemove', 'mouseout'].forEach(function (t) { document.addEventListener(t, function () { hovAt = performance.now(); }, { capture: true, passive: true }); });
   // ---- it's Reskin's own menu (appbar.js): anything clickable that says where it goes asks to go there.
-  // The words are compared without spaces, once or repeated (a hover effect often holds them twice).
-  var appAt = null, appShown = null;   // where you are · what the component was last told (or chosen in it)
+  // The words are compared without spaces or counts ("Library (7)"), once or repeated (a hover effect often holds them twice).
+  var appN = null, appAt = null, appShown = null;   // where you are · what the component was last told (or chosen in it)
+  function wordsOf(el) { return (el.textContent || '').replace(/\s+/g, '').replace(/[(\[]?\d+\+?[)\]]?/g, '').toLowerCase(); }
   function goesTo(el) {
-    var t = (el.textContent || '').replace(/\s+/g, '').toLowerCase();
+    var t = wordsOf(el);
     for (var i = 0; t && i < D.app.length; i++) if (t.split(D.app[i].text.replace(/\s+/g, '').toLowerCase()).join('') === '') return D.app[i];
     return null;
   }
+  function recount(el) {   // a saved copy still has the count from when it was saved
+    for (var n, w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); (n = w.nextNode());) { var v = n.nodeValue.replace(/\d+\+?/, appN); if (v !== n.nodeValue) n.nodeValue = v; }
+  }
+  // A saved copy has none of its page's code, so what looked chosen then would look chosen for good. If one place looks
+  // different from all the others (it, or what holds it), that look follows where you are.
+  var LOOK = null, LOOKS = ['class', 'style', 'aria-selected', 'aria-current', 'data-state', 'data-active'];
+  function looksOf(el) { return LOOKS.map(function (a) { var v = (el.getAttribute(a) || '').trim(); return a === 'class' ? v.split(/\s+/).sort().join(' ') || null : v || null; }); }
+  function moveLook(all) {
+    if (!appAt) return;
+    if (!LOOK) {
+      var views = [], els = [];
+      all.forEach(function (el) { var g = goesTo(el); if (g && g.main && shown(el) && views.indexOf(g.view) < 0) { views.push(g.view); els.push(el); } });
+      for (var up = 0; els.length > 2 && up < 3 && !LOOK; up++) {
+        if (els.some(function (x, i) { return !x || x === document.body || els.indexOf(x) !== i; })) break;   // they share it: it can't say which is chosen
+        var sig = els.map(function (x) { return JSON.stringify(looksOf(x)); });
+        var odd = sig.map(function (s, i) { return i; }).filter(function (i) { return sig.indexOf(sig[i]) === sig.lastIndexOf(sig[i]); });
+        if (odd.length === 1) LOOK = { views: views, els: els, on: looksOf(els[odd[0]]), off: looksOf(els[(odd[0] + 1) % els.length]) };
+        els = els.map(function (x) { return x && x.parentElement; });
+      }
+      if (!LOOK) return;
+      document.documentElement.setAttribute('data-rk-look', '');
+    }
+    if (LOOK.at === appAt) return; LOOK.at = appAt;
+    LOOK.els.forEach(function (el, i) {
+      var want = LOOK.views[i] === appAt ? LOOK.on : LOOK.off;
+      LOOKS.forEach(function (a, k) { if (want[k] == null) el.removeAttribute(a); else el.setAttribute(a, want[k]); });
+      el.removeAttribute('data-rk-at');   // marked again below
+    });
+  }
   function appLinks() {   // marks where you are, and says which places can be reached right now
-    var can = {}, here = null;
-    document.querySelectorAll('a,button,[role=menuitem],[role=tab],[role=link],[role=button]').forEach(function (el) {
+    var can = {}, here = null, all = document.querySelectorAll('a,button,[role=menuitem],[role=tab],[role=link],[role=button]');
+    if (D.still) moveLook(all);
+    all.forEach(function (el) {
       var g = goesTo(el); if (!g || !g.main) return;
+      if (g.view === 'library' && appN != null) recount(el);
       var r = el.getBoundingClientRect(), at = g.view === appAt;
       if (shown(el) && r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) { can[g.view] = 1; if (at && !here) here = el; }
       if (at !== (el.getAttribute('data-rk-at') === '1')) { if (at) { el.setAttribute('data-rk-at', '1'); el.setAttribute('aria-current', 'page'); } else { el.removeAttribute('data-rk-at'); el.removeAttribute('aria-current'); } }
@@ -176,15 +221,16 @@ function __rkElem(D) {
     return Object.keys(can).length;
   }
   if (D.app) {
-    var ast = document.createElement('style'); ast.textContent = '[data-rk-at]{text-decoration:underline!important;text-decoration-thickness:2px!important;text-underline-offset:.4em!important}';
+    var ast = document.createElement('style'); ast.textContent = 'html:not([data-rk-look]) [data-rk-at]{text-decoration:underline!important;text-decoration-thickness:2px!important;text-underline-offset:.4em!important}';
     (document.head || document.documentElement).appendChild(ast);
     addEventListener('click', function (e) {
       for (var el = e.target; el && el.nodeType === 1 && el !== document.body; el = el.parentElement) {
-        var g = goesTo(el); if (!g) break;   // the words around it are more than a place's name
+        var g = goesTo(el);
+        if (!g) { if (partOf(el) !== el || !wordsOf(el)) continue; break; }   // its icon, its count or one of its letters was pressed: look further out
         if (partOf(el) === el) { if (el.closest('a[href]')) e.preventDefault(); if (e.isTrusted) { appShown = g.view; parent.postMessage({ rkApp: g.view }, '*'); } return; }
       }
     }, true);
-    addEventListener('message', function (e) { if (e.source === parent && e.data && 'rkAppAt' in e.data) { appAt = e.data.rkAppAt; report(); } });
+    addEventListener('message', function (e) { if (e.source === parent && e.data && 'rkAppAt' in e.data) { appAt = e.data.rkAppAt; appN = e.data.n; report(); } });
   }
   // ---- a modal it opens covers the whole page, not just its own frame: the page lifts this frame over everything
   // until it closes. Only one that's opened by pressing something counts, never one that's simply there.
@@ -240,8 +286,15 @@ function __rkElem(D) {
     var b = box(), de = document.documentElement;
     var msg = { rkE: D.id, box: b, bg: BG, err: window.__reskinErr || null, sw: de.scrollWidth, sh: de.scrollHeight, vw: innerWidth, vh: innerHeight };
     if (D.app) { msg.links = appLinks(); msg.clicks = document.querySelectorAll('a,button,summary,input,select,[role=button],[role=menuitem],[role=tab],[role=link],[onclick],[tabindex]').length; }
-    if (D.mode === 'crop') msg.hov = document.documentElement.matches(':hover') || performance.now() - hovAt < 1500;
+    if (D.mode === 'crop') msg.hov = document.documentElement.matches(':hover') || performance.now() - hovAt < 1500 || (document.hasFocus() && document.activeElement && document.activeElement.matches('input,textarea,select,[contenteditable]'));
     var k = JSON.stringify(msg); if (k !== last) { last = k; parent.postMessage(msg, '*'); }
+  }
+  // pointed at, pressed or typed in: it may be opening, so its size is followed as it happens
+  if (D.mode === 'crop') {
+    var followTo = 0, following = false, follow = function () { report(); if (performance.now() < followTo) requestAnimationFrame(follow); else following = false; };
+    ['mouseover', 'mouseout', 'click', 'focusin', 'focusout', 'transitionrun', 'transitionend'].forEach(function (t) {
+      document.addEventListener(t, function () { if (t === 'focusout') hovAt = performance.now(); followTo = performance.now() + 700; if (!following) { following = true; requestAnimationFrame(follow); } }, { capture: true, passive: true });
+    });
   }
   // ---- parts of the component that are linked to the site (a folder, a file, a menu item…)
   // the clickable thing is the outermost element of a pointer-cursor run (cursor is inherited), or a real control
@@ -679,15 +732,25 @@ function __rkStudio(EDITS, MODE, IC) {
     if (k.mode === 'crop') {
       if (!d.box) return;
       // a small hover effect fits in the room around it: making more would push its neighbours around
-      var o = k.box, b = d.box;
-      if (o && d.hov && Math.max(Math.abs(b.x - o.x), Math.abs(b.y - o.y), Math.abs(b.x + b.w - o.x - o.w), Math.abs(b.y + b.h - o.y - o.h)) <= PAD) return;
-      k.box = b;
+      // While it's being used, a bigger one (a search button that opens) goes over what's around it: it keeps the room
+      // and the scale it had at rest.
+      var o = k.rest, b = d.box, used = o && d.hov;
+      if (used && !k.out && Math.max(Math.abs(b.x - o.x), Math.abs(b.y - o.y), Math.abs(b.x + b.w - o.x - o.w), Math.abs(b.y + b.h - o.y - o.h)) <= PAD) return;
+      if (!used) k.rest = o = b;
+      k.out = used;
       // a big component dropped on a button is shown smaller, so it can't push the page around
       // (smaller still when it's added to the menu, which has to keep room for the links)
-      var s = Math.min(1, (k.menu ? 240 : CROP_MAXW) / d.box.w, (k.menu ? 48 : CROP_MAXH) / d.box.h);
+      var s = Math.min(1, (k.menu ? 240 : CROP_MAXW) / o.w, (k.menu ? 48 : CROP_MAXH) / o.h);
       k.wrap.style.width = Math.round(d.box.w * s + 2 * PAD) + 'px'; k.wrap.style.height = Math.round(d.box.h * s + 2 * PAD) + 'px';
       k.f.style.transform = s < 1 ? 'scale(' + s + ')' : '';
       k.f.style.left = Math.round(PAD - d.box.x * s) + 'px'; k.f.style.top = Math.round(PAD - d.box.y * s) + 'px';
+      var el = Math.round((o.x - b.x) * s), er = Math.round((b.w - o.w) * s) - el, et = Math.round((o.y - b.y) * s), eb = Math.round((b.h - o.h) * s) - et;
+      var room = function (by) { k.wrap.style.margin = [et, er + by, eb, el - by].map(function (v) { return -(PAD + v) + 'px'; }).join(' '); };
+      room(0); k.wrap.style.zIndex = used ? 50 : '';
+      if (used) {   // kept on the screen
+        var wr = k.wrap.getBoundingClientRect(), wide = document.documentElement.clientWidth, off = wr.right - PAD > wide ? wide - wr.right + PAD : wr.left + PAD < 0 ? -wr.left - PAD : 0;
+        if (off && wr.width <= wide) room(off);
+      }
       k.wrap.style.visibility = 'visible'; return;
     }
     if (!k.vw || Math.abs(d.vw - k.vw) > 3 || Math.abs(d.vh - k.vh) > 3) return;   // a report from before the last resize
@@ -751,7 +814,7 @@ function __rkStudio(EDITS, MODE, IC) {
     if (f.isConnected) PARK.appendChild(w);
     put(w, f); var k = F[e.id] = { mode: 'crop', f: f, wrap: w, orig: e.mode === 'replace' ? el : null, menu: e.mode !== 'replace' && e.target.scope === 'nav' };
     var was = OLD[e.id] && OLD[e.id].f === f && OLD[e.id].k;
-    if (was) { k.seen = was.seen; ['width', 'height', 'visibility'].forEach(function (p) { w.style[p] = was.wrap.style[p]; }); if (f.contentWindow) f.contentWindow.postMessage({ rkReport: true }, '*'); }
+    if (was) { k.seen = was.seen; k.rest = was.rest; k.out = was.out; ['width', 'height', 'visibility'].forEach(function (p) { w.style[p] = was.wrap.style[p]; }); if (f.contentWindow) f.contentWindow.postMessage({ rkReport: true }, '*'); }
     setTimeout(function () { empty(k); }, WAIT);
     return w;
   }
@@ -1569,16 +1632,29 @@ function __rkStudio(EDITS, MODE, IC) {
   // ---- words: double-click to type them; right-click for the few things you might want
   var editing = null, before = '';
   var TEXTY = { heading: 1, text: 1, button: 1, link: 1, node: 1 };
+  // the words under the pointer that aren't a heading, a paragraph… (the small line over a headline, a figure's label).
+  // Not for dragging: there, they're still part of their section.
+  function wordsAt(node) {
+    var t = targetOf(node); if (!t || t.editId || t.addr.kind !== 'section') return t;
+    for (var el = node; el && el !== t.el; el = el.parentElement) {
+      if (!Array.prototype.some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.nodeValue.trim(); }) || /^(SELECT|OPTION|TEXTAREA)$/.test(el.tagName)) continue;
+      var at = addrOf(el); if (!at) return t;
+      var about = info(el, 'node'); about.words = true; return { el: el, addr: at, info: about };
+    }
+    return t;
+  }
+  // as typed: a style that shows words in capitals doesn't change them
+  function typed(el) { return getComputedStyle(el).textTransform === 'none' ? el.innerText : el.textContent; }
   function startText(el, addr) {
     if (editing) finishText(true);
-    editing = el; before = el.innerText; editing._addr = addr;
+    editing = el; before = typed(el); editing._addr = addr;
     el.contentEditable = 'true'; el.style.outline = '2px solid #2f6bff'; el.style.outlineOffset = '3px'; el.focus();
     var r = document.createRange(); r.selectNodeContents(el); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(r);
   }
   function finishText(save) {
     var el = editing; if (!el) return; editing = null;
     el.contentEditable = 'false'; el.style.outline = ''; el.style.outlineOffset = '';
-    var t = el.innerText.replace(/\s+/g, ' ').trim();
+    var t = typed(el).replace(/\s+/g, ' ').trim();
     if (!save || !t) { el.innerText = before; return; }
     if (t !== before.replace(/\s+/g, ' ').trim()) parent.postMessage({ rkText: { addr: el._addr, text: t, was: before.trim() } }, '*');
   }
@@ -1594,18 +1670,18 @@ function __rkStudio(EDITS, MODE, IC) {
     if (ev.target.closest && ev.target.closest('a[href]')) ev.preventDefault();   // your page's own links don't navigate the stage
   }, true);
   document.addEventListener('dblclick', function (ev) {
-    var t = targetOf(ev.target); if (!t || !t.addr || !TEXTY[t.addr.kind]) return;
+    var t = wordsAt(ev.target); if (!t || !t.addr || !TEXTY[t.addr.kind]) return;
     ev.preventDefault(); startText(t.el, t.addr);
   }, true);
   document.addEventListener('mousemove', function (ev) {
     if (editing || document.body.classList.contains('rk-dragging')) { tag.style.display = 'none'; return; }
-    var t = targetOf(ev.target);
+    var t = wordsAt(ev.target);
     if (t && t.addr && TEXTY[t.addr.kind]) { tag.textContent = 'Double-click to edit the words · hold to move'; tag.style.display = 'block'; tag.style.left = Math.min(ev.clientX + 14, innerWidth - tag.offsetWidth - 8) + 'px'; tag.style.top = Math.max(ev.clientY - 30, 6) + 'px'; }
     else tag.style.display = 'none';
   });
   document.addEventListener('mouseleave', function () { tag.style.display = 'none'; });
   document.addEventListener('contextmenu', function (ev) {
-    var t = targetOf(ev.target); if (!t) return;
+    var t = wordsAt(ev.target); if (!t) return;
     ev.preventDefault(); if (editing) finishText(true);
     parent.postMessage({ rkCtx: plain(t), x: ev.clientX, y: ev.clientY, hidden: t.el.style.opacity === '0.28' }, '*');
   }, true);
@@ -1661,7 +1737,7 @@ function elemDoc(c, e, mode, act, edit, pick) {
     ? '<style>html{overflow:hidden!important}html,body{background:transparent!important}</style>'
     : '<style>html{overflow:hidden!important}</style>';
   const links = (e.links || []).map(l => ({ path: l.path, label: l.label }));
-  return injectEnd(html, css + `<script>${edit && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, pop: !!e.pop, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e, e.app ? e.app.model : undefined) : null, app: e.app ? e.app.goes : null, edit: !!edit, fix: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
+  return injectEnd(html, css + `<script>${edit && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, pop: !!e.pop, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e, e.app ? e.app.model : undefined) : null, app: e.app ? e.app.goes : null, still: !!e.app && c.kind === 'html' && !/<script/i.test(c.code), edit: !!edit, fix: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
 }
 /* ---- a navigation bar from the Library standing in for the site's own ----
    Navish by structure only: a <nav> / role=navigation in it, or a setting that is a list of links. */
@@ -1845,6 +1921,7 @@ function renderFilm() {
       <div class="chips film-moods">${moods.map(([k, l]) => `<button data-mood="${k}" class="${state.mood === k && !state.varOf ? 'on' : ''}">${k === 'target' ? ic('sparkles') + ' ' : ''}${esc(l)}</button>`).join('')}</div>
       <span class="sp"></span>
       ${state.tgt && state.tgt.tokens ? `<button class="ghost" id="filmMotion" title="What the design animates, and how it's built">${ic('sparkles')} How it moves</button>` : ''}
+      <button class="ghost" id="filmImport" title="Use a template, or any site, from its link">${ic('import')} Import a template</button>
       <button class="ghost" id="filmLike" title="Variations of the style on your page">More like this</button>
       <button class="ghost" id="filmShuffle" title="A fresh batch">⟳ Shuffle</button>
       <button class="ghost" id="filmSave">${saveLabel(isSaved(p.style), true)}</button></div>
@@ -1873,6 +1950,7 @@ function renderFilm() {
     strip.appendChild(el);
   });
   box.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => { state.mood = b.dataset.mood; state.varOf = null; state.styles = batch(12, state.mood, true); renderFilm(); });
+  $('filmImport').onclick = templateDialog;
   $('filmLike').onclick = () => showVariations(p.style);
   if ($('filmMotion')) $('filmMotion').onclick = () => showMotion();
   $('filmShuffle').onclick = () => { state.varOf = null; state.styles = batch(12, state.mood, true); renderFilm(); };
@@ -1895,22 +1973,61 @@ function wireAdopt(id) {
 }
 async function adoptCompStyle(c, from = {}) {
   const p = B.project; if (!p || !c) return;
-  const was = { style: p.style, tgt: state.tgt, styles: state.styles, mood: state.mood, varOf: state.varOf };
   toast(`Reading “${c.name}”’s style…`, 2500);
-  setTarget({ name: c.name, text: c.code, kind: c.kind, assets: new Map(), tokens: null });
-  try { await loadTarget(); } catch (e) {}
-  if (!state.tgt || !state.tgt.tokens) { Object.assign(state, { tgt: was.tgt }); if (from.msg) toastUndo(from.msg, from.snap, from.more); toast(`Couldn’t read “${c.name}”’s style — your site keeps its own`, 4500); return; }
+  const why = await wearDesign({ name: c.name, text: c.code, kind: c.kind, assets: new Map(), tokens: null }, from);
+  if (why) { if (from.msg) toastUndo(from.msg, from.snap, from.more); toast(`Couldn’t read “${c.name}”’s style — your site keeps its own`, 4500); }
+}
+// Your whole page in a design's closest match, with Undo → '' or what went wrong.
+// from: msg, snap, more (what else Undo takes back) · keep: also save the style · stop: true if it's not wanted any more
+async function wearDesign(t, from = {}) {
+  const p = B.project;
+  try { await loadTarget(t); } catch (e) { t.error = e.message; }
+  if (from.stop && from.stop()) return '';
+  if (!t.tokens) return t.error || 'Its design couldn’t be read.';
   try { await measureSource(); } catch (e) {}
+  if (from.stop && from.stop()) return '';
+  if (B.project !== p) return 'You opened another project meanwhile, so nothing was changed.';
+  const was = { style: p.style, tgt: state.tgt, styles: state.styles, mood: state.mood, varOf: state.varOf };
+  setTarget(t);
   state.mood = 'target'; state.styles = batch(12, 'target', true); state.varOf = null;
   const st = state.styles.find(s => s.exact && !s.live) || state.styles.find(s => !s.live);
-  if (!st) return;
+  if (!st) return 'Its design couldn’t be read.';
+  const keep = saved => { state.saved = saved; store.set('reskin.saved', saved); updateSavedCount(); };
+  if (from.keep) { st.name = t.name.slice(0, 60); keep([st, ...state.saved]); }
   p.style = st; saveProject();
   if (state.view === 'studio') renderStudio(); else if (typeof wearStyle === 'function') wearStyle(null);
-  toastUndo(`${from.msg ? from.msg + ' — and ' : ''}your whole site now wears “${c.name}”’s style`, () => {
+  toastUndo(`${from.msg ? from.msg + ' — and your' : 'Your'} whole site now wears “${t.name}”’s style${from.keep ? '. It’s saved in your Library' : ''}`, () => {
+    if (from.keep) keep(state.saved.filter(x => x.id !== st.id));
     p.style = was.style; Object.assign(state, { tgt: was.tgt, styles: was.styles, mood: was.mood, varOf: was.varOf });
     if (from.snap) restorePage(from.snap); else saveProject();
     if (state.view === 'studio') renderStudio();
   }, from.more);
+  return '';
+}
+function templateDialog() {
+  const d = document.createElement('dialog'), q = s => d.querySelector(s); d.className = 'signin lb-dlg'; d.setAttribute('aria-labelledby', 'tiTitle');
+  d.innerHTML = `<form method="dialog"><h2 id="tiTitle">Import a template</h2><p class="si-sub">Paste the link of a template, or of any site you like. Your page takes its colours, fonts, shapes and closest layout. Your words and pictures stay.</p>
+    <label class="ss-field">Link<input id="tiIn" placeholder="example.com" autocomplete="off" spellcheck="false" inputmode="url"></label>
+    <p class="si-err" id="tiErr" role="alert" hidden></p>
+    <input type="file" id="tiFile" multiple hidden>
+    <div class="si-row"><button type="button" class="ghost" id="tiUp" title="A saved page (choose the files in its _files folder too), or a React component">Upload a file</button><button type="button" class="ghost" id="tiNo">Cancel</button><button type="submit" class="primary" id="tiGo">Import</button></div></form>`;
+  const say = m => { q('#tiErr').textContent = m; q('#tiErr').hidden = !m; };
+  let on = false;
+  const use = async t => {
+    if (on) return; on = true; say(''); q('#tiGo').disabled = q('#tiUp').disabled = true; q('#tiGo').textContent = 'Reading it…';
+    const why = await wearDesign(t, { keep: true, stop: () => !d.open });
+    on = false; q('#tiGo').disabled = q('#tiUp').disabled = false; q('#tiGo').textContent = 'Import';
+    if (why) say(why); else d.close();
+  };
+  q('form').onsubmit = e => { e.preventDefault(); const v = q('#tiIn').value.trim(); if (onlyLink(v)) use(newDesign(v)); else say('Paste a link, like example.com.'); };
+  q('#tiUp').onclick = () => q('#tiFile').click();
+  q('#tiFile').onchange = async e => {
+    const { main, assets } = splitFiles([...e.target.files]); e.target.value = '';
+    if (main) use(newDesign(await main.text(), main.name, assets)); else say('Choose an .html, .htm, .tsx or .jsx file.');
+  };
+  q('#tiNo').onclick = () => d.close();
+  d.addEventListener('close', () => d.remove(), { once: true });
+  document.body.appendChild(d); d.showModal(); q('#tiIn').focus();
 }
 
 function applyStyleDialog(c) {
@@ -2588,11 +2705,11 @@ function ctxItems(t) {
     if (b) return [{ label: b.hidden ? 'Show this section' : 'Hide this section', icon: ic(b.hidden ? 'eye' : 'eye-off'), run: () => { b.hidden = !b.hidden; saveProject(); renderEditorWs(); toastUndo(b.hidden ? 'Section hidden' : 'Section shown', snap); } }, ...(save.length ? ['-', ...save] : [])];
     return save;
   }
-  if ({ heading: 1, text: 1, button: 1, link: 1 }[a.kind]) items.push({ label: 'Edit the words', icon: ic('pencil'), hint: 'or double-click', run: () => stPost({ rkEditText: a }) });
+  if ({ heading: 1, text: 1, button: 1, link: 1 }[a.kind] || (t.info && t.info.words)) items.push({ label: 'Edit the words', icon: ic('pencil'), hint: 'or double-click', run: () => stPost({ rkEditText: a }) });
   const wire = wireItem(t); if (wire) items.push(wire);
   const hid = edits.find(e => e.mode === 'hide' && sameAddr(e.target, a));
   items.push(hid ? { label: 'Show it again', icon: ic('eye'), run: () => { B.project.edits = edits.filter(x => x !== hid); saveProject(); renderStudioPreview(); } }
-    : { label: 'Hide it', icon: ic('eye-off'), run: () => { edits.push({ id: newEditId(), target: a, targetLabel: t.info && t.info.label || '', mode: 'hide' }); saveProject(); renderStudioPreview(); toastUndo('Hidden', snap); } });
+    : { label: 'Hide it', icon: ic('eye-off'), hint: 'removes it from your site', run: () => { edits.push({ id: newEditId(), target: a, targetLabel: t.info && t.info.label || '', mode: 'hide' }); saveProject(); renderStudioPreview(); toastUndo('Hidden', snap); } });
   const mine = edits.filter(e => sameAddr(e.target, a) && (e.mode === 'text' || e.mode === 'hide' || e.mode === 'style' || e.mode === 'move' || e.mode === 'action'));
   if (mine.length) items.push({ label: 'Back to how it was', icon: ic('history'), run: () => { B.project.edits = edits.filter(x => !mine.includes(x)); saveProject(); renderStudioPreview(); } });
   if (save.length) items.push('-', ...save);

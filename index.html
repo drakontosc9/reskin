@@ -65,6 +65,8 @@
   .kind{font:600 10.5px "JetBrains Mono",monospace;background:var(--chip);color:var(--ink);padding:3px 7px;border-radius:6px;text-transform:uppercase;letter-spacing:.04em}
   .kind.dark{background:var(--ink);color:var(--panel)}
   .tgt-body{flex:1;display:flex;flex-direction:column}
+  .t-link{display:flex;gap:8px;margin:12px 12px 0}
+  .t-link input{flex:1;min-width:0;font:inherit;font-size:14px;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--panel);color:var(--ink)}
   .filechip{display:flex;align-items:center;gap:12px;margin:12px 12px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--field)}
   .filechip .nm{flex:1;min-width:0}
   .filechip .nm b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -273,10 +275,10 @@
     .modal{padding:0}.mbar{border-radius:0}.mstage{border-radius:0}
   }
 </style>
-<link rel="stylesheet" href="builder.css?v=20261201a">
-<link rel="stylesheet" href="studio.css?v=20261201a">
-<link rel="stylesheet" href="inspect.css?v=20261201a">
-<link rel="stylesheet" href="pages.css?v=20261201a">
+<link rel="stylesheet" href="builder.css?v=20261201b">
+<link rel="stylesheet" href="studio.css?v=20261201b">
+<link rel="stylesheet" href="inspect.css?v=20261201b">
+<link rel="stylesheet" href="pages.css?v=20261201b">
 </head>
 <body>
 <header class="top">
@@ -368,7 +370,7 @@
 <!-- Asset version: bump ?v= on every deploy, so a fresh page never runs scripts the browser cached from the last one
      (GitHub Pages lets browsers keep files for 10 minutes). #toast stays for scripts cached before the message stack. -->
 <div id="toast" hidden></div>
-<script src="storage.js?v=20261201a"></script>
-<script>startReskin('20261201a', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'part', 'grab', 'fix', 'pages', 'wire', 'sitecode', 'libraries', 'appbar', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
+<script src="storage.js?v=20261201b"></script>
+<script>startReskin('20261201b', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'part', 'grab', 'fix', 'pages', 'wire', 'sitecode', 'libraries', 'appbar', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
 </body>
 </html>

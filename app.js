@@ -93,6 +93,32 @@ async function pageAt(link) {
   if (words.length < 120) throw new Error(`${new URL(link).hostname} only appears once its scripts have run, so there’s nothing to read yet. Open it, save the page (Ctrl+S, “Webpage, Complete”) and drop it here with its folder.`);
   return html;
 }
+// a page read from a link: its CSS and pictures are there too (and its own <base>, if it has one, starts from there)
+function withAddress(html, link) {
+  const own = new DOMParser().parseFromString(html, 'text/html').querySelector('base[href]');
+  let at = link; try { const u = own && new URL(own.getAttribute('href'), link); if (u && /^https?:$/.test(u.protocol)) at = u.href; } catch {}
+  const base = `<base href="${esc(at)}">`;
+  return /<head\b[^>]*>/i.test(html) ? html.replace(/<head\b[^>]*>/i, m => m + base) : base + html;
+}
+// a stylesheet's addresses, written in full: they start from the stylesheet, not from the page it's put in
+const cssFrom = (css, at) => {
+  const full = u => { try { return /^(data:|#)/i.test(u) ? u : new URL(u, at).href.replace(/["\\\n]/g, encodeURIComponent); } catch { return u; } };
+  return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (m, q, u) => `url("${full(u.trim())}")`).replace(/(@import\s+)(['"])([^'"]+)\2/gi, (m, a, q, u) => `${a}"${full(u)}"`);
+};
+// The stylesheets of a page read from a link, put inside it: a browser won't say what's in another site's stylesheet,
+// and its fonts are in there. One that can't be read stays a link.
+async function withStyles(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'), base = doc.querySelector('base[href]').href;
+  await Promise.all([...doc.querySelectorAll('link[rel~="stylesheet"][href]')].slice(0, 20).map(async l => {
+    try {
+      const at = new URL(l.getAttribute('href'), base); if (at.protocol !== 'https:') return;
+      const css = await siteText(at.href); if (/^\s*<(!doctype|html)/i.test(css)) return;   // an error page
+      const st = doc.createElement('style'); if (l.media) st.media = l.media;
+      st.textContent = cssFrom(css, at.href).replace(/<\/style/gi, '<\\/style'); l.replaceWith(st);
+    } catch {}
+  }));
+  return '<!doctype html>\n' + doc.documentElement.outerHTML;
+}
 async function loadSource() {
   const link = onlyLink($('src').value);
   if (link) {
@@ -135,6 +161,11 @@ async function loadSource() {
 }
 
 /* ---- target (look like…) ---- */
+// a design from a link, or from a page's or component's code
+function newDesign(text, name, assets = new Map()) {
+  const link = onlyLink(text);
+  return { name: link ? new URL(link).hostname.replace(/^www\./, '') : name, text, kind: link ? 'html' : detectKind(text, name), assets, tokens: null, link };
+}
 function setTarget(t) {
   state.tgt = t;
   renderTargetCard();
@@ -143,8 +174,13 @@ function renderTargetCard() {
   const t = state.tgt, body = $('tgtBody');
   $('tClear').hidden = !t;
   if (!t) {
-    body.innerHTML = `<div class="drop" id="tDrop"><b>Drop a design here</b><span>A saved page (.htm / .html with its _files folder) or a React component (.tsx / .jsx)</span><div class="exts"><span class="kind">htm</span><span class="kind">html</span><span class="kind">tsx</span><span class="kind">jsx</span></div></div>`;
+    body.innerHTML = `<form class="t-link" id="tLinkForm"><input id="tLink" placeholder="Paste a template’s or site’s link" aria-label="Link of the design to copy" autocomplete="off" spellcheck="false" inputmode="url"><button class="ghost" type="submit">Use it</button></form>
+      <div class="drop" id="tDrop"><b>Or drop a design here</b><span>A saved page (.htm / .html with its _files folder) or a React component (.tsx / .jsx)</span><div class="exts"><span class="kind">htm</span><span class="kind">html</span><span class="kind">tsx</span><span class="kind">jsx</span></div></div>`;
     $('tDrop').onclick = () => $('tfile').click();
+    $('tLinkForm').onsubmit = e => {
+      e.preventDefault(); const v = $('tLink').value.trim();
+      if (onlyLink(v)) useDesign(newDesign(v)); else { toast('Paste a link, like example.com'); $('tLink').focus(); }
+    };
     return;
   }
   if (t.kind === 'kit') {
@@ -153,7 +189,7 @@ function renderTargetCard() {
     return;
   }
   if (t.pasting) {
-    body.innerHTML = `<textarea id="tSrc" spellcheck="false" placeholder="Paste the HTML or TSX of the design you want to copy">${esc(t.text)}</textarea>`;
+    body.innerHTML = `<textarea id="tSrc" spellcheck="false" placeholder="Paste the link, HTML or TSX of the design you want to copy">${esc(t.text)}</textarea>`;
     $('tSrc').oninput = e => { t.text = e.target.value; t.kind = detectKind(t.text); t.tokens = null; t.error = null; t.viewHtml = null; };
     return;
   }
@@ -162,8 +198,8 @@ function renderTargetCard() {
   const from = t.guessed && !(t.missing && t.missing.length) ? `<div class="warn">Its CSS and images load from <b>${esc(t.guessed)}</b>, the address the page gives for itself. If it looks wrong, drop the page together with its folder.</div>` : '';
   const sizeKb = Math.round(t.text.length / 1024);
   const sw = t.tokens ? `<div class="sw">${swatches(t.tokens)}</div>` : '';
-  body.innerHTML = `<div class="filechip"><span class="kind dark">${t.kind === 'tsx' ? 'tsx' : (t.name.split('.').pop() || 'html').slice(0, 4)}</span>
-    <div class="nm"><b>${esc(t.name)}</b><span>${sizeKb} KB${t.assets.size ? ` · ${t.assets.size} linked files` : ''}${t.tokens ? ' · design sampled ✓' : ' · will be sampled when you generate'}</span></div>${sw}</div>
+  body.innerHTML = `<div class="filechip"><span class="kind dark">${t.link ? 'link' : t.kind === 'tsx' ? 'tsx' : (t.name.split('.').pop() || 'html').slice(0, 4)}</span>
+    <div class="nm"><b>${esc(t.name)}</b><span>${t.link ? 'From its link' : sizeKb + ' KB'}${t.assets.size ? ` · ${t.assets.size} linked files` : ''}${t.tokens ? ' · design sampled ✓' : ' · will be sampled when you generate'}</span></div>${sw}</div>
     ${status}${miss}${from}<div class="tprev" id="tPrev">${t.viewHtml ? '' : '<div class="ph">Preview appears after sampling</div>'}</div>`;
   if (t.viewHtml) mountScaled($('tPrev'), t.viewHtml);
 }
@@ -232,6 +268,10 @@ function restoreDesign(s) {
 async function loadTarget(t = state.tgt) {
   if (!t || t.tokens || !t.text.trim()) return;
   t.pasting = false; t.error = null;
+  if (onlyLink(t.text)) {   // a link, typed, pasted or dropped: the page there
+    Object.assign(t, newDesign(t.text, '', t.assets));
+    try { t.text = await withStyles(withAddress(await pageAt(t.link), t.link)); } catch (e) { t.error = e.message; renderTargetCard(); return; }
+  }
   let viewHtml, liveHtml;
   if (t.kind === 'tsx') viewHtml = tsxDoc(t.text, 'view');
   else { const prep = await prepareHtml(t.text, t.assets); t.missing = prep.missing; t.guessed = prep.guessed; viewHtml = prep.html; liveHtml = prep.liveHtml; }
@@ -624,11 +664,11 @@ const proxyBase = () => (store.get('reskin.proxy', '') || (/^(localhost|127\.0\.
 // Fetch text from a component site: direct if the site allows it, otherwise through the proxy
 async function siteText(url) {
   const blocksDirect = /^https:\/\/(www\.)?(uiverse\.io|21st\.dev|mui\.com)\//.test(url);   // these sites refuse cross-site fetches
-  if (!blocksDirect) { try { const r = await fetch(url); if (r.ok) return await r.text(); } catch {} }
+  if (!blocksDirect) { try { const r = await fetch(url, { signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.text(); } catch {} }
   const P = proxyBase();
   if (!P && location.protocol === 'file:') throw new Error('To import by link, run “python serve.py” or set the link proxy address below');
   let r;
-  try { r = await fetch((P ? P + '/?url=' : '/proxy?url=') + encodeURIComponent(url)); }
+  try { r = await fetch((P ? P + '/?url=' : '/proxy?url=') + encodeURIComponent(url), { signal: AbortSignal.timeout(30000) }); }
   catch { throw new Error(P ? 'Couldn’t reach the link proxy — check its address below' : 'Couldn’t reach serve.py'); }
   const t = await r.text();
   if (!r.ok) throw new Error(!P && r.status === 404 && !/answered/.test(t) ? 'Link import needs a proxy: run “python serve.py”, or set the Cloudflare proxy address below' : t);
@@ -1140,9 +1180,15 @@ async function useSourceFiles(files) {
 async function useTargetFiles(files) {
   const { main, assets } = splitFiles(files);
   if (!main) { toast('Drop an .html, .htm, .tsx or .jsx file'); return; }
-  const text = await main.text();
-  setTarget({ name: main.name, text, kind: detectKind(text, main.name), assets, tokens: null });
-  if (state.model) { // already generated once: sample right away and switch to it
+  await useDesign(newDesign(await main.text(), main.name, assets));
+}
+async function useDesign(t) {
+  setTarget(t);
+  if (t.link && !state.model) {   // read now, so you can see it and any problem with the link
+    busy('Reading that page…');
+    try { await loadTarget(t); } finally { busy(null); }
+  }
+  else if (state.model) { // already generated once: sample right away and switch to it
     busy('Sampling the design…');
     try { await loadTarget(); await measureSource(); if (state.tgt.tokens) { state.mood = 'target'; renderChips(); state.styles = batch(12, 'target', true); state.varOf = null; setView('studio'); } else toast(state.tgt.error, 4000); }
     finally { busy(null); }
