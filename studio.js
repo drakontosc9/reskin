@@ -1850,12 +1850,12 @@ function renderEditorWs() {
   const railKey = JSON.stringify(comps.list, (k, v) => k[0] === '_' || k === 'tokens' ? undefined : v), freshRail = $('wsAdd')._key !== railKey;
   if (freshRail) $('wsAdd').innerHTML = `
         <form class="st-add" id="stAdd">
-          <input id="stAddIn" placeholder="Paste a link, code or install command (all files at once is fine) — uiverse, 21st.dev, React Bits, MUI…" autocomplete="off">
+          <input id="stAddIn" placeholder="Paste a component’s or library’s link, code or an install command — uiverse, 21st.dev, React Bits, MUI…" autocomplete="off">
           <div class="bx-row"><button class="primary" id="stAddGo" type="submit">Add</button><button class="ghost" type="button" id="stAddFile">Upload a file</button></div>
           <p class="st-muted">Or drop a file — or drag a component’s link from another tab — straight onto your page.</p>
           ${adoptBox('stAdopt')}
         </form>
-        <div id="stAsk"></div>
+        <div id="stAsk"></div><div id="stLibs"></div>
         <div class="st-chips" id="stRail">${comps.list.length ? '' : '<div class="bx-empty">No components yet. Paste a link above to add your first.</div>'}</div>`;
   $('wsAdd')._key = railKey;
   $('stAsk').innerHTML = `${S.swapFor ? `<div class="st-banner st-swapbar"><span>${ic('arrow-left-right')} Pick the component to swap in</span><button class="ghost" id="stSwapX" type="button">Cancel</button></div>`
@@ -1898,6 +1898,8 @@ function renderEditorWs() {
     el.classList.toggle('pickable', !!(S.swapFor || S.addAt)); el.classList.toggle('flash', S.flash === el.dataset.c); el.classList.toggle('armed', CARRY.id === el.dataset.c);
     el.title = S.swapFor ? 'Swap this one in' : S.addAt ? 'Add this one' : 'Drag it onto your page — or click it, then click where it should go';
   });
+  if (S.flash) LIBS.studio = '';   // the one that's just been added is in yours
+  paintStudioLibs();
   S.flash = null;
   if ($('stSwapX')) $('stSwapX').onclick = () => { S.swapFor = S.addAt = null; renderEditorWs(); };
   const addPasted = async v => {
@@ -2130,7 +2132,14 @@ async function importDropped(files, text) {
     if (!items.length && text && !/^reskin-component:/.test(text)) {
       const first = text.split(/\s+/)[0], got = await importInstall(text);
       if (got) items.push(...got);
-      else if (/^https?:\/\//.test(first) || /^(www\.)?(uiverse\.io|21st\.dev|mui\.com|reactbits\.dev)\//.test(first)) { toast('Fetching the component…', 2500); items.push(...await importByLink(first)); }
+      else if (/^https?:\/\//.test(first) || (first === text && /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(text) && !/^[\w-]+\.(tsx?|jsx?|html?|css)$/i.test(text))) { toast('Fetching the component…', 2500);
+        try { items.push(...await importByLink(first)); }
+        catch (e) {   // not one component: a whole library, then
+          if (!await addLibrary(first)) return null;
+          if (state.view === 'studio') { if ($('stAddIn')) $('stAddIn').value = ''; renderEditorWs(); } else if (state.view === 'library') renderLibrary();
+          return null;
+        }
+      }
       else if (/[<{]|^\s*(import|export|const|function|\/\/)/.test(text)) { text = mergePastedFiles(parseInstall(text).rest.trim()); const kind = detectKind(text); items.push({ name: guessCompName(text, kind), source: 'pasted', kind, code: text }); }
     }
     if (!items.length) { if (text || (files && files.length)) toast('That isn’t a component Reskin can use — try a link, code, an .html/.tsx file or a picture', 4500); return null; }
@@ -2169,8 +2178,9 @@ function startCarry(c, x, y, opts) {
   document.body.appendChild(h); setTimeout(() => h.classList.add('fade'), 6000);
   carryListen();
 }
+const carried = () => compById(CARRY.id) || libPeek(CARRY.id);   // a library's component isn't one of yours until it's placed
 function carryListen() {
-  stPost({ rkNavish: isNavish(compById(CARRY.id)) });
+  stPost({ rkNavish: isNavish(carried()) });
   addEventListener('blur', carryBlur); addEventListener('pointercancel', carryPCancel, true);
   addEventListener('pointerdown', carryDown, true);
   addEventListener('pointermove', carryMove, true); addEventListener('pointerup', carryUp, true);
@@ -2209,7 +2219,7 @@ function carryUp(e) {
     }
     carryMove(e); e.stopPropagation(); eatAppClick();
   }
-  if (CARRY.bar) { const id = CARRY.id; stPost({ rkCarry: null }); S.drag = null; endCarry(); return setAppBar(id); }
+  if (CARRY.bar) { const id = CARRY.id; stPost({ rkCarry: null }); S.drag = null; endCarry(); libReal(id).then(x => x && setAppBar(x)); return; }
   if (CARRY.at) {
     CARRY.scroll = 0; clearInterval(CARRY.iv); CARRY.drop = CARRY.at;
     if (CARRY.ghost) CARRY.ghost.classList.add('landing');
@@ -2291,7 +2301,7 @@ addEventListener('message', e => {
   if (d.rkSecDo) { secDo(d.rkSecDo.id, d.rkSecDo.action); return; }
   if (d.rkHist) { histGo(d.rkHist); return; }
   if (d.rkReady) {   // a fresh stage (after a tab switch or a re-render): pick up where the carry is
-    if (CARRY.id) { CARRY.ready = true; stPost({ rkNavish: isNavish(compById(CARRY.id)) }); if (CARRY.drop) stPost({ rkCarryDrop: CARRY.drop }); else if (CARRY.at) stPost({ rkCarry: CARRY.at }); }
+    if (CARRY.id) { CARRY.ready = true; stPost({ rkNavish: isNavish(carried()) }); if (CARRY.drop) stPost({ rkCarryDrop: CARRY.drop }); else if (CARRY.at) stPost({ rkCarry: CARRY.at }); }
     return;
   }
   if (d.rkMove) { moveEdit(d.rkMove.editId, d.rkMove.drop); return; }
@@ -2300,7 +2310,12 @@ addEventListener('message', e => {
   if ('rkDrop' in d) {
     const it = d.rkDrop; let compId = S.drag; S.drag = null;
     if (d.carried) { endCarry(); if (!it) { toast('Drop it on a button, next to something, or between two sections'); return; } }
-    (async () => { if (!compId) compId = await importDropped(d.files, d.text); if (compId) placeComp(compId, it); })();
+    const here = () => (B.project ? B.project.id : '') + '|' + (B.project && B.project.pageId || 'home'), was = here();
+    (async () => {
+      compId = compId ? await libReal(compId) : await importDropped(d.files, d.text);
+      if (compId && here() !== was) return toast(`“${compById(compId).name}” is in your components: you’d gone to another page, so it wasn’t placed`, 5000);
+      if (compId) placeComp(compId, it);
+    })();
     return;
   }
   if (d.rkTool) {

@@ -614,3 +614,34 @@ body.sec-moving,body.sec-moving *{cursor:grabbing!important;user-select:none}
 .wi-check{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13.5px}
 .ctx{max-height:calc(100vh - 16px);overflow:auto}
 @media (max-width:560px){.wi-flow{grid-template-columns:1fr}.wi-node+.wi-node::before{content:"↓";right:50%;top:-13px;margin-right:-13px}.wi-item{flex-wrap:wrap}}
+
+/* component libraries (libraries.js) */
+.lb-nav{margin:12px 10px 4px;font-size:12px;font-weight:600;color:var(--muted)}
+#libBrowse[hidden],#libComps[hidden],#stRail[hidden]{display:none}
+#libBrowse{min-width:0}
+.lb-h h3{margin:0 0 2px;font-size:20px}
+.lb-h .found{margin:4px 0;overflow-wrap:anywhere}
+.lb-h [data-lib-kept]{margin-left:6px;font-variant-numeric:tabular-nums}
+.lb-find,.lb-pick{display:flex;gap:8px;margin:10px 0}
+.lb-find input,.lb-find select,.lb-pick select{height:36px;min-width:0;box-sizing:border-box;font:inherit;font-size:13.5px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
+.lb-find input,.lb-pick select{flex:1}
+.lb-find button,.lb-pick button,.lb-more{flex:none;display:inline-flex;align-items:center;gap:6px}
+#stLibs{padding:0 10px}#stLibs .st-chips{padding:0}#stLibs .lb-find{flex-wrap:wrap}#stLibs .lb-find>*{flex:1 1 110px}
+.lb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;margin-top:14px}
+.lb-more{margin:14px auto;display:flex}.lb-more[hidden]{display:none}
+.lb{position:relative}
+.lb .th{background:#fff}
+.lb .th.wait{background:linear-gradient(100deg,var(--chip) 40%,var(--panel) 50%,var(--chip) 60%) 0 0/300% 100%;animation:lbWait 1.6s linear infinite}
+@keyframes lbWait{from{background-position:100% 0}to{background-position:0 0}}
+@media (prefers-reduced-motion:reduce){.lb .th.wait{animation:none}}
+.lb-no{position:absolute;inset:0;display:grid!important;place-items:center;padding:0!important;color:#6f6a63;font-size:12px;font-weight:500}
+.lb-save{display:flex;align-items:center;justify-content:center;gap:5px;width:calc(100% - 12px);margin:0 6px 6px;height:30px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.lb-save:hover:enabled{border-color:var(--ink)}.lb-save:disabled{color:var(--muted);cursor:default}.lb-save svg{width:13px;height:13px}
+.lb-dlg{width:min(540px,94vw)}
+.lb-dir{display:grid;gap:4px;max-height:38vh;overflow:auto;margin:12px 0}.lb-dir:empty{display:none}
+.lb-dir button{display:grid;gap:2px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.lb-dir button:hover,.lb-dir button:focus-visible{border-color:var(--accent)}
+.lb-dir b{font-size:13.5px}.lb-dir small{color:var(--muted);font-size:12px}
+@media (max-width:700px){.lb-find{flex-wrap:wrap}.lb-find input{flex:1 1 100%}}
+/* readable on any page style Reskin is wearing */
+.signin:is(.lb-dlg,.wire) .si-err{color:var(--ink)!important}

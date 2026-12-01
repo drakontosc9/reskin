@@ -2436,10 +2436,20 @@ function joinFiles(parts) {
   });
   const head = [];
   side.forEach(s => head.push(`import '${s}';`));
+  const bound = new Set(), first = n => (bound.has(n) ? false : !!bound.add(n));   // two packages with the same name in them (cn): the first one is used
   mods.forEach((e, s) => {
-    e.types.forEach(t => head.push(t));
-    const defs = [...e.def], named = [...e.named].filter((n, i, a) => a.indexOf(n) === i);
-    e.ns.forEach(n => head.push(`import * as ${n} from '${s}';`));
+    // the same name from the same place, for its types in one file and for real in another: the real one does both
+    const real = new Set([...e.def, ...e.ns, ...[...e.named].map(n => n.replace(/^type\s+/, '').split(/\s+as\s+/).pop())]), typed = new Set();
+    e.types.forEach(t => {
+      const one = /^import\s+type\s+(?:\*\s+as\s+)?([\w$]+)\s+from/.exec(t), set = /^import\s+type\s+\{([\s\S]*?)\}\s+from/.exec(t);
+      if (one) { if (!real.has(one[1]) && !typed.has(one[1])) { typed.add(one[1]); head.push(t); } return; }
+      if (!set) return head.push(t);
+      const left = set[1].split(',').map(n => n.trim()).filter(n => { const k = n.split(/\s+as\s+/).pop(); if (!n || real.has(k) || typed.has(k)) return false; typed.add(k); return true; });
+      if (left.length) head.push(`import type { ${left.join(', ')} } from '${s}';`);
+    });
+    e.ns.forEach(n => e.def.delete(n));   // `import React` and `import * as React`: one of them
+    const spaces = [...e.ns].filter(first), defs = [...e.def].filter(first), named = [...e.named].filter(n => first(n.replace(/^type\s+/, '').split(/\s+as\s+/).pop()));
+    spaces.forEach(n => head.push(`import * as ${n} from '${s}';`));
     if (defs.length || named.length) head.push(`import ${[defs[0], named.length ? `{ ${named.join(', ')} }` : ''].filter(Boolean).join(', ')} from '${s}';`);
     defs.slice(1).forEach(d => head.push(`import ${d} from '${s}';`));
   });

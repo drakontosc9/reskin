@@ -377,7 +377,8 @@ function renderCats() {
   if (LIB.cat !== 'all' && !counts[LIB.cat]) LIB.cat = 'all';
   nav.innerHTML = `<button data-cat="all" class="${LIB.cat === 'all' ? 'on' : ''}"><i>${ic('layout-grid')}</i><span>All components</span><small>${pool.length}</small></button>` +
     CATS.filter(k => counts[k[0]]).map(([k, n, g]) => `<button data-cat="${k}" class="${LIB.cat === k ? 'on' : ''}"><i>${g}</i><span>${esc(n)}</span><small>${counts[k]}</small></button>`).join('');
-  nav.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { LIB.cat = b.dataset.cat; renderComps(); });
+  nav.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { LIB.cat = b.dataset.cat; LIBS.open = null; renderComps(); });
+  paintLibNav(nav);
 }
 
 /* ------------------------------------------------------------------ 3. ⚙ page settings sheet */
@@ -610,7 +611,7 @@ function literal(v) {
   if (v === 'true' || v === 'false') return { t: 'boolean', v: v === 'true' };
   return null;
 }
-const PP_V = 3;
+const PP_V = 4;
 function parseProps(c) {
   if (c.kind !== 'tsx') return null;
   // cached with the parser's version: when the parser learns something new, saved components are read again
@@ -632,8 +633,9 @@ function parseProps(c) {
       props.push({ name: mm[1], def: mm[2] != null ? literal(mm[2]) : null, raw: mm[2] });
     });
     const typed = /^\s*:\s*([A-Z]\w*)/.exec(code.slice(close + 1, close + 120)) || /(?:forwardRef|memo)\s*<[^,>]+,\s*([A-Z]\w*)/.exec(m[0]);   // ({ … }: Props) or forwardRef<El, Props>
+    const its = /^\s*:\s*\{/.exec(code.slice(close + 1, close + 40)), from = its ? close + its[0].length : -1, to = its ? matchBrace(code, from) : -1;   // ({ … }: { … }), typed in place
     const inner = code.slice(open + 1, close), kids = /(^|[,{\s])children\b/.test(inner) || /\.\.\.\w+/.test(inner);
-    if (props.length || kids) found.push({ name, props, type: typed ? typed[1] : null, kids });
+    if (props.length || kids) found.push({ name, props, type: typed ? typed[1] : null, inline: to > 0 ? code.slice(from + 1, to) : null, kids });
   }
   // settings written other ways: `function Lens(props)` unpacked inside (`const { blur = 8 } = props`, `props.blur ?? 8`),
   // a defaults object merged in (`{ ...DEFAULTS, ...props }`), or `Lens.defaultProps = { … }`
@@ -695,7 +697,8 @@ function parseProps(c) {
     return f;
   }).filter(Boolean);
   // shows what you put inside it (a button's words): give it words, or it renders empty
-  const kids = main.kids && (/\{\s*children\s*\}|\{\.\.\.\w+\}/.test(code));
+  // (passing its settings on to an <input> doesn't count: that can't have anything inside)
+  const kids = main.kids && (/\{\s*children\s*\}/.test(code) || (/\{\.\.\.\w+\}/.test(code) && !/<(?:\w+\.)?(?:input|textarea|select|img|hr|br)\b/i.test(code)));
   const res = { main: main.name, fields, seed, samples: sampleProps(code, main), kids };
   c._pp = { code: c.code, v: PP_V, res };
   return res;
@@ -720,14 +723,14 @@ function mountFor(c, extra) {
   P.fields.forEach(f => {
     if (f.name in props || f.def !== undefined) return;
     if (f.type === 'image') props[f.name] = placeholderImage();
-    else if (f.type === 'text' && (!TY[f.name] || /^string\b/.test(TY[f.name]))) props[f.name] = f.label;   // a number setting never gets words
+    else if (f.type === 'text' && (!TY[f.name] || /^string\s*(\||$)/.test(TY[f.name]))) props[f.name] = f.label;   // a number setting never gets words
   });
   return Object.keys(props).length ? { name: P.main, props } : null;
 }
 // Sample values for required settings, read from the component's TypeScript types: `links: CompassNavLink[]` with
 // { label, href, angle } becomes a few real-looking links — your site's menu when it has one.
 function sampleProps(code, main) {
-  if (!main || !main.type) return {};
+  if (!main || !(main.type || main.inline)) return {};
   const body = name => {
     const m = new RegExp(`(?:interface\\s+${name}\\b[^{]*|type\\s+${name}\\s*=\\s*)\\{`).exec(code); if (!m) return null;
     const open = m.index + m[0].length - 1, close = matchBrace(code, open); return close > 0 ? code.slice(open + 1, close) : null;
@@ -735,14 +738,16 @@ function sampleProps(code, main) {
   const fieldsOf = txt => {
     const out = []; if (!txt) return out;
     txt = txt.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-    splitTop(txt.replace(/;/g, ',').replace(/\n/g, ',')).forEach(part => { const m = /^\s*(?:readonly\s+)?([A-Za-z_$][\w$]*)(\?)?\s*:\s*([\s\S]+)$/.exec(part); if (m) out.push({ name: m[1], opt: !!m[2], type: m[3].trim() }); });
+    // a comma inside Record<string, …> isn't between two settings
+    splitTop(txt.replace(/<[^<>]*>/g, g => g.replace(/,/g, ' ')).replace(/;/g, ',').replace(/\n/g, ',')).forEach(part => { const m = /^\s*(?:readonly\s+)?([A-Za-z_$][\w$]*)(\?)?\s*:\s*([\s\S]+)$/.exec(part); if (m) out.push({ name: m[1], opt: !!m[2], type: m[3].trim() }); });
     return out;
   };
-  const own = fieldsOf(body(main.type)), defaults = new Set(main.props.filter(p => p.def != null || p.raw != null).map(p => p.name));
+  const own = fieldsOf(main.type ? body(main.type) : main.inline), defaults = new Set(main.props.filter(p => p.def != null || p.raw != null).map(p => p.name));
   const LINKY = /^(label|title|name|text)$/i, HREF = /^(href|url|link|to|path)$/i;
   const value = (f, i, n, nav) => {
     const k = f.name, t = f.type;
     if (/\[\]$|^Array</.test(t)) return undefined;
+    if (/^(React\.)?ReactNode\b/.test(t)) return /icon/i.test(k) ? undefined : LINKY.test(k) ? (nav ? nav.text : `Item ${i + 1}`) : 'A short line about this item.';
     if (/^(number|bigint)\b/.test(t)) return /angle|deg|bearing|rotation|heading/i.test(k) ? Math.round(i * 360 / Math.max(n, 1)) : /index|order|position/i.test(k) ? i : i + 1;
     if (/^boolean\b/.test(t)) return i === 0 && /active|selected|current|open/i.test(k);
     if (/^string\b|^['"]/.test(t) || !/[A-Z(<{]/.test(t[0])) {
@@ -761,11 +766,15 @@ function sampleProps(code, main) {
   const fn = () => {
     const out = {}, missing = [], nav = typeof state !== 'undefined' && state.model && state.model.nav && state.model.nav.length >= 2 ? state.model.nav.slice(0, 8) : null;
     Object.defineProperty(out, '__missing', { value: missing });   // not a prop: required settings no sample could fill
+    const LIST = /^(?:readonly\s+)?(?:([A-Z]\w*)|(\{[\s\S]*\})|(string|number))\[\]$|^Array<(?:([A-Z]\w*)|(\{[\s\S]*\})|(string|number))>$/;
+    // nothing it must have, but it can show a list: without one it shows nothing
+    const must = own.some(f => !f.opt && !defaults.has(f.name)), only = must ? null : own.find(f => f.opt && !defaults.has(f.name) && LIST.test(f.type));
     own.forEach(f => {
-      if (f.opt || defaults.has(f.name) || SKIP_PROPS.test(f.name)) return;
-      const arr = /^(?:readonly\s+)?([A-Z]\w*)\[\]$|^Array<([A-Z]\w*)>$/.exec(f.type);
-      if (arr) {
-        const item = fieldsOf(body(arr[1] || arr[2])); if (!item.length) return;
+      if ((f.opt && f !== only) || defaults.has(f.name) || SKIP_PROPS.test(f.name)) return;
+      const arr = LIST.exec(f.type), named = arr && (arr[1] || arr[4]), inPlace = arr && (arr[2] || arr[5]), plain = arr && (arr[3] || arr[6]);
+      if (plain) out[f.name] = plain === 'number' ? [12, 28, 19, 34, 26] : nav ? nav.slice(0, 5).map(x => x.text) : ['First', 'Second', 'Third'];
+      else if (arr) {
+        const item = fieldsOf(named ? body(named) : inPlace.slice(1, -1)); if (!item.length) return;
         // an item needs something Reskin can't make up (an icon component, a function): half-made items would crash it,
         // so leave the list to the component's own demo
         if (item.some(x => !x.opt && value(x, 0, 1, nav ? nav[0] : null) === undefined)) { missing.push(f.name); return; }
@@ -775,6 +784,12 @@ function sampleProps(code, main) {
       } else {
         const v = value(f, 0, 1, null); if (v !== undefined) out[f.name] = v;
       }
+    });
+    // a table's rows: one value for each of its columns
+    own.forEach(f => {
+      if (f.opt || f.name in out || !/^(?:Record<string\s[\s\S]*>\[\]|Array<Record<string\s[\s\S]*>>)$/.test(f.type)) return;
+      const cols = Object.values(out).find(v => Array.isArray(v) && v.length && v[0] && typeof v[0].key === 'string');
+      if (cols) out[f.name] = [1, 2, 3].map(n => Object.fromEntries(cols.map(c => [c.key, `${c.label || c.key} ${n}`]))); else missing.push(f.name);
     });
     return out;
   };

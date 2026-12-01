@@ -651,12 +651,15 @@ function parseInstall(text) {
 // Packages components use, but which show nothing on their own
 const HELPER_PKGS = /^(react|react-dom|next|motion|framer-motion|gsap|@gsap\/react|clsx|tailwind-merge|class-variance-authority|lucide-react|tailwindcss.*|@types\/.*|typescript|three|@react-three\/.*|@radix-ui\/.*|radix-ui|react-hook-form|zod)$/;
 let regList = null;   // shadcn's list of registries (1.2 MB): only fetched for an @registry/name
+async function registryDirectory() {
+  if (!regList) regList = JSON.parse(await siteText('https://raw.githubusercontent.com/shadcn-ui/ui/main/apps/v4/registry/directory.json')).filter(r => r && typeof r.name === 'string' && typeof r.url === 'string');
+  return regList;
+}
 async function addToUrl(name) {
   if (/^https?:/.test(name)) return name;
   const [, ns, item] = /^(?:(@[\w-]+)\/)?([\w-]+)$/.exec(name);
   if (!ns || ns === '@shadcn') return `https://ui.shadcn.com/r/styles/new-york-v4/${item}.json`;
-  if (!regList) regList = JSON.parse(await siteText('https://raw.githubusercontent.com/shadcn-ui/ui/main/apps/v4/registry/directory.json'));
-  const reg = regList.find(r => r.name === ns);
+  const reg = (await registryDirectory()).find(r => r.name === ns);
   if (!reg || !/^https:\/\//.test(reg.url)) throw new Error(`“${ns}” isn’t in shadcn’s list of registries. Paste the link to the component instead.`);
   return reg.url.replace('{name}', item).replace('{style}', 'new-york-v4');
 }
@@ -904,7 +907,7 @@ function renderComps() {
   const shown = comps.list.filter(c => comps.filter === 'All' || c.collection === comps.filter);
   box.innerHTML = `
     <div class="cadd" id="cAdd">
-      <input id="cLink" placeholder="Paste a link or an install command — uiverse.io/…, 21st.dev/…, npx shadcn add …">
+      <input id="cLink" placeholder="Paste a component’s link, a whole library’s link or an install command — uiverse.io/…, 21st.dev/…, npx shadcn add …">
       <select id="cColl" title="Save into collection">${colls.map(n => `<option ${n === (comps.filter !== 'All' ? comps.filter : 'My kit') ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">+ New collection…</option></select>
       <button class="primary" id="cAddLink">${comps.busy ? '<span class="spin"></span>Fetching…' : 'Add'}</button>
       <button class="ghost" id="cPasteBtn">Paste code</button>
@@ -941,7 +944,12 @@ function renderComps() {
     const v = $('cLink').value.trim(); if (!v || comps.busy) return;
     comps.busy = true; const coll = $('cColl').value; renderComps(); $('cColl').value = coll;
     try { const items = (await importInstall(v)) || await importByLink(v); comps.busy = false; renderComps(); $('cColl').value = coll; addComps(items); }
-    catch (e) { comps.busy = false; renderComps(); $('cLink').value = v; toast(e.message, 5000); }
+    catch (e) {
+      comps.busy = false; renderComps(); $('cLink').value = v;
+      // not one component: a whole library, then
+      if (/\s/.test(v)) return toast(e.message, 5000);
+      try { if (await addLibrary(v)) { $('cLink').value = ''; renderLibrary(); } } catch (e2) { toast(e2.message, 7000); }
+    }
   };
   $('cLink').onkeydown = e => { if (e.key === 'Enter') $('cAddLink').click(); };
   $('cProxy').onchange = e => { const v = e.target.value.trim(); store.set('reskin.proxy', v === DEFAULT_PROXY ? '' : v); toast(v ? 'Link proxy saved' : 'Using the built-in proxy'); };
