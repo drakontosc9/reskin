@@ -38,6 +38,7 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 | `builder.js`, `builder.css` | component page; `composeDoc` builds the finished page |
 | `studio.js`, `studio.css` | Studio stage: drag-and-drop with live preview, placing + Undo, hover toolbar, filmstrip; the in-page runtime |
 | `shell.js` | the three tabs, Library, ⚙ sheet, the app wearing your style, grab-from-a-page, icon zips |
+| `publish-demo.py` | publishes the last commit to the demo site (its own address, no accounts), never to the live one |
 | `serve.py` | local server + link-import proxy |
 | `land.js`, `land.css` | Reskin's landing page (the tool itself is at `#start`) |
 | `cloud.js`, `config.js` | optional Supabase accounts and sync |
