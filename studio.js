@@ -114,7 +114,7 @@ function __rkElem(D) {
       if (Math.abs(q.left - x0) < 3 && Math.abs(q.top - y0) < 3 && Math.abs(q.right - x1) < 3 && Math.abs(q.bottom - y1) < 3) { if (opaque(all[j])) { BG = null; stage.forEach(function (x) { x.style.setProperty('background', 'transparent', 'important'); }); } break; }
     }
     // in a pop-up there's only the component: what it sat on becomes the colour the page is dimmed with, so it still reads
-    if (POP) { if (BG) { POPBG = BG; stage.forEach(function (x) { x.style.setProperty('background', 'transparent', 'important'); }); } BG = POPBG; }
+    if (POP) { if (BG) { POPBG = BG; stage.forEach(function (x) { x.style.setProperty('background', 'transparent', 'important'); }); } BG = POPBG || darkWords(); }
     return { x: Math.floor(x0 + scrollX), y: Math.floor(y0 + scrollY), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0), full: (x1 - x0) >= vw * 0.85 && (y1 - y0) >= vh * 0.6 };
   }
   // the colour the component sits on, if it brings its own (a dark card UI on a black page); null = see-through
@@ -123,6 +123,26 @@ function __rkElem(D) {
     if (!el) return null; var c = getComputedStyle(el), m = /rgba?\(([^)]+)\)/.exec(c.backgroundColor);
     if (c.backgroundImage && c.backgroundImage !== 'none') return c.backgroundImage.indexOf('gradient') >= 0 ? c.backgroundImage : null;
     if (!m) return null; var a = m[1].split(','); return a.length < 4 || +a[3] > 0.5 ? c.backgroundColor : null;
+  }
+  // any colour as [r, g, b, a], however it's written (Tailwind 4 uses oklch)
+  var INK = null, INKS = {};
+  function rgba(c) {
+    if (INKS[c]) return INKS[c];
+    INK = INK || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    INK.clearRect(0, 0, 1, 1); INK.fillStyle = c; INK.fillRect(0, 0, 1, 1);
+    return INKS[c] = INK.getImageData(0, 0, 1, 1).data;
+  }
+  // in a pop-up, with nothing behind its words: white if most are dark (they'd be lost on the dimmed page), else null
+  function darkWords() {
+    var dark = 0, light = 0, w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), n;
+    while ((n = w.nextNode())) {
+      var len = n.nodeValue.trim().length, el = n.parentElement; if (!len || !el.getClientRects().length) continue;
+      var c = rgba(getComputedStyle(el).color), on = false; if (c[3] < 100) continue;
+      for (; el && !on; el = el.parentElement) { var cs = getComputedStyle(el); on = cs.backgroundImage !== 'none' || rgba(cs.backgroundColor)[3] > 127; }
+      if (on) continue;
+      if (c[0] * .3 + c[1] * .59 + c[2] * .11 < 128) dark += len; else light += len;
+    }
+    return dark > light ? '#fff' : null;
   }
   // nothing of its own to see: no colour, border, shadow, words or media — only holds other things
   function bare(el) {
@@ -679,7 +699,7 @@ function __rkStudio(EDITS, MODE, IC) {
       k.s = Math.min(1, (innerWidth - 16) / pw, (innerHeight - 16) / ph); fit(k);
       k.tile.style.width = Math.round(pw * k.s) + 'px'; k.tile.style.height = Math.round(ph * k.s) + 'px';
       k.f.style.left = Math.round((room - d.box.x) * k.s) + 'px'; k.f.style.top = Math.round((room - d.box.y) * k.s) + 'px';
-      if (d.bg && k.over) k.over.style.background = /gradient/.test(d.bg) ? d.bg : 'color-mix(in srgb,' + d.bg + ' 86%,transparent)';
+      if (k.over) k.over.style.background = !d.bg ? '' : /gradient/.test(d.bg) ? d.bg : 'color-mix(in srgb,' + d.bg + ' 86%,transparent)';
       if (k.over) k.over.classList.add('rk-up');
       return;
     }
