@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Listening room (part of Reskin’s demo)</title>
+<style>
+  :root{color-scheme:light;--ink:#12213f;--blue:#2440e0}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px;background:#fff;color:var(--ink);font:15px/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:20px}
+  h1{font-size:20px;letter-spacing:-.04em;margin:0}
+  header span{color:#4f5b76}
+  fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:0 0 20px;padding:0;border:0}
+  legend{padding:0;margin-bottom:8px;font-weight:700}
+  .slot{position:relative;display:block;border:1px solid #9aa5bd;padding:10px;cursor:pointer}
+  .slot input{position:absolute;opacity:0;inset:0}
+  .slot b,.slot small{display:block}
+  .slot small{color:#4f5b76}
+  .slot:hover{border-color:var(--blue)}
+  .slot:has(:checked){background:var(--blue);border-color:var(--blue);color:#fff}
+  .slot:has(:checked) small{color:#fff}
+  .slot:has(:focus-visible),button:focus-visible{outline:3px solid #7f90ff;outline-offset:2px}
+  button{border:0;background:var(--ink);color:#fff;padding:12px 20px;font:inherit;font-weight:700;cursor:pointer}
+  button:hover{background:var(--blue)}
+</style>
+</head>
+<body>
+<header><h1>Listening room</h1><span>Saturday</span></header>
+<fieldset class="slots-card">
+  <legend>Choose a time</legend>
+  <label class="slot"><input type="radio" name="time"><b>10:30</b><small>4 seats</small></label>
+  <label class="slot"><input type="radio" name="time" checked><b>12:00</b><small>2 seats</small></label>
+  <label class="slot"><input type="radio" name="time"><b>2:30</b><small>6 seats</small></label>
+  <label class="slot"><input type="radio" name="time"><b>4:00</b><small>1 seat</small></label>
+</fieldset>
+<button type="button">Hold my seat</button>
+<script src="part.js"></script>
+<script>
+  // the demo around this page starts and stops its picker, and is told what it picks
+  let set = null;
+  addEventListener('message', e => {
+    if (parent === window || e.source !== parent || e.origin !== location.origin || !e.data || typeof e.data.demoPick !== 'boolean') return;
+    set = set || __rkPicker(m => parent.postMessage({ demoPicked: 'rkPartSaved' in m ? { part: m.rkPartSaved } : m.rkPickEnd ? { end: true } : null }, location.origin));
+    set(e.data.demoPick);
+    if (e.data.demoPick) focus();
+  });
+</script>
+</body>
+</html>

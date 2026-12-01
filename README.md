@@ -26,6 +26,7 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 | File | What it is |
 |---|---|
 | `index.html` | the page and its styles |
+| `demo.html`, `demo.js`, `demo-inner.html` | a made-up shop to try the extension's picker on (`part.js`); nothing is saved |
 | `extension.html`, `reskin-extension.zip` | the extension's download page, and the download |
 | `ideas.html` | Great ideas (linked in the footer): sites to get UI from, and how to bring it in |
 | `info.css` | the styles `extension.html` and `ideas.html` share |
