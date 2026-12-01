@@ -151,7 +151,7 @@ function __rkPicker(send) {
     var st = document.createElement('style'); st.setAttribute('data-rk-ui', '');
     st.textContent = '.rk-pick-box{position:fixed;z-index:2147483646;pointer-events:none;outline:2px solid #ff5b37;outline-offset:1px;background:rgba(255,91,55,.08);border-radius:3px;transition:all .08s ease-out;display:none}' +
       '.rk-pick-lab{position:fixed;z-index:2147483647;pointer-events:none;font:600 12px/1.2 system-ui,sans-serif;background:#ff5b37;color:#fff;padding:5px 8px;border-radius:6px;white-space:nowrap;display:none;box-shadow:0 2px 8px rgba(0,0,0,.2)}.rk-pick-lab small{font-weight:400;opacity:.85;margin-left:6px}' +
-      'html.rk-picking,html.rk-picking *{cursor:copy!important}';
+      'html.rk-picking,html.rk-picking *{cursor:copy!important}' + (send ? 'html.rk-picking :is(iframe,frame){pointer-events:none!important}' : '');
     document.head.appendChild(st);
     box = document.createElement('div'); box.className = 'rk-pick-box'; box.setAttribute('data-rk-ui', '');
     lab = document.createElement('div'); lab.className = 'rk-pick-lab'; lab.setAttribute('data-rk-ui', '');
@@ -176,8 +176,23 @@ function __rkPicker(send) {
   function what(n) {
     var t = n.tagName.toLowerCase(), c = typeof n.className === 'string' ? n.className : '';
     var k = /^(header|nav)$/.test(t) ? 'Navigation' : t === 'footer' ? 'Footer' : /^h[1-6]$/.test(t) ? 'Heading' : t === 'button' || /btn|button/.test(c) ? 'Button' : t === 'img' || t === 'svg' || t === 'picture' ? 'Picture' : t === 'form' ? 'Form' : /card/.test(c) || t === 'article' ? 'Card' : t === 'p' ? 'Text' : t === 'a' ? 'Link' : t === 'li' ? 'Item' : t === 'ul' || t === 'ol' ? 'List' : t === 'section' || n.getBoundingClientRect().width > innerWidth * 0.9 ? 'Section' : 'Part';
+    if (isFrame(n)) return 'A page inside this one<small>click to pick inside it · ↑ bigger</small>';
     var r = n.getBoundingClientRect();
     return k + '<small>' + Math.round(r.width) + ' × ' + Math.round(r.height) + ' · click to save · ↑ bigger · ↓ smaller</small>';
+  }
+  // A page inside this one (only the extension can go in). It would take the pointer for itself, so it can't while
+  // picking: it's looked up instead.
+  var isFrame = function (n) { return !!send && !!n && /^I?FRAME$/.test(n.tagName); };
+  function frameAt(x, y) {
+    if (!send) return null;
+    var over = [].some.call(document.querySelectorAll('iframe,frame'), function (f) { var r = f.getBoundingClientRect(); return r.width >= 24 && r.height >= 16 && x >= r.left && x < r.right && y >= r.top && y < r.bottom; });
+    if (!over) return null;
+    var c = document.documentElement.classList; c.remove('rk-picking'); var el = document.elementFromPoint(x, y); c.add('rk-picking');
+    return isFrame(el) ? el : null;
+  }
+  function take(n) {
+    if (isFrame(n)) return tell({ rkFrame: n });
+    try { tell({ rkPartSaved: __rkPart(n) }); } catch (err) { tell({ rkPartSaved: null, why: String(err && err.message || err) }); }
   }
   function show(n) {
     if (n) { inner = null; tell({ rkPickHere: true }); }
@@ -193,14 +208,14 @@ function __rkPicker(send) {
     if (!on) { show(null); stack = []; inner = null; }
     frames({ rkPick: on });
   }
-  document.addEventListener('mousemove', function (e) { if (!ON) return; stack = []; show(meaningful(e.target)); }, true);
+  document.addEventListener('mousemove', function (e) { if (!ON) return; stack = []; show(frameAt(e.clientX, e.clientY) || meaningful(e.target)); }, true);
   addEventListener('scroll', function () { if (ON && cur) show(cur); }, { passive: true });
   document.addEventListener('mouseleave', function () { if (ON) show(null); });
   ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick', 'submit'].forEach(function (k) { document.addEventListener(k, function (e) { if (ON) { e.preventDefault(); e.stopPropagation(); } }, true); });
   document.addEventListener('click', function (e) {
     if (!ON || (send && !e.isTrusted)) return; e.preventDefault(); e.stopPropagation();
-    var n = cur && cur.contains(e.target) ? cur : meaningful(e.target); if (!n) return;   // what you clicked (or the bigger part around it you chose with ↑)
-    try { tell({ rkPartSaved: __rkPart(n) }); } catch (err) { tell({ rkPartSaved: null, why: String(err && err.message || err) }); }
+    var f = frameAt(e.clientX, e.clientY), n = cur && cur.contains(f || e.target) ? cur : f || meaningful(e.target); if (!n) return;   // what you clicked (or the bigger part around it you chose with ↑)
+    take(n);
   }, true);
   document.addEventListener('keydown', function (e) {
     if (!ON || (send && !e.isTrusted)) return;
@@ -209,7 +224,7 @@ function __rkPicker(send) {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault();   // even with nothing bigger or smaller to pick, the page stays put
     if (e.key === 'ArrowUp' && cur && cur.parentElement && cur.parentElement !== document.body) { stack.push(cur); show(cur.parentElement); }
     if (e.key === 'ArrowDown' && stack.length) show(stack.pop());
-    if (e.key === 'Enter' && cur) { e.preventDefault(); tell({ rkPartSaved: __rkPart(cur) }); }
+    if (e.key === 'Enter' && cur) { e.preventDefault(); take(cur); }
   }, true);
   if (send) return set;
   addEventListener('message', function (e) {
