@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Great ideas — Reskin</title>
+<meta name="description" content="Sites to get UI from: buttons, cards, whole sections, motion and bold looks, and how to bring what you find into Reskin.">
+<link rel="icon" href="extension/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<script>
+  // the same night mode as index.html
+  try { var t = JSON.parse(localStorage.getItem('reskin.theme')); } catch (e) { t = null; }
+  document.documentElement.dataset.theme = t === 'dark' || t === 'light' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+</script>
+<link rel="stylesheet" href="info.css?v=20261130d">
+<style>
+  .intro{padding:56px 0 64px}
+  .intro .lead{margin:0}
+  .sites li{display:grid;grid-template-columns:1fr auto;gap:2px 20px;align-items:baseline;padding:18px 0;border-top:1px solid var(--line)}
+  .sites li:first-child{border-top:0;padding-top:0}
+  .sites a{font-size:18px;font-weight:600;text-decoration:none}
+  .sites a:hover{text-decoration:underline}
+  .sites a::after{content:"↗" / "";color:var(--muted);font-weight:400;margin-left:6px}
+  .sites small{color:var(--muted);font-size:13px}
+  .sites p{grid-column:1/-1;max-width:38em}
+  @media (max-width:820px){.intro{padding:28px 0 48px}}
+  @media (max-width:480px){.sites li{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <a class="logo" href="./"><i aria-hidden="true"></i>reskin</a>
+  <a href="./">Back to Reskin</a>
+</header>
+<main>
+  <div class="intro">
+    <h1>Great ideas, <em>ready to borrow.</em></h1>
+    <p class="lead">Sites to get UI from. Find a component you like, then bring it into Reskin and make it yours. Each link opens in a new tab.</p>
+  </div>
+
+  <section class="row" aria-labelledby="everyday">
+    <h2 id="everyday">Everyday pieces</h2>
+    <ul class="sites">
+      <li><a href="https://uiverse.io/elements" target="_blank" rel="noopener">Uiverse</a><small>CSS or Tailwind</small><p>Thousands of open-source elements made by its community.</p></li>
+      <li><a href="https://21st.dev/community/components" target="_blank" rel="noopener">21st.dev</a><small>React</small><p>Thousands of components shared by designers and developers.</p></li>
+      <li><a href="https://kilahui.vercel.app/" target="_blank" rel="noopener">KilahUI</a><small>HTML + Tailwind</small><p>Free and open source: buttons and cards, plus ready-made hero, pricing, login and error-page sections.</p></li>
+      <li><a href="https://www.hyperui.dev/" target="_blank" rel="noopener">HyperUI</a><small>Tailwind</small><p>Free, open-source components and templates, with dark mode and right-to-left support.</p></li>
+      <li><a href="https://ui.shadcn.com/docs/components" target="_blank" rel="noopener">shadcn/ui</a><small>React + Tailwind</small><p>The components that many of the other React sites here build on.</p></li>
+      <li><a href="https://mui.com/material-ui/all-components/" target="_blank" rel="noopener">Material UI</a><small>React</small><p>A full component set in Google’s Material Design style.</p></li>
+    </ul>
+  </section>
+
+  <section class="row" aria-labelledby="motion">
+    <h2 id="motion">Things that move</h2>
+    <ul class="sites">
+      <li><a href="https://reactbits.dev/" target="_blank" rel="noopener">React Bits</a><small>React</small><p>Free animated components, including backgrounds.</p></li>
+      <li><a href="https://magicui.design/docs/components" target="_blank" rel="noopener">Magic UI</a><small>React + Tailwind</small><p>More than 150 free, open-source animated components and effects.</p></li>
+      <li><a href="https://ui.aceternity.com/components" target="_blank" rel="noopener">Aceternity UI</a><small>React + Tailwind</small><p>Animated cards, hero sections and backgrounds. More than 200 are free.</p></li>
+      <li><a href="https://motion-primitives.com/docs" target="_blank" rel="noopener">Motion-Primitives</a><small>React + Tailwind</small><p>An open-source kit for animated interfaces.</p></li>
+      <li><a href="https://ui.nexvyn.dev/" target="_blank" rel="noopener">Nexvyn UI</a><small>React + Tailwind</small><p>Free, polished components with smooth motion.</p></li>
+    </ul>
+  </section>
+
+  <section class="row" aria-labelledby="bold">
+    <h2 id="bold">Bold looks</h2>
+    <ul class="sites">
+      <li><a href="https://brutalistic.vercel.app/" target="_blank" rel="noopener">Brutalistic</a><small>React + Tailwind</small><p>Open-source neobrutalist components: thick borders, hard shadows and bright colours.</p></li>
+      <li><a href="https://www.neobrutalism.dev/" target="_blank" rel="noopener">Neobrutalism components</a><small>React + Tailwind</small><p>A neobrutalist take on shadcn/ui.</p></li>
+    </ul>
+  </section>
+
+  <section class="row" aria-labelledby="apps">
+    <h2 id="apps">Ideas from apps</h2>
+    <ul class="sites">
+      <li><a href="https://flockui.vercel.app/components" target="_blank" rel="noopener">FlockUI</a><small>Flutter · look only</small><p>App components such as bottom sheets, steppers and toggles. They’re made for Flutter apps, so their code can’t be used in Reskin. Use them for inspiration.</p></li>
+    </ul>
+  </section>
+
+  <section class="row" aria-labelledby="bring">
+    <h2 id="bring">Bring one into Reskin</h2>
+    <ul>
+      <li><b>Paste its link</b><p>For Uiverse, 21st.dev and Material UI, copy the address of the component’s own page and paste it into your <strong>Library</strong> or <strong>Studio</strong>.</p></li>
+      <li><b>Paste its code</b><p>For other React sites, copy the component’s code, including any other files it needs, and paste it in. This keeps its movement and clicks, though some components may need changes to run.</p></li>
+      <li><b>Click it</b><p>For HTML + Tailwind sites, use the <a href="extension.html">browser extension</a>. Pasted HTML that relies on Tailwind loses its styles, but the extension saves them too. It doesn’t copy JavaScript or anything inside an embedded frame.</p></li>
+      <li><b>Check the licence</b><p>Each site has its own rules, and some also sell paid components. Check that you’re allowed to use a component before you publish it. Reskin isn’t connected to these sites.</p></li>
+    </ul>
+  </section>
+</main>
+<footer><nav aria-label="More from Reskin"><a href="ideas.html" aria-current="page">Great ideas</a><a href="extension.html">Browser extension</a></nav></footer>
+</body>
+</html>

@@ -26,6 +26,8 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 |---|---|
 | `index.html` | the page and its styles |
 | `extension.html`, `reskin-extension.zip` | the extension's download page, and the download |
+| `ideas.html` | Great ideas (linked in the footer): sites to get UI from, and how to bring it in |
+| `info.css` | the styles `extension.html` and `ideas.html` share |
 | `extension/` | the extension's source. After changing it, `part.js` or `config.js`, run `python extension/pack.py` |
 | `part.js` | copies a part of a page, and the picker to click one (used by `grab.js` and the extension) |
 | `storage.js` | where your work is kept (IndexedDB); reads it, then starts the rest |
