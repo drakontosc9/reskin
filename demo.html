@@ -46,7 +46,7 @@
   .buy button:hover{transform:translateY(-2px)}
 
   .more{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,3fr) minmax(0,5fr);border-block:2px solid var(--ink)}
-  .more>*{padding:28px clamp(16px,2.5vw,32px)}
+  .more section{padding:28px 32px}
   .more>*+*{border-left:2px solid var(--ink)}
   .more h2,.room h2{font-size:22px;letter-spacing:-.04em;margin:0 0 14px}
   .playing{background:var(--ink);color:#fff}
@@ -70,6 +70,7 @@
   @media (max-width:860px){
     .shop-nav{gap:18px}.shop-nav a{display:none}
     .front,.room,.more{grid-template-columns:1fr}
+    .more section{padding:28px 16px}
     .more>*+*{border-left:0;border-top:2px solid var(--ink)}
   }
 

@@ -54,7 +54,7 @@ html:not(.at-tool) .intro,html.at-tool .land,.intro[hidden]+.land{display:none}
 .land-cta{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:clamp(96px,19vh,176px);padding:20px clamp(24px,4vw,64px);border-radius:999px;
   background:var(--accent);color:#151413;text-decoration:none;font:400 clamp(30px,6vw,92px)/1 'Instrument Serif',Georgia,serif;letter-spacing:-.025em;transition:transform .35s var(--go),box-shadow .35s var(--go)}
 .land-cta svg{flex:none;width:.72em;height:.72em;transition:transform .35s var(--go)}
-.land-cta:hover{transform:translateY(-2px);box-shadow:0 24px 50px -26px var(--accent)}
+.land-cta:hover{transform:translateY(-2px);box-shadow:0 24px 50px -26px rgba(0,0,0,.5)}
 .land-cta:hover svg{transform:translateX(6px)}
 .land .land-cta:focus-visible{border-radius:999px}
 
@@ -96,6 +96,7 @@ html:not(.at-tool) .intro,html.at-tool .land,.intro[hidden]+.land{display:none}
 .land-faq:is([data-look=cards],[data-look=pills]) details{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:0 16px}
 .land-faq:is([data-look=cards],[data-look=pills]) details+details{margin-top:6px}
 .land-faq[data-look=pills] details{border-radius:26px;background:var(--chip);border-color:transparent}
+.land-faq[data-look=pills] details p{color:color-mix(in srgb,var(--ink) 80%,var(--chip))}
 .land-faq[data-look=serif] summary{font:400 22px/1.2 'Instrument Serif',Georgia,serif}
 .land-cta[data-look=ink]{background:var(--ink);color:var(--bg)}
 .land-cta[data-look=outline]{background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
