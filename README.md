@@ -64,8 +64,8 @@ Tests: `node --test`
 
 ## Link import proxy
 
-uiverse.io and 21st.dev block fetches from other websites, so link import goes through a tiny
-allow-listed proxy: `serve.py` locally, or the Cloudflare Worker in [`cloudflare-proxy/`](cloudflare-proxy/)
+Browsers don't let one website read another, so links are read through a small proxy that reads public
+https sites only, as plain text (never private addresses, and no cookies): `serve.py` locally, or the Cloudflare Worker in [`cloudflare-proxy/`](cloudflare-proxy/)
 when hosted (e.g. on GitHub Pages). To deploy your own:
 
 ```bash

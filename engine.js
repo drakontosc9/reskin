@@ -105,7 +105,9 @@ function dropUnseen(doc) {
 function ownAddress(doc) {
   const of = (sel, ...attrs) => { const e = doc.querySelector(sel); return e ? attrs.map(a => e.getAttribute(a)).find(Boolean) : ''; };
   const parse = v => { try { const u = new URL(v); return /^https?:$/.test(u.protocol) ? { host: u.host.replace(/^www\./, ''), path: u.pathname, href: u.href } : null; } catch { return null; } };
-  for (const v of [of('meta[name="savepage-url"]', 'content'), of('link[rel="canonical"]', 'data-savepage-href', 'href'), of('meta[property="og:url"]', 'content'), of('base[href]', 'href')]) { const u = v && parse(v); if (u) return u; }
+  // browsers write this at the top of a page they save
+  const note = [...doc.childNodes, ...(doc.documentElement ? doc.documentElement.childNodes : [])].filter(n => n.nodeType === 8).map(n => (/saved from url=\(\d+\)(\S+)/.exec(n.nodeValue) || [])[1]).find(Boolean);
+  for (const v of [of('meta[name="savepage-url"]', 'content'), note || '', of('link[rel="canonical"]', 'data-savepage-href', 'href'), of('meta[property="og:url"]', 'content'), of('base[href]', 'href')]) { const u = v && parse(v); if (u) return u; }
   const n = {}; doc.querySelectorAll('header a[href],nav a[href]').forEach(a => { const u = parse(a.getAttribute('href')); if (u) n[u.host] = (n[u.host] || 0) + 1; });
   const top = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
   return top && n[top] > 1 ? { host: top, path: '', href: 'https://' + top + '/' } : null;
@@ -2733,8 +2735,27 @@ const readDataUrl = f => new Promise(r => { const fr = new FileReader(); fr.onlo
 const TRACKER_SRC = /googletagmanager\.com|google-analytics\.com|doubleclick\.net|connect\.facebook\.net|static\.hotjar\.com|clarity\.ms\/|cdn\.segment\.(com|io)|plausible\.io\/js|static\.ads-twitter\.com|analytics\.tiktok\.com|snap\.licdn\.com|klaviyo\.com|\/_vercel\/(speed-)?insights|cdn\.mxpnl\.com|heapanalytics\.com|fullstory\.com|(us|eu)-assets\.i\.posthog\.com|widget\.intercom\.io|js\.intercomcdn\.com|js\.hs-(scripts|analytics|banner)\.(com|net)|consent\.cookiebot\.com|cdn\.cookielaw\.org|cookieyes\.com|cdn\.iubenda\.com|usercentrics\.eu|app\.termly\.io|cookie-script\.com|quantcast\.(com|mgr)|sdk\.privacy-center\.org|consentmanager\.net|\/complianz-gdpr|\/borlabs-cookie/i;
 const TRACKER_INLINE = /googletagmanager\.com|google-analytics\.com|function gtag\(|gtag\(\s*['"](js|config|consent)|connect\.facebook\.net|fbq\(\s*['"]init|analytics\.tiktok\.com|static\.hotjar\.com|www\.clarity\.ms|cdn\.segment\.com|static\.klaviyo\.com|var complianz\s*=|\bcmplz_|Cookiebot\b|OptanonWrapper|heap\.load\(|posthog\.init\(|mixpanel\.init\(|window\.Intercom\(|_linkedin_partner_id|\b_hsq\s*=/;
 const isTracker = s => { const src = s.getAttribute('src'); return src ? TRACKER_SRC.test(src) : s.textContent.length < 8000 && TRACKER_INLINE.test(s.textContent); };
+// Pictures that only load when you scroll to them keep their address somewhere else (data-src, or a copy in <noscript>)
+function wakePictures(doc) {
+  const EMPTY = /^(data:image\/(gif|svg|png)[^,]{0,40},.{0,400}$|about:blank$|#?$)|(^|\/)(blank|spacer|pixel|placeholder|loading|lazy)[\w-]*\.(gif|png|svg|jpe?g)/i;
+  const biggest = set => { const all = String(set || '').split(/,\s+/).map(x => x.trim().split(/\s+/)).filter(x => x[0]); return all.length ? all.sort((a, b) => (parseFloat(b[1]) || 1) - (parseFloat(a[1]) || 1))[0][0] : ''; };
+  doc.querySelectorAll('noscript').forEach(n => {
+    const at = n.previousElementSibling, img = at && (at.matches('img') ? at : at.querySelector('img'));
+    const real = /<img\b/i.test(n.textContent + n.innerHTML) && new DOMParser().parseFromString(n.textContent.includes('<img') ? n.textContent : n.innerHTML, 'text/html').querySelector('img[src]');
+    if (img && real && EMPTY.test(img.getAttribute('src') || '')) ['src', 'srcset', 'alt'].forEach(a => { if (real.getAttribute(a)) img.setAttribute(a, real.getAttribute(a)); });
+  });
+  doc.querySelectorAll('img').forEach(img => {
+    const now = img.getAttribute('src') || ''; if (!EMPTY.test(now)) return;
+    const get = list => list.map(a => img.getAttribute(a)).find(v => v && v.trim());
+    const pic = img.closest('picture'), source = pic && pic.querySelector('source[srcset],source[data-srcset]');
+    const real = get(['data-src', 'data-lazy-src', 'data-original', 'data-lazy', 'data-url', 'data-image', 'data-img-src', 'data-hi-res-src'])
+      || biggest(img.getAttribute('srcset') || get(['data-srcset', 'data-lazy-srcset']) || (source && (source.getAttribute('srcset') || source.getAttribute('data-srcset'))));
+    if (real && !/^(data:|about:)/i.test(real.trim())) img.setAttribute('src', real.trim());   // whatever it's called: a photo can be lazy.jpg
+  });
+}
 async function prepareHtml(text, assets) {
   const doc = new DOMParser().parseFromString(text, 'text/html');
+  wakePictures(doc);
   doc.querySelectorAll('meta[http-equiv]').forEach(m => /security-policy|refresh/i.test(m.getAttribute('http-equiv')) && m.remove());
   const visibleText = clean([...doc.body.querySelectorAll('*')].filter(e => !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName) && !e.children.length).map(e => e.textContent).join(' '));
   const runScripts = visibleText.length < 40 && !!doc.querySelector('script');

@@ -17,6 +17,8 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+import ipaddress
+import socket
 
 ALLOWED_HOSTS = {
     "uiverse.io", "www.uiverse.io",
@@ -26,6 +28,31 @@ ALLOWED_HOSTS = {
 }
 MAX_BYTES = 6 * 1024 * 1024
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
+
+
+TEXT_TYPES = ("text/", "application/json", "application/javascript", "application/x-javascript", "application/xml", "application/xhtml+xml", "application/rss+xml", "image/svg+xml")
+
+
+def public_address(url):
+    """Only public https sites: never this computer, the network it's on, or anything else private."""
+    t = urllib.parse.urlparse(url)
+    try:
+        if t.scheme != "https" or not t.hostname or t.username or t.port not in (None, 443):
+            return False
+        found = socket.getaddrinfo(t.hostname, 443, proto=socket.IPPROTO_TCP)
+    except (ValueError, OSError):
+        return False
+    return bool(found) and all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in found)
+
+
+class CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not public_address(newurl):
+            raise urllib.error.URLError("it sends visitors to an address that can't be read")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+reader = urllib.request.build_opener(CheckedRedirects)
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -41,15 +68,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return super().do_GET()
         target = urllib.parse.parse_qs(parsed.query).get("url", [""])[0]
         t = urllib.parse.urlparse(target)
-        if t.scheme != "https" or t.hostname not in ALLOWED_HOSTS:
-            return self._send(403, b"This address is not on the allow-list.", "text/plain")
+        # any public site, but only for Reskin itself: browsers set this header, so another site's page can't
+        ours = self.headers.get("Sec-Fetch-Site") == "same-origin"
+        if not (t.scheme == "https" and t.hostname in ALLOWED_HOSTS) and not (ours and public_address(target)):
+            return self._send(403, b"This address can't be read.", "text/plain")
         req = urllib.request.Request(target, headers={"User-Agent": UA, "Accept": "*/*"})
         try:
-            with urllib.request.urlopen(req, timeout=20) as r:
+            with reader.open(req, timeout=20) as r:
+                if not r.headers.get("Content-Type", "").lower().startswith(TEXT_TYPES):
+                    return self._send(415, b"Only pages, code and data can be read.", "text/plain")
                 body = r.read(MAX_BYTES + 1)
                 if len(body) > MAX_BYTES:
                     return self._send(413, b"Page too large.", "text/plain")
-                self._send(200, body, r.headers.get("Content-Type", "text/plain"))
+                self._send(200, body, "text/plain; charset=utf-8")   # always as text: it's read, never shown as a page
         except urllib.error.HTTPError as e:
             self._send(e.code, f"The site answered {e.code}.".encode(), "text/plain")
         except Exception as e:  # network errors, timeouts

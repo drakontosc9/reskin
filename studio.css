@@ -645,3 +645,5 @@ body.sec-moving,body.sec-moving *{cursor:grabbing!important;user-select:none}
 @media (max-width:700px){.lb-find{flex-wrap:wrap}.lb-find input{flex:1 1 100%}}
 /* readable on any page style Reskin is wearing */
 .signin:is(.lb-dlg,.wire) .si-err{color:var(--ink)!important}
+#stRecent .st-chips{padding-top:4px}
+#stRecent:not(:empty){border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:8px}

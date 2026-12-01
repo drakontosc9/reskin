@@ -83,12 +83,29 @@ function shakeSrc() { const c = $('srcCard'); c.classList.remove('shake'); void 
 
 /* ---- source (my site) ---- */
 const wrapRendered = res => `<!doctype html><html><head><title>${esc(res.title || '')}</title></head><body>${res.html}</body></html>`;
+// a link, and nothing else → its full address (or '')
+const onlyLink = v => { const s = String(v || '').trim(); if (/\s/.test(s) || !/^(https?:\/\/)?[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?([/?#]\S*)?$/i.test(s) || /^[\w-]+\.(tsx?|jsx?|html?|css)$/i.test(s)) return ''; return s.replace(/^(?!https?:\/\/)/i, 'https://').replace(/^http:/i, 'https:'); };
+// the page at a link, in plain words when it can't be had
+async function pageAt(link) {
+  let html = '';
+  try { html = await siteText(link); } catch (e) { throw new Error(`Couldn’t read ${new URL(link).hostname}. Check the link’s spelling. If it’s right, the site may not let others read it: you can still save the page (Ctrl+S, “Webpage, Complete”) and drop it here with its folder.`); }
+  const words = html.replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (words.length < 120) throw new Error(`${new URL(link).hostname} only appears once its scripts have run, so there’s nothing to read yet. Open it, save the page (Ctrl+S, “Webpage, Complete”) and drop it here with its folder.`);
+  return html;
+}
 async function loadSource() {
+  const link = onlyLink($('src').value);
+  if (link) {
+    busy('Reading your site…');
+    $('src').value = await pageAt(link); $('base').value = link; state.srcName = ''; state.srcAssets = new Map();
+  }
   const text = $('src').value.trim();
   if (!text) { shakeSrc(); toast('Paste or drop your site first'); return false; }
   let base = $('base').value.trim();
   if (base && !/^https?:\/\//i.test(base)) base = 'https://' + base;
   try { if (base) new URL(base); } catch { base = ''; }
+  // no link given: a saved page usually says where it came from, and its pictures are there
+  if (!base && !/^\s*(import|export)\b/.test(text)) { const own = ownAddress(new DOMParser().parseFromString(text, 'text/html')); if (own) base = own.href; }
   const key = text.length + '|' + text.slice(0, 200) + '|' + text.slice(-200) + '|' + state.srcAssets.size + '|' + base;
   if (state.srcKey === key && state.model) return true;
   const kind = detectKind(text, state.srcName);
@@ -111,6 +128,7 @@ async function loadSource() {
   state.themeColor = tc ? cssToRgb(tc[1]) : null;
   updateAutoBrand();
   state.base = base;
+  lostPictures();
   const m = state.model, imgs = (m.hero.img ? 1 : 0) + m.sections.reduce((n, s) => n + s.imgs.length + s.cards.filter(c => c.img).length, 0);
   $('found').innerHTML = `Read <b>${esc(m.brand || 'your site')}</b>${kind === 'tsx' ? ' (React)' : ''} · ${m.nav.length} links · ${m.sections.length} sections · ${imgs} images`;
   return true;
@@ -423,6 +441,11 @@ new ResizeObserver(fitThumbs).observe($('grid'));
 
 /* ---- Advanced tab: drag images into logo / hero / feature slots ---- */
 const cssUrl = s => String(s).replace(/['"()\\\s]/g, c => encodeURIComponent(c));
+// pictures it can't find: say so once, with the one thing that fixes it
+function lostPictures() {
+  const lost = state.base ? 0 : state.model.images.filter(i => i && i.src && !/^(data:|blob:|https?:|\/\/)/i.test(i.src)).length;
+  if (lost) pushToast({ text: `${lost} picture${lost > 1 ? 's are' : ' is'} missing: the page doesn’t say where ${lost > 1 ? 'they are' : 'it is'}`, ms: 12000, more: [{ label: 'Add my site’s link', run: () => { setView('all'); $('base').focus(); $('base').scrollIntoView({ block: 'center' }); } }] });
+}
 const resolveSrc = src => {
   if (/^(data:|blob:|https?:)/i.test(src)) return src;
   if (state.base) { try { return new URL(src, state.base).href; } catch {} }
@@ -596,7 +619,8 @@ markComponents(comps.list);
 
 // Link import goes through a small proxy: the Cloudflare Worker (cloudflare-proxy/), or serve.py's /proxy locally.
 const DEFAULT_PROXY = 'https://reskin-proxy.eyeisivan.workers.dev';   // the Cloudflare Worker in cloudflare-proxy/
-const proxyBase = () => (store.get('reskin.proxy', '') || DEFAULT_PROXY).replace(/\/+$/, '');
+// '' means serve.py's own (/proxy), when that's what Reskin is running from
+const proxyBase = () => (store.get('reskin.proxy', '') || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '' : DEFAULT_PROXY)).replace(/\/+$/, '');
 // Fetch text from a component site: direct if the site allows it, otherwise through the proxy
 async function siteText(url) {
   const blocksDirect = /^https:\/\/(www\.)?(uiverse\.io|21st\.dev|mui\.com)\//.test(url);   // these sites refuse cross-site fetches
@@ -872,10 +896,12 @@ function frozenInfo(c) {
 }
 // thumbnails: same page, centred so small pieces (a button, a card) fill the tile
 // Runs in the thumbnail: finds what the component draws and centres it, bigger when it's small. A full page is left as it is.
-function __rkThumbFit() {
+// real: at its own size, only moved to the middle (left/top, not a transform: its own fixed parts stay where they should)
+function __rkThumbFit(real) {
   function fit() {
     var W = innerWidth, H = innerHeight, b = document.body, box = null; if (!b || !W || !H) return;   // not laid out yet
-    b.style.transform = 'none'; b.style.setProperty('overflow', 'visible', 'important');
+    if (real) { b.style.position = 'relative'; b.style.left = b.style.top = '0px'; }
+    else { b.style.transform = 'none'; b.style.setProperty('overflow', 'visible', 'important'); }
     b.querySelectorAll('*').forEach(function (el) {
       var r = el.getBoundingClientRect(), s = getComputedStyle(el);
       if (r.width < 2 || r.height < 2 || s.visibility === 'hidden' || s.opacity === '0' || /^(SCRIPT|STYLE)$/.test(el.tagName)) return;
@@ -886,6 +912,7 @@ function __rkThumbFit() {
     });
     if (!box) return;
     var w = box[2] - box[0], h = box[3] - box[1];
+    if (real) { b.style.left = w < W * .95 ? Math.round((W - w) / 2 - box[0]) + 'px' : '0px'; b.style.top = h < H * .95 && !scrollY ? Math.round((H - h) / 2 - box[1]) + 'px' : '0px'; return; }
     var k = h > H * 1.6 ? 0 : w >= W * .95 && w <= W * 1.02 ? Math.min(1, H * .9 / h) : Math.max(.3, Math.min(3.5, W * .8 / w, H * .62 / h));
     if (!k) { b.style.transform = ''; return; }
     var o = b.getBoundingClientRect(), x = W / 2 - o.left - (box[0] - o.left + w / 2) * k, y = H / 2 - o.top - (box[1] - o.top + h / 2) * k;
@@ -893,6 +920,7 @@ function __rkThumbFit() {
   }
   addEventListener('load', fit); [300, 1200, 3000].forEach(function (t) { setTimeout(fit, t); });
 }
+const inMiddle = html => injectEnd(html, `<style>html{overflow-x:clip}</style><script>(${__rkThumbFit})(true);<\/script>`);
 const compThumbDoc = c => {
   const center = c.kind === 'tsx' ? 'html,body{min-height:100%}body{margin:0}#root{min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box}' : '';
   const style = `<style>${center}${THUMB_CSS}</style>`;

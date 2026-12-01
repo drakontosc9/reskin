@@ -3,8 +3,8 @@ const test = require('node:test'), assert = require('node:assert'), fs = require
 const src = fs.readFileSync(path.join(__dirname, '..', 'libraries.js'), 'utf8').replace(/\r\n/g, '\n');
 const at = src.indexOf('const plainName'), end = src.indexOf('/* ------------------------------------------------------------------ finding a library');
 const ctx = vm.createContext({ titleCase: s => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim() });
-vm.runInContext(src.slice(at, end) + ';globalThis.x = { repoFits, pickFiles, repoImport, pickItems };', ctx);
-const plain = v => JSON.parse(JSON.stringify(v)), { repoFits, pickFiles, repoImport, pickItems } = ctx.x;
+vm.runInContext(src.slice(at, end) + ';globalThis.x = { repoFits, pickFiles, repoImport, pickItems, showsMain };', ctx);
+const plain = v => JSON.parse(JSON.stringify(v)), { repoFits, pickFiles, repoImport, pickItems, showsMain } = ctx.x;
 
 test('only the site’s own repository counts', () => {
   assert.ok(repoFits('abderrahimghazali/kaze', 'kazeui.vercel.app'));
@@ -41,4 +41,16 @@ test('registries: examples show the component they’re for, shared prefixes go,
   assert.deepEqual(plain(pickItems(list)), [{ n: 'badge', t: 'Badge', g: '', d: 'badge-demo' }, { n: 'globe', t: 'Globe', g: '', d: 'world' }]);
   const acme = 'abcdefg'.split('').map(k => ({ name: 'acme-' + k, type: 'registry:component' }));
   assert.equal(plain(pickItems(acme))[0].t, 'A');
+});
+
+test('one component in four versions is listed once, as TypeScript with Tailwind', () => {
+  const got = plain(pickItems(['JS-CSS', 'JS-TW', 'TS-CSS', 'TS-TW'].map(v => ({ name: 'Cursor-' + v, type: 'registry:component' })).concat({ name: 'Orb-JS-CSS', type: 'registry:component' })));
+  assert.deepEqual(got.map(i => i.n), ['Cursor-TS-TW', 'Orb-JS-CSS']);
+});
+
+test('a whole block is what’s shown, not a piece of it', () => {
+  assert.equal(showsMain('export function Navbar() {\n  return <Button>Go</Button>\n}'), 'Navbar');
+  assert.equal(showsMain('export function Row() { return 1 }\nexport const Page = () => <Row />'), 'Page');
+  assert.equal(showsMain('export function Button({ children }) { return <b>{children}</b> }'), '', 'it needs settings');
+  assert.equal(showsMain('export function A() {}\nexport default A'), '');
 });

@@ -8,3 +8,9 @@ preview_urls = false    # no extra per-version preview addresses
 # Pages allowed to use this proxy, comma separated (exact origins, no trailing slash).
 # Add your GitHub Pages address here, e.g. https://<your-github-name>.github.io
 ALLOWED_ORIGINS = "https://drakontosc9.github.io,http://localhost:8766,http://127.0.0.1:8766"
+
+# How much one visitor can read: 240 pages a minute (a whole library is about 150)
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 240, period = 60 }

@@ -12,8 +12,10 @@
 const LIB_HOMES = {
   'hyperui.dev': { name: 'HyperUI', repo: 'markmead/hyperui', ref: 'main', dir: 'public/examples' },
   'mui.com': { name: 'Material UI', repo: 'mui/material-ui', ref: 'master', dir: 'docs/data/material/components' },
+  'ui.shadcn.com': { name: 'shadcn/ui', base: 'https://ui.shadcn.com/r/styles/new-york-v4/{name}.json' },
   'simplecomponents.vercel.app': { name: 'Simple Components', repo: 'AsimAliMurtaza/simple-components-ui', ref: 'main', dir: '' },
 };
+const LIB_CODE = 'https://reskin.invalid/code/';   // code found on a site, under a name in its library's cache: never fetched
 const LIBS = { list: [], open: null, studio: '', q: '', g: '', show: 40, got: new Map(), done: new Map(), busy: false };
 const libById = id => LIBS.list.find(l => l.id === id);
 const libCache = id => 'reskin-library-' + id;
@@ -45,6 +47,13 @@ function pickFiles(paths, inDir) {
     return { n, t: title(file === 'index' ? dir : file), g: '' };
   });
 }
+// a file with no default export that has one component needing no settings (a whole block) → its name. With several, the last
+// that's exported: it's built from the ones above it.
+function showsMain(code) {
+  if (/^\s*export\s+default\b|\bas\s+default\b/m.test(code)) return '';
+  const all = [...code.matchAll(/^export\s+(?:function\s+([A-Z]\w*)\s*\(\s*\)|const\s+([A-Z]\w*)\s*(?::[^=\n]+)?=\s*\(\s*\)\s*=>)/gm)].map(m => m[1] || m[2]);
+  return all.length ? all[all.length - 1] : '';
+}
 // an import in one of a repository's files → the file it means there, or null (a package, or nothing)
 function repoImport(spec, from, paths) {
   const ENDS = ['', '.tsx', '.ts', '.jsx', '.js', '.css', '/index.tsx', '/index.ts', '/index.jsx', '/index.js'], has = p => ENDS.map(e => p + e).find(x => paths.has(x));
@@ -72,7 +81,9 @@ function pickItems(list) {
   const shown = named.filter(i => ['', 'ui', 'component', 'block', 'page', 'item'].includes(type(i)) && i.name !== 'index'), demos = named.filter(i => type(i) === 'example');
   const first = i => i.name.split('-')[0], counts = {}; shown.forEach(i => { counts[first(i)] = (counts[first(i)] || 0) + 1; });
   const prefix = Object.keys(counts).find(k => counts[k] > 5 && counts[k] > shown.length * 0.9);   // "acme-button", "acme-card"…
-  return shown.map(i => {
+  const VERSION = /-(js|ts)-(css|tw)$/i, best = new Map(), rank = n => (/-ts-/i.test(n) ? 2 : 0) + (/-tw$/i.test(n) ? 1 : 0);
+  shown.forEach(i => { const k = i.name.replace(VERSION, ''); if (VERSION.test(i.name) && (!best.has(k) || rank(i.name) > rank(best.get(k)))) best.set(k, i.name); });
+  return shown.filter(i => !VERSION.test(i.name) || best.get(i.name.replace(VERSION, '')) === i.name).map(i => {
     const uses = d => (d.registryDependencies || []).some(x => String(x).split('/').pop().replace(/\.json$/, '') === i.name);
     const demo = demos.find(d => d.name === i.name + '-demo' || d.name === i.name + '-example') || demos.find(uses);
     const short = prefix && i.name.startsWith(prefix + '-') ? i.name.slice(prefix.length + 1) : i.name;
@@ -84,9 +95,12 @@ function pickItems(list) {
 async function libText(url, lib) {
   if (!/^https:\/\//.test(url)) throw new Error('Only https links can be used');
   let box = null; if (lib && window.caches) try { box = await caches.open(libCache(lib)); const hit = await box.match(url); if (hit) return await hit.text(); } catch { box = null; }
-  const r = await fetch(url, { signal: AbortSignal.timeout(15000), credentials: 'omit' });
-  if (!r.ok) throw new Error(`${new URL(url).hostname} answered ${r.status}`);
-  const t = await r.text(); if (t.length > 4e6) throw new Error('That file is too big');
+  if (url.startsWith(LIB_CODE)) { const lb = libById(lib), c = lb && lb._codes && lb._codes.get(url); if (c != null) return c; throw new Error('Its code isn’t saved here any more. Use Update on the library'); }
+  let r = null; try { r = await fetch(url, { signal: AbortSignal.timeout(15000), credentials: 'omit' }); } catch {}
+  let t;
+  if (r) { if (!r.ok) throw new Error(`${new URL(url).hostname} answered ${r.status}`); t = await r.text(); }
+  else t = await siteText(url);   // the browser isn't allowed to: Reskin's reader is
+  if (t.length > 6e6) throw new Error('That file is too big');
   // no room for it: it's read from the site again next time
   if (box && (!lib || libById(lib))) try { await box.put(url, new Response(t)); } catch {}
   return t;
@@ -103,7 +117,7 @@ async function registryLib(base, home, name) {
     const d = await tryJson(url), arr = Array.isArray(d) ? d : d && d.items; if (!Array.isArray(arr)) continue;
     const items = pickItems(arr); if (!items.length) continue;
     const label = home.hostname.replace(/^www\./, '').split('.')[0];
-    return { id: libId(home.hostname), name: name || titleCase(d.name && plainName(d.name) !== 'registry' && d.name.length < 30 ? d.name : label), home: home.origin, kind: 'registry', base: url.endsWith('.json') && !/\.json$/.test(base) ? base + '.json' : base, items };
+    return { id: libId(home.hostname), name: name || titleCase(d.name &&  plainName(d.name) !== 'registry' && d.name.length < 30 ? d.name.replace(/^@/, '') : label), home: home.origin, kind: 'registry', base: url.endsWith('.json') && !/\.json$/.test(base) ? base + '.json' : base, items };
   }
   return null;
 }
@@ -119,16 +133,66 @@ async function repoPaths(repo, ref, dir) {
 }
 async function repoLib(repo, home, o = {}) {
   const got = await repoPaths(repo, o.ref || 'HEAD', o.dir || ''); if (!got) return null;
-  const items = pickFiles(got.paths, o.dir || '');
-  if (!items.length) {
-    const other = got.paths.some(p => /\.svelte$/.test(p)) ? 'Svelte' : got.paths.some(p => /\.vue$/.test(p)) ? 'Vue' : '';
-    if (other) throw new Error(`That library is made with ${other}. Reskin can use React and HTML components.`);
+  const count = r => got.paths.filter(p => r.test(p)).length, items = pickFiles(got.paths, o.dir || '');
+  // mostly something else: the React in it is only its website
+  const other = [['Flutter', /\.dart$/], ['Svelte', /\.svelte$/], ['Vue', /\.vue$/], ['Swift', /\.swift$/]].find(([, r]) => count(r) > (items.length ? Math.max(5, items.length * 1.5) : 0));
+  if (other || !items.length) {
+    if (other) throw new Error(`That library is made with ${other[0]}. Reskin can use React and HTML components.`);
     return null;
   }
   // the files components can use: everything but the site's own pages
   const files = got.paths.filter(p => /\.(tsx?|jsx?|css|html)$/.test(p) && !/(^|\/)(node_modules|tests?|\.[\w-]+)\//.test(p) && !/\.d\.ts$/.test(p));
   const css = files.filter(p => /(^|\/)(globals?|index|theme|themes|tokens|styles?)\.css$/.test(p)).slice(0, 3);
   return { id: libId(o.name ? home.hostname : repo), name: o.name || titleCase(repo.split('/')[1]), home: home.href, kind: 'repo', repo, ref: got.ref, css, items, ...(items.some(i => /\.(tsx|jsx)$/.test(i.n)) ? { files } : {}) };
+}
+// The site's own repository, found by searching GitHub: only one that gives this site as its website counts
+async function repoByHomepage(host) {
+  const words = /\.(vercel|netlify|pages|github)\.(app|dev|io)$/.test(host) ? host.split('.')[0] : host.replace(/\.[a-z]+$/, '').replace(/\./g, ' ');
+  const d = await tryJson('https://api.github.com/search/repositories?per_page=30&q=' + encodeURIComponent(words));
+  const its = (d && d.items || []).filter(r => r.homepage && !r.fork && sameSite(/^https?:/.test(r.homepage) ? r.homepage : 'https://' + r.homepage, new URL('https://' + host)) && !/(icons?|native|cli|figma|starter|template|vue|svelte|angular|flask|mcp|plugin)$/i.test(r.name));
+  return its.sort((a, b) => b.stargazers_count - a.stargazers_count).map(r => r.full_name);
+}
+// The code a site has on itself, on its pages, in their data or in its scripts. limit: how much it may read
+async function siteCodes(home, page, say, limit) {
+  const found = [], seen = new Set(), read = new Set(), key = c => c.code.replace(/\s+/g, '');
+  let left = limit.reads;
+  const keep = (list, where) => list.forEach(c => { const k = key(c); if (!seen.has(k) && found.length < 400) { seen.add(k); found.push({ ...c, where }); } });
+  const each = async (list, fn) => { let i = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (i < list.length && left > 0) { left--; await fn(list[i++]); } })); };
+  const readScripts = async (text, at, deep) => {
+    const next = [];
+    await each(scriptsIn(text, at, true).filter(u => !read.has(u) && read.add(u)).slice(0, 40), async u => { const t = await tryText(u); keep(codesIn(t, false), at); if (deep) next.push(...scriptsIn(t, u, false)); });
+    if (deep) await each([...new Set(next)].filter(u => !read.has(u) && read.add(u)).slice(0, limit.later), async u => keep(codesIn(await tryText(u), false), at));
+  };
+  keep(codesIn(page, true), home.href); await readScripts(page, home.href, true);
+  if (!limit.pages) return found;
+  const links = [...page.matchAll(/<a\b[^>]*?\shref="([^"#]+)"/gi)].map(m => unEntity(m[1]));
+  let pages = componentPages(links, home.href);
+  if (pages.length < 8) pages = componentPages([...links, ...[...(await tryText(home.origin + '/sitemap.xml')).matchAll(/<loc>\s*([^<\s]+)/g)].map(m => unEntity(m[1]))], home.href);
+  pages = pages.slice(0, limit.pages); let n = 0;
+  await each(pages, async u => {
+    say(`Reading its pages… ${++n} of ${pages.length}`);
+    const t = await tryText(u), got = codesIn(t, true); keep(got, u);
+    if (!got.length) await readScripts(t, u, false);
+  });
+  return found;
+}
+// what was found → a library's items. Several on one page share its name.
+function codeItems2(codes, home) {
+  const per = {}, n = {}; codes.forEach(c => { per[c.where] = (per[c.where] || 0) + 1; });
+  const used = new Set();
+  return codes.map((c, i) => {
+    const slug = decodeURIComponent(new URL(c.where).pathname.replace(/\/+$/, '').split('/').pop() || '').replace(/\.html?$/, ''), onPage = c.where !== home.href && slug;
+    n[c.where] = (n[c.where] || 0) + 1;
+    let t = onPage && (per[c.where] === 1 || c.kind === 'html') ? titleCase(slug) + (per[c.where] > 1 ? ' ' + n[c.where] : '') : String(guessCompName(c.code, c.kind) || 'Component').slice(0, 50);
+    const first = t; for (let k = 2; used.has(t); k++) t = `${first} ${k}`; used.add(t);
+    return { n: `code-${i}.${c.kind}`, t, g: onPage ? titleCase(slug) : '', code: c.code };
+  });
+}
+// a library with code found on its site: the code is kept apart from the list
+function withCodes(lib, items) {
+  lib._codes = new Map([...(lib._codes || []), ...items.map(i => [LIB_CODE + lib.id + '/' + i.n, i.code])]);
+  lib.items = lib.items.concat(items.map(({ code, ...i }) => ({ ...i, s: 1 })));
+  return lib;
 }
 // shadcn's public list of registries: 600+ libraries, each with its website
 const sameSite = (a, b) => { try { return new URL(a).hostname.replace(/^www\./, '') === b.hostname.replace(/^www\./, ''); } catch { return false; } };
@@ -142,12 +206,20 @@ async function findLibrary(link, say = () => {}) {
     const lib = await repoLib(`${owner}/${name.replace(/\.git$/, '')}`, home); if (lib) return lib;
     throw new Error('No components found in that repository');
   }
-  if (known) { say('Reading its files on GitHub…'); const lib = await repoLib(known.repo, home, known); if (lib) return lib; throw new Error(`Couldn’t read ${known.name}’s files right now. Try again in a few minutes.`); }
+  if (known) { say('Reading its list of components…'); const lib = known.base ? await registryLib(known.base, home, known.name) : await repoLib(known.repo, home, known); if (lib) return lib; throw new Error(`Couldn’t read ${known.name}’s files right now. Try again in a few minutes.`); }
   say('Looking for its list of components…');
-  for (const p of ['/r/{name}.json', '/{name}.json']) { const lib = await registryLib(home.origin + p, home); if (lib) return p === '/{name}.json' && (await tryJson(`${home.origin}/r/${lib.items[0].n}.json`)) ? { ...lib, base: home.origin + '/r/{name}.json' } : lib; }
+  // the list and the components can be in different places: use the place its first component is really at
+  const works = async (lib, more = []) => {
+    for (const base of [lib.base, ...more, home.origin + '/r/{name}.json', home.origin + '/registry/{name}.json']) {
+      const d = await tryJson(base.replace('{name}', lib.items[0].n).replace('{style}', 'new-york-v4'));
+      if (d && Array.isArray(d.files) && d.files.some(f => f && f.content)) return { ...lib, base };
+    }
+    return null;
+  };
+  for (const p of ['/r/{name}.json', '/{name}.json']) { const lib = await registryLib(home.origin + p, home), ok = lib && await works(lib); if (ok) return ok; }
   let dir = []; try { dir = await registryDirectory(); } catch {}
   const reg = dir.find(r => /^https:\/\//.test(r.url) && (sameSite(r.homepage, home) || sameSite(r.url, home)));
-  if (reg) { const lib = await registryLib(reg.url, home, titleCase(reg.name.slice(1))); if (lib) return lib; }
+  if (reg) { const lib = await registryLib(reg.url, home, titleCase(reg.name.slice(1))), ok = lib && await works(lib, [reg.url]); if (ok) return ok; }
   // its own repository, if it says where that is: on the page, in llms.txt, or in the page's own script
   say('Looking for its code on GitHub…');
   const page = await tryText(home.href), notes = await tryText(home.origin + '/llms.txt');
@@ -156,9 +228,29 @@ async function findLibrary(link, say = () => {}) {
   let repos = reposIn(page + notes);
   if (!repos.length) repos = reposIn((await Promise.all(scripts.map(u => tryText(u.href)))).join('\n'));
   const named = (/<title[^>]*>\s*([^<|—–·:-]+)/.exec(page) || [])[1];
-  for (const r of repos.slice(0, 3)) { const lib = await repoLib(r, home); if (lib) return { ...lib, id: libId(home.hostname), name: named && named.trim().length < 28 ? named.trim() : lib.name }; }
+  if (!repos.length) repos = await repoByHomepage(host);
+  // what the page calls itself, unless that's only what's on it ("Components")
+  const own = named ? unEntity(named.trim()) : '', called = own.length > 1 && own.length < 28 && !/^(the |all |our |free |ui |react )*(components?|recipes?|blocks?|templates?|library|docs|documentation|home|introduction|overview|examples?|ui)$/i.test(own) ? own : '';
+  let repoSays = null;
+  for (const r of repos.slice(0, 3)) {
+    let lib = null; try { lib = await repoLib(r, home); } catch (e) { repoSays = e; }
+    if (!lib) continue;
+    lib = { ...lib, id: libId(home.hostname), name: called || lib.name };
+    if (!page) return lib;
+    // what's only on its site (a library's blocks, often): added to what's in its repository
+    say('Looking for more on its site…');
+    const have = new Set(lib.items.map(i => plainName(i.t))), more = codeItems2(await siteCodes(home, page, say, { reads: 40, later: 12, pages: 0 }), home).filter(i => !have.has(plainName(i.t)));
+    const kind = titleCase(home.pathname.replace(/\/+$/, '').split('/').pop() || '') || 'More';
+    return more.length ? withCodes(lib, more.map(i => ({ ...i, g: i.g || kind }))) : lib;
+  }
+  if (page) {
+    say('Looking for code on its pages…');
+    const codes = await siteCodes(home, page, say, { reads: 170, later: 60, pages: 60 });
+    if (codes.length) { const lib = { id: libId(home.hostname), name: called || titleCase(host.split('.')[0]), home: home.href, kind: 'site', items: [] }; return withCodes(lib, codeItems2(codes, home)); }
+  }
+  if (repoSays) throw repoSays;
   if (!/^\s*<!doctype html/i.test(notes) && /\.svelte\b/.test(notes)) throw new Error('That library is made with Svelte. Reskin can use React and HTML components.');
-  throw new Error(`Reskin couldn’t find ${host}’s components. ${page ? 'It doesn’t share a list of them, or a link to its code.' : 'It doesn’t let other sites read it.'} Try its GitHub link, or save the ones you like with the browser extension.`);
+  throw new Error(`Reskin couldn’t find ${host}’s components. ${page ? 'Their code isn’t on its pages or on GitHub, or you need to sign in to see it.' : 'It can’t be read right now.'} You can save the ones you like with the browser extension.`);
 }
 
 /* ------------------------------------------------------------------ one component: its code and everything it needs */
@@ -188,15 +280,24 @@ async function repoParts(lib, path, out) {
   catch (e) { try { code = await libText(`https://cdn.jsdelivr.net/gh/${lib.repo}${lib.ref === 'HEAD' ? '' : '@' + lib.ref}/${enc}`, lib.id); } catch { if (out.seen.size === 1) throw new Error('Its code couldn’t be read'); return; } }
   const seg = path.split('/'), file = seg.pop(), paths = out.paths || (out.paths = new Set(lib.files || []));
   out.parts.push({ name: /^index\./.test(file) ? (seg.pop() || 'index') + file.slice(5) : file, code, main: out.seen.size === 1 });
-  for (const m of code.matchAll(/^\s*(?:import|export)\s(?:[^'"`;]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)) { const p = repoImport(m[1], path, paths); if (p) await repoParts(lib, p, out); }
+  for (const spec of importsIn(code)) { const p = repoImport(spec, path, paths); if (p) await repoParts(lib, p, out); }
 }
+const importsIn = code => [...code.matchAll(/^\s*(?:import|export)\s(?:[^'"`;]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map(m => m[1]);
 // a page from a repository: the styles it had on its own site aren't there, so Tailwind makes them
 const htmlItem = html => {
   const cut = html.replace(/<link\b[^>]*href="\/(?!\/)[^"]*"[^>]*>/gi, '').replace(/<script\b[^>]*src="\/(?!\/)[^"]*"[^>]*>\s*<\/script>/gi, '');
-  return cut === html || /cdn\.tailwindcss|@tailwindcss\/browser/.test(cut) ? cut : cut.replace(/<\/head>/i, `<script src="${TW4_SRC}"><\/script></head>`);
+  if (/cdn\.tailwindcss|@tailwindcss\/browser/.test(cut)) return cut;
+  if (!/<html|<body/i.test(cut)) return /<style/i.test(cut) ? cut : `<!doctype html><html><head><meta charset="utf-8"><script src="${TW4_SRC}"><\/script></head><body>${cut}</body></html>`;
+  return cut === html ? cut : cut.replace(/<\/head>/i, `<script src="${TW4_SRC}"><\/script></head>`);
 };
 async function libFiles(lib, item) {
   const out = { parts: [], vars: {}, deps: [], seen: new Set() };
+  if (item.s) {   // found on its site; in a library with a repository, what it needs is there
+    const code = await libText(LIB_CODE + lib.id + '/' + item.n, lib.id), paths = out.paths = new Set(lib.files || []);
+    out.parts.push({ name: plainName(item.t) + '-example.' + (item.n.endsWith('.html') ? 'html' : 'tsx'), code, main: true });
+    if (lib.repo && paths.size) { out.seen.add(item.n); for (const spec of importsIn(code)) { const p = repoImport(spec, 'src/x.tsx', paths); if (p) await repoParts(lib, p, out); } }
+    return out;
+  }
   if (lib.kind === 'repo') {
     await repoParts(lib, item.n, out);
     if (/\.(tsx|jsx)$/.test(item.n)) for (const p of lib.css || []) try { const v = themeVarsFromCss(await libText(`https://raw.githubusercontent.com/${lib.repo}/${lib.ref}/${p}`, lib.id)); out.vars = { ...v, ...out.vars }; } catch {}
@@ -210,13 +311,15 @@ async function libFiles(lib, item) {
 function libLoad(lib, item) {
   const key = libKey(lib, item);
   if (!LIBS.got.has(key)) LIBS.got.set(key, (async () => {
-    const f = await libFiles(lib, item), first = f.parts.find(p => p.main) || f.parts[0];
+    const f = await libFiles(lib, item), script = p => !/\.css$/.test(p.name), first = f.parts.find(p => p.main && script(p)) || f.parts.find(script) || f.parts[0];
     if (!first) throw new Error('Its code couldn’t be read');
     const base = { name: item.t, source: lib.name, url: lib.home, collection: lib.name, from: key };
     if (/\.html$/.test(item.n)) return Object.assign(base, { kind: 'html', code: htmlItem(first.code) });
     // the one that's shown can be called the same as one it needs ("alert" shows "alert"): then it gets a name of its own
     const stem = s => s.replace(/\.\w+$/, '').toLowerCase();
-    if (f.parts.some(p => p !== first && stem(p.name) === stem(first.name))) first.name = stem(first.name) + '-demo.tsx';
+    if (f.parts.some(p => p !== first && script(p) && stem(p.name) === stem(first.name))) first.name = stem(first.name) + '-demo.tsx';
+    // its file says which component it's for, but not always as the default: then what it's made of isn't shown instead
+    const whole = showsMain(first.code); if (whole && f.parts.length > 1) first.code += `\n\nexport default ${whole};\n`;
     const c = Object.assign(base, { kind: 'tsx', code: joinFiles(f.parts.map(p => ({ name: p.name, code: p.code }))) || first.code, deps: [...new Set(f.deps)].filter(d => typeof d === 'string'),
       registry: { origin: new URL(lib.home).origin, cssVars: lib.kind === 'repo' ? varsFor(f.parts.map(p => p.code).join('\n'), f.vars) : f.vars, description: '' } });
     await checkLibraries(c);
@@ -251,7 +354,7 @@ const LIB_LISTS = ['reskin-libraries', 'https://reskin.invalid/libraries.json'];
 async function libSave() {
   try {
     const box = await caches.open(LIB_LISTS[0]);
-    await box.put(LIB_LISTS[1], new Response(JSON.stringify(LIBS.list.map(({ _run, _n, ...l }) => ({ ...l, items: l.items.map(({ _c, ...i }) => i) })))));
+    await box.put(LIB_LISTS[1], new Response(JSON.stringify(LIBS.list.map(({ _run, _n, _codes, _fresh, ...l }) => ({ ...l, items: l.items.map(({ _c, ...i }) => i) })))));
   } catch { toast('This browser couldn’t keep your libraries. They’re here until you close Reskin.', 6000); }
 }
 async function libRead() {
@@ -268,7 +371,7 @@ function libStatus(text) {
 }
 function keepLibrary(lib) {
   const old = libById(lib.id); lib.at = Date.now();
-  if (old) { [...LIBS.got.keys()].filter(k => k.startsWith(`lib:${lib.id}:`)).forEach(k => { LIBS.got.delete(k); LIBS.done.delete(k); }); if (window.caches) caches.delete(libCache(lib.id)).catch(() => {}); }
+  if (old) { [...LIBS.got.keys()].filter(k => k.startsWith(`lib:${lib.id}:`)).forEach(k => { LIBS.got.delete(k); LIBS.done.delete(k); }); lib._fresh = window.caches ? caches.delete(libCache(lib.id)).catch(() => {}) : null; }
   LIBS.list = old ? LIBS.list.map(l => (l === old ? lib : l)) : LIBS.list.concat(lib);
   Object.assign(LIBS, { open: lib.id, studio: lib.id, q: '', g: '', show: 40 });
   libSave(); libKeepCode(lib);
@@ -291,6 +394,8 @@ function removeLibrary(id) {
 async function libKeepCode(lib) {
   if (lib.kept || lib._run || !window.caches) return;
   lib._run = true; let next = 0, n = 0, bad = 0;
+  await lib._fresh;   // its old copies are gone first
+  if (lib._codes) try { const box = await caches.open(libCache(lib.id)); for (const [url, code] of lib._codes) await box.put(url, new Response(code)); } catch {}
   const here = () => libById(lib.id) === lib;
   await Promise.all([0, 1, 2, 3].map(async () => {
     while (next < lib.items.length && here() && bad < 12) {

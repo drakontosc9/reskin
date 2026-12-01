@@ -113,10 +113,12 @@ function __rkElem(D) {
       var q = all[j].getBoundingClientRect();
       if (Math.abs(q.left - x0) < 3 && Math.abs(q.top - y0) < 3 && Math.abs(q.right - x1) < 3 && Math.abs(q.bottom - y1) < 3) { if (opaque(all[j])) { BG = null; stage.forEach(function (x) { x.style.setProperty('background', 'transparent', 'important'); }); } break; }
     }
+    // in a pop-up there's only the component: what it sat on becomes the colour the page is dimmed with, so it still reads
+    if (POP) { if (BG) { POPBG = BG; stage.forEach(function (x) { x.style.setProperty('background', 'transparent', 'important'); }); } BG = POPBG; }
     return { x: Math.floor(x0 + scrollX), y: Math.floor(y0 + scrollY), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0), full: (x1 - x0) >= vw * 0.85 && (y1 - y0) >= vh * 0.6 };
   }
   // the colour the component sits on, if it brings its own (a dark card UI on a black page); null = see-through
-  var BG = null;
+  var BG = null, POP = !!D.pop, POPBG = null;
   function opaque(el) {
     if (!el) return null; var c = getComputedStyle(el), m = /rgba?\(([^)]+)\)/.exec(c.backgroundColor);
     if (c.backgroundImage && c.backgroundImage !== 'none') return c.backgroundImage.indexOf('gradient') >= 0 ? c.backgroundImage : null;
@@ -164,8 +166,57 @@ function __rkElem(D) {
     }, true);
     addEventListener('message', function (e) { if (e.source === parent && e.data && 'rkAppAt' in e.data) { appAt = e.data.rkAppAt; report(); } });
   }
+  // ---- a modal it opens covers the whole page, not just its own frame: the page lifts this frame over everything
+  // until it closes. Only one that's opened by pressing something counts, never one that's simply there.
+  var MODAL = false, modalT = null, pressed = -1e9;
+  var mst = document.createElement('style');
+  mst.textContent = 'html[data-rk-modal],html[data-rk-modal] body{background:transparent!important}html[data-rk-modal] body{visibility:hidden!important}html[data-rk-modal] [data-rk-over]{visibility:visible!important}';
+  (document.head || document.documentElement).appendChild(mst);
+  function modals() {
+    var out = [];
+    document.querySelectorAll('dialog[open],[aria-modal="true"],[role=dialog],[role=alertdialog]').forEach(function (el) {
+      var over = el.matches('[aria-modal="true"]'); try { over = over || el.matches(':modal'); } catch (x) {}
+      if (over && shown(el)) out.push(el);
+    });
+    // one that's only a fixed cover over everything, with something on it
+    if (!out.length) document.querySelectorAll('body *').forEach(function (el) {
+      if (out.length > 4) return; var cs = getComputedStyle(el); if (cs.position !== 'fixed' || cs.pointerEvents === 'none' || el.__rkWasThere) return;
+      var r = el.getBoundingClientRect(); if (r.width >= innerWidth * .97 && r.height >= innerHeight * .97 && shown(el) && cs.opacity !== '0') out.push(el);
+    });
+    return out;
+  }
+  function modalCheck() {
+    var list = MODAL || performance.now() - pressed < 1500 ? modals() : [], on = list.length > 0;
+    if (on) {   // it, and what's drawn with it (a dimmed cover beside its panel)
+      document.querySelectorAll('[data-rk-over]').forEach(function (x) { if (list.indexOf(x) < 0 && getComputedStyle(x).position !== 'fixed') x.removeAttribute('data-rk-over'); });
+      list.forEach(function (el) { el.setAttribute('data-rk-over', ''); for (var p = el; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).position === 'fixed') p.setAttribute('data-rk-over', ''); });
+      document.querySelectorAll('body *').forEach(function (el) { if (!el.__rkWasThere && getComputedStyle(el).position === 'fixed') el.setAttribute('data-rk-over', ''); });
+    }
+    if (on === MODAL) return;
+    MODAL = on; document.documentElement.toggleAttribute('data-rk-modal', on);
+    if (!on) document.querySelectorAll('[data-rk-over]').forEach(function (x) { x.removeAttribute('data-rk-over'); });
+    clearInterval(modalT); if (on) modalT = setInterval(modalCheck, 120);
+    parent.postMessage({ rkModal: on }, '*');
+    if (!on) { last = ''; setTimeout(report, 80); }
+  }
+  ['click', 'keydown'].forEach(function (t) { document.addEventListener(t, function (e) {
+    if (PICK || WORDS || (t === 'keydown' && !/^(Enter| )$/.test(e.key))) return;
+    if (!MODAL) document.querySelectorAll('body *').forEach(function (el) { if (getComputedStyle(el).position === 'fixed' && shown(el)) el.__rkWasThere = true; });
+    pressed = performance.now(); [0, 60, 250, 700].forEach(function (ms) { setTimeout(modalCheck, ms); });
+  }, true); });
+  // linked to one of your buttons, a component that's a modal opens straight away: not its own button first
+  if (D.pop) [250, 900, 2200].forEach(function (ms) { setTimeout(function () {
+    if (MODAL || modals().length) return;
+    var dlg = document.querySelector('dialog:not([open])'), b = dlg ? null : document.querySelector('[aria-haspopup="dialog"]');
+    if (!dlg && !b) return;
+    pressed = performance.now();
+    if (dlg) try { dlg.showModal(); } catch (x) {} else b.click();
+    [0, 60, 250].forEach(function (t) { setTimeout(modalCheck, t); });
+  }, ms); });
+  ['close', 'cancel', 'toggle'].forEach(function (t) { document.addEventListener(t, function () { setTimeout(modalCheck, 0); }, true); });
   var last = '';
   function report() {
+    if (MODAL) return;   // its size while it's over the page isn't its size on it
     var b = box(), de = document.documentElement;
     var msg = { rkE: D.id, box: b, bg: BG, err: window.__reskinErr || null, sw: de.scrollWidth, sh: de.scrollHeight, vw: innerWidth, vh: innerHeight };
     if (D.app) { msg.links = appLinks(); msg.clicks = document.querySelectorAll('a,button,summary,input,select,[role=button],[role=menuitem],[role=tab],[role=link],[onclick],[tabindex]').length; }
@@ -560,6 +611,7 @@ function __rkStudio(EDITS, MODE, IC) {
   var PAD = 14, CROP_W = 900, CROP_H = 360, CROP_MAXW = 560, CROP_MAXH = 240, WAIT = 9000;
   var BAR_H = 600;   // a navigation bar's frame: tall enough to measure it; the tile shows just the bar
   function fit(k) {
+    if (k.pop) { k.f.style.width = k.vw + 'px'; k.f.style.height = k.vh + 'px'; k.f.style.transform = 'scale(' + k.s + ')'; return; }
     if (k.bar) { var bw = k.tile.clientWidth; if (!bw) return; k.vw = Math.round(bw / k.s); k.vh = BAR_H; k.f.style.width = k.vw + 'px'; k.f.style.height = BAR_H + 'px'; k.f.style.transform = 'scale(' + k.s + ')'; return; }
     var tw = k.tile.clientWidth, th = k.tile.clientHeight; if (!tw || !th) return;
     k.vw = Math.round(tw / k.s); k.vh = Math.round(th / k.s);
@@ -619,6 +671,18 @@ function __rkStudio(EDITS, MODE, IC) {
       k.wrap.style.visibility = 'visible'; return;
     }
     if (!k.vw || Math.abs(d.vw - k.vw) > 3 || Math.abs(d.vh - k.vh) > 3) return;   // a report from before the last resize
+    if (k.pop) {   // only the component: the pop-up is exactly its size (and room for its shadow)
+      if (!d.box) return;
+      var tall = Math.min(1600, Math.max(d.sh, d.box.h + 24));
+      if (k.adj < 3 && tall > k.vh + 2) { k.adj++; k.vh = tall; return fit(k); }
+      var room = 24, pw = d.box.w + 2 * room, ph = d.box.h + 2 * room;
+      k.s = Math.min(1, (innerWidth - 16) / pw, (innerHeight - 16) / ph); fit(k);
+      k.tile.style.width = Math.round(pw * k.s) + 'px'; k.tile.style.height = Math.round(ph * k.s) + 'px';
+      k.f.style.left = Math.round((room - d.box.x) * k.s) + 'px'; k.f.style.top = Math.round((room - d.box.y) * k.s) + 'px';
+      if (d.bg && k.over) k.over.style.background = /gradient/.test(d.bg) ? d.bg : 'color-mix(in srgb,' + d.bg + ' 86%,transparent)';
+      if (k.over) k.over.classList.add('rk-up');
+      return;
+    }
     if (k.bar) {   // in the navigation's place: as tall as the bar, centred, smaller only if it's wider than the page
       if (!d.box) return;
       var bw = k.tile.clientWidth;
@@ -767,7 +831,7 @@ function __rkStudio(EDITS, MODE, IC) {
     } else if (e.doc) {
       var L = e.layout || { flow: true, size: 'auto' };
       var tile = document.createElement('div');
-      tile.className = 'rk-e rk-tile' + (L.center ? ' rk-center' : '') + (L.bar ? ' rk-navbar' : ''); tile.setAttribute('data-rk-edit', e.id);
+      tile.className = 'rk-e rk-tile' + (L.center === 'alone' ? ' rk-alone' : L.center ? ' rk-center' : '') + (L.bar ? ' rk-navbar' : ''); tile.setAttribute('data-rk-edit', e.id);
       if (L.bar) {
         // the site's navigation, replaced: the bar takes its place (and stays at the top if the old one did)
         var nr = el.getBoundingClientRect(), pos = getComputedStyle(el).position;
@@ -828,7 +892,7 @@ function __rkStudio(EDITS, MODE, IC) {
 
   // ---- actions
   var pop = null;
-  function closePop() { var p = pop; pop = null; if (p) { if (p.close && p.open) p.close(); p.remove(); } }
+  function closePop() { var p = pop; pop = null; if (p) { if (p.close && p.open) p.close(); p.remove(); if (p.__rkBack && p.__rkBack.isConnected) p.__rkBack.focus({ preventScroll: true }); } }
   // a list of links: in a dropdown or a side menu
   function linkList(items) {
     var ul = document.createElement('ul'); ul.className = 'rk-links';
@@ -877,10 +941,14 @@ function __rkStudio(EDITS, MODE, IC) {
   }
   function openPop(e) {
     closePop();
-    var d = document.createElement('div'); d.className = 'rk-pop-bg';
+    var d = document.createElement('div'); d.className = 'rk-pop-bg'; d.__rkBack = document.activeElement;
+    d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'Pop-up');
     d.innerHTML = '<div class="rk-pop-box"><div class="rk-pop-in"></div><button class="rk-pop-x" aria-label="Close" type="button">×</button></div>';
     document.body.appendChild(d); pop = d;
-    tileFrame('pop-' + e.id, e.popDoc, d.querySelector('.rk-pop-in'), false);
+    var k = tileFrame('pop-' + e.id, e.popDoc, d.querySelector('.rk-pop-in'), false);
+    k.pop = true; k.over = d; k.vw = Math.min(720, innerWidth - 32); k.vh = Math.min(640, innerHeight - 32); fit(k);
+    setTimeout(function () { d.classList.add('rk-up'); }, 4000);   // whatever happens, it's shown
+    d.querySelector('.rk-pop-x').focus({ preventScroll: true });
     d.addEventListener('click', function (ev) { if (ev.target === d || ev.target.classList.contains('rk-pop-x')) closePop(); });
   }
   function run(e, at, keys) {
@@ -905,8 +973,24 @@ function __rkStudio(EDITS, MODE, IC) {
   addEventListener('scroll', function () { closeMenu(); }, { passive: true });
   addEventListener('blur', function () { closeMenu(); });   // pressed inside a component
   document.addEventListener('pointerdown', function (ev) { if (menu && !menu.box.contains(ev.target) && !(menu.el && menu.el.contains(ev.target))) closeMenu(); });
+  // a component opened a modal of its own: its frame goes over the whole page, and back when it closes
+  var LIFT = null;
+  function drop() {
+    var f = LIFT; LIFT = null; document.documentElement.style.removeProperty('overflow'); if (!f) return;
+    try { f.hidePopover(); } catch (x) {} f.removeAttribute('popover'); f.classList.remove('rk-lift');
+  }
+  function lift(f) {
+    if (LIFT === f) return; drop(); LIFT = f;
+    f.classList.add('rk-lift'); document.documentElement.style.setProperty('overflow', 'hidden');
+    if (f.showPopover) { f.setAttribute('popover', 'manual'); try { f.showPopover(); } catch (x) { f.removeAttribute('popover'); } }   // above everything, whatever it's inside
+  }
   addEventListener('message', function (ev) {
     var d = ev.data || {};
+    if ('rkModal' in d) {
+      if (!d.rkModal) { if (LIFT && LIFT.contentWindow === ev.source) { var inPop = pop && pop.contains(LIFT); drop(); if (inPop) closePop(); } return; }
+      document.querySelectorAll('iframe[data-rke],iframe[data-rk]').forEach(function (f) { if (f.contentWindow === ev.source) { if (pop && pop.contains(f)) pop.classList.add('rk-own'); lift(f); } });
+      return;
+    }
     if (d.rkE) onReport(d);
     if (d.rkGo && MODE !== 'edit' && MODE !== 'show') {
       if (d.rkGo.charAt(0) === '#') { var to = d.rkGo.length > 1 && document.getElementById(d.rkGo.slice(1)); if (to) goTo(to); }
@@ -953,20 +1037,22 @@ function __rkStudio(EDITS, MODE, IC) {
     '@media (max-width:700px){.rk-pair{flex-wrap:wrap}.rk-pair>.rk-e{flex:1 1 100%!important}}' +
     '.rk-empty{position:absolute;inset:10px;display:grid;place-items:center;text-align:center;padding:14px;border:2px dashed #c9c2b8;border-radius:12px;background:rgba(250,248,245,.94);color:#57524b;font:500 13px/1.45 Inter,system-ui,sans-serif}' +
     '.rk-bento>.rk-c1{grid-column:span 1}.rk-bento>.rk-c2{grid-column:span 2}.rk-bento>.rk-c4{grid-column:1/-1}' +
-    '.rk-bento>.rk-tile.rk-center{grid-column:1/-1;justify-self:center;width:calc(var(--rkc,2) * (100% - 60px) / 4 + (var(--rkc,2) - 1) * 20px)}' +
+    '.rk-bento-row .rk-bento>.rk-alone:only-child,.rk-bento>.rk-tile.rk-center{grid-column:1/-1;justify-self:center;width:calc(var(--rkc,2) * (100% - 60px) / 4 + (var(--rkc,2) - 1) * 20px)}' +
     '.rk-bento>.rk-r1{grid-row:span 1}.rk-bento>.rk-r2{grid-row:span 2}.rk-bento>.rk-r3{grid-row:span 3}.rk-bento>.rk-r4{grid-row:span 4}' +
     '@media (max-width:900px){.rk-bento{grid-template-columns:repeat(2,minmax(0,1fr))!important}}' +
-    '@media (max-width:900px){.rk-bento>.rk-tile.rk-center{width:calc(min(var(--rkc,2),2) * (100% - 20px) / 2 + (min(var(--rkc,2),2) - 1) * 20px)}}' +
-    '@media (max-width:560px){.rk-bento{grid-template-columns:1fr!important}.rk-bento>.rk-c2,.rk-bento>.rk-c3{grid-column:1/-1}.rk-bento>.rk-tile.rk-center{width:100%}}' +
+    '@media (max-width:900px){.rk-bento-row .rk-bento>.rk-alone:only-child,.rk-bento>.rk-tile.rk-center{width:calc(min(var(--rkc,2),2) * (100% - 20px) / 2 + (min(var(--rkc,2),2) - 1) * 20px)}}' +
+    '@media (max-width:560px){.rk-bento{grid-template-columns:1fr!important}.rk-bento>.rk-c2,.rk-bento>.rk-c3{grid-column:1/-1}.rk-bento-row .rk-bento>.rk-alone:only-child,.rk-bento>.rk-tile.rk-center{width:100%}}' +
     '.rk-pop-bg{position:fixed;inset:0;z-index:2147483000;background:rgba(15,14,13,.55);display:grid;place-items:center;padding:16px;animation:rkFade .2s ease}' +
-    '.rk-pop-box{position:relative;width:min(560px,100%);background:#fff;border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden}' +
-    '.rk-pop-in{position:relative;width:100%;height:min(520px,80vh);overflow:hidden}' +
-    '.rk-pop-x{position:absolute;top:8px;right:8px;z-index:1;width:32px;height:32px;border-radius:50%;border:0;background:rgba(0,0,0,.08);font-size:20px;line-height:1;cursor:pointer}' +
+    '.rk-pop-bg{backdrop-filter:blur(6px);transition:background .2s}.rk-pop-box{position:relative;visibility:hidden}.rk-up>.rk-pop-box{visibility:visible}.rk-pop-bg.rk-own{background:none!important;backdrop-filter:none}.rk-own .rk-pop-x{display:none}.rk-own .rk-lift{visibility:visible}' +
+    '.rk-pop-in{position:relative;min-width:120px;min-height:60px;max-width:100vw;overflow:hidden}' +
+    '.rk-pop-x{position:absolute;top:8px;right:8px;z-index:1;width:36px;height:36px;border-radius:50%;border:0;background:#fff;color:#1d1b19;box-shadow:0 2px 12px rgba(0,0,0,.3);font-size:20px;line-height:1;cursor:pointer}.rk-pop-bg .rk-pop-x{position:fixed;top:16px;right:16px;visibility:visible}' +
+    // a component's own modal: its frame, over the whole page (nothing in it reloads)
+    '.rk-lift{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;transform:none!important;background:transparent!important;z-index:2147483000!important;opacity:1!important;overflow:hidden}' +
     '.rk-menu{position:fixed;z-index:2147483000;min-width:180px;max-width:min(320px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:6px;border-radius:min(var(--r,12px),16px);border:1px solid color-mix(in srgb,currentColor 16%,transparent);box-shadow:0 18px 50px rgba(0,0,0,.2);animation:rkFade .15s ease}' +
     '.rk-links{list-style:none!important;margin:0!important;padding:0!important}.rk-links li{margin:0!important;padding:0!important;border:0!important}' +
     '.rk-links button{display:block;width:100%;padding:11px 14px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;font-size:15px;text-align:left;cursor:pointer}.rk-links button:hover,.rk-links button:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent)}' +
     '.rk-drawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(400px,88vw);height:100dvh;max-width:none;max-height:none;border:0;padding:56px 16px 16px;overflow:auto;box-sizing:border-box;box-shadow:0 0 60px rgba(0,0,0,.3);animation:rkSlide .25s ease}.rk-drawer.rk-left{inset:0 auto 0 0;--rk-from:-100%}' +
-    '.rk-drawer::backdrop{background:rgba(15,14,13,.55)}.rk-drawer .rk-pop-x{color:inherit;background:color-mix(in srgb,currentColor 10%,transparent)}.rk-drawer-in{position:relative;width:100%;height:calc(100dvh - 72px);overflow:hidden}' +
+    '.rk-drawer::backdrop{background:rgba(15,14,13,.55)}.rk-drawer-in{position:relative;width:100%;height:calc(100dvh - 72px);overflow:hidden}' +
     '@keyframes rkSlide{from{transform:translateX(var(--rk-from,100%))}}@media (prefers-reduced-motion:reduce){.rk-menu,.rk-drawer{animation:none}}' +
     '@keyframes rkFade{from{opacity:0}}' +
     (MODE === 'edit' ? '[data-rk-hov]{outline:2px dashed #ff5b37!important;outline-offset:3px;cursor:pointer}[data-rk-on]{outline:3px solid #ff5b37!important;outline-offset:3px}' +
@@ -1227,6 +1313,7 @@ function __rkStudio(EDITS, MODE, IC) {
   //      running, and you stay where you are. Nothing reloads.
   PARK = mk('rk-park'); PARK.style.cssText = 'position:absolute;left:-99999px;top:0;width:1200px;height:0;overflow:hidden';
   function update(d) {
+    drop();
     if (editing) finishText(true);
     if (MV) moveDone(false);
     if (RS) resizeDone(false);
@@ -1554,7 +1641,7 @@ function elemDoc(c, e, mode, act, edit, pick) {
     ? '<style>html{overflow:hidden!important}html,body{background:transparent!important}</style>'
     : '<style>html{overflow:hidden!important}</style>';
   const links = (e.links || []).map(l => ({ path: l.path, label: l.label }));
-  return injectEnd(html, css + `<script>${edit && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e, e.app ? e.app.model : undefined) : null, app: e.app ? e.app.goes : null, edit: !!edit, fix: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
+  return injectEnd(html, css + `<script>${edit && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, pop: !!e.pop, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e, e.app ? e.app.model : undefined) : null, app: e.app ? e.app.goes : null, edit: !!edit, fix: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
 }
 /* ---- a navigation bar from the Library standing in for the site's own ----
    Navish by structure only: a <nav> / role=navigation in it, or a setting that is a list of links. */
@@ -1611,6 +1698,8 @@ function navFillFor(c, e, m = state.model) {
   const d = e.navFill || {};
   return { links: d.links ? [] : m.nav.slice(0, 8), brand: d.brand ? null : m.brand || null, cta: d.cta ? null : m.navCta || null };
 }
+// on its own in a row, a component sits in the middle, unless you've put it at the side ('alone'); true: always in the middle
+const sitsAt = e => (e.layout && e.layout.center != null ? e.layout.center : 'alone');
 // called by composeDoc (builder.js); mode: edit (Studio editor) · show (Build tab) · try (previews) · live (downloaded site)
 function studioScript(p, mode, pick) {
   const edits = (p.edits || []).map(e => {
@@ -1619,11 +1708,11 @@ function studioScript(p, mode, pick) {
     const act = a => wireOut(a, wirePageHref(mode === 'live')), pops = a => a && (a.type === 'popup' || a.type === 'drawer') && a.compId && compById(a.compId);
     const pc = pops(e.action);
     return {
-      id: e.id, target: e.target, mode: e.mode, inline, action: act(e.action), layout: e.layout || { flow: true, size: 'auto' }, text: e.mode === 'text' ? e.text : undefined, style: e.mode === 'style' ? e.style : undefined, max: e.max || undefined, to: e.to || undefined, pos: e.pos || undefined,
+      id: e.id, target: e.target, mode: e.mode, inline, action: act(e.action), layout: { flow: true, size: 'auto', ...e.layout, ...(!e.layout || e.layout.flow ? { center: sitsAt(e) } : {}) }, text: e.mode === 'text' ? e.text : undefined, style: e.mode === 'style' ? e.style : undefined, max: e.max || undefined, to: e.to || undefined, pos: e.pos || undefined,
       besideOf: e.besideOf || null, side: e.side || null, width: e.width || null,
-      links: (e.links || []).map((l, i) => { const lc = pops(l.action); return { action: act(l.action), popDoc: lc ? elemDoc(lc, { id: 'pop-' + e.id + '-' + i, recolor: e.recolor }, 'fit', false) : null }; }),
+      links: (e.links || []).map((l, i) => { const lc = pops(l.action); return { action: act(l.action), popDoc: lc ? elemDoc(lc, { id: 'pop-' + e.id + '-' + i, recolor: e.recolor, pop: l.action.type === 'popup' }, 'fit', false) : null }; }),
       doc: c && e.mode !== 'action' ? elemDoc(c, { ...e, text: inline ? e.text : null }, inline ? 'crop' : 'fit', !!e.action, mode === 'edit', pick) : null,
-      popDoc: pc ? elemDoc(pc, { id: 'pop-' + e.id, recolor: e.recolor }, 'fit', false) : null,
+      popDoc: pc ? elemDoc(pc, { id: 'pop-' + e.id, recolor: e.recolor, pop: e.action.type === 'popup' }, 'fit', false) : null,
     };
   });
   if (mode === 'edit') S.edits = edits;   // an update to the stage needs them on their own too
@@ -1855,7 +1944,7 @@ function renderEditorWs() {
           <p class="st-muted">Or drop a file — or drag a component’s link from another tab — straight onto your page.</p>
           ${adoptBox('stAdopt')}
         </form>
-        <div id="stAsk"></div><div id="stLibs"></div>
+        <div id="stAsk"></div><div id="stRecent"></div><div id="stLibs"></div>
         <div class="st-chips" id="stRail">${comps.list.length ? '' : '<div class="bx-empty">No components yet. Paste a link above to add your first.</div>'}</div>`;
   $('wsAdd')._key = railKey;
   $('stAsk').innerHTML = `${S.swapFor ? `<div class="st-banner st-swapbar"><span>${ic('arrow-left-right')} Pick the component to swap in</span><button class="ghost" id="stSwapX" type="button">Cancel</button></div>`
@@ -1877,7 +1966,7 @@ function renderEditorWs() {
   wsTab(S.tab, true);
   renderSections();
   const rail = $('stRail');
-  if (freshRail) comps.list.forEach(c => {
+  const chip = c => {
     const el = document.createElement('div');
     el.className = 'st-chip' + (S.flash === c.id ? ' flash' : '') + (S.swapFor || S.addAt ? ' pickable' : '') + (CARRY.id === c.id ? ' armed' : ''); el.dataset.c = c.id;
     el.title = S.swapFor ? 'Swap this one in' : S.addAt ? 'Add this one' : 'Drag it onto your page — or click it, then click where it should go';
@@ -1892,9 +1981,15 @@ function renderEditorWs() {
       if (CARRY.id === c.id) return carryCancel();   // clicking it again puts it back
       startCarry(c, e.clientX, e.clientY, { sticky: true });
     });
-    rail.appendChild(el);
-  });
-  rail.querySelectorAll('.st-chip').forEach(el => {
+    return el;
+  };
+  if (freshRail) comps.list.forEach(c => rail.appendChild(chip(c)));
+  const used = store.get('reskin.recent', []).map(compById).filter(Boolean).slice(0, 4), recent = $('stRecent'), usedKey = used.map(c => c.id + (c.updated || '')).join();
+  if (recent._key !== usedKey) {
+    recent._key = usedKey; recent.innerHTML = used.length ? '<h4 class="lb-nav">Recently used</h4><div class="st-chips"></div>' : '';
+    used.forEach(c => recent.lastElementChild.appendChild(chip(c)));
+  }
+  $('wsAdd').querySelectorAll('#stRail .st-chip,#stRecent .st-chip').forEach(el => {
     el.classList.toggle('pickable', !!(S.swapFor || S.addAt)); el.classList.toggle('flash', S.flash === el.dataset.c); el.classList.toggle('armed', CARRY.id === el.dataset.c);
     el.title = S.swapFor ? 'Swap this one in' : S.addAt ? 'Add this one' : 'Drag it onto your page — or click it, then click where it should go';
   });
@@ -2069,6 +2164,7 @@ function withoutEdit(list, id) {
 function placeComp(compId, it) {
   const c = compById(compId); if (!c || !it) return;
   S.addAt = null; wsPanel(false);
+  store.set('reskin.recent', [c.id, ...store.get('reskin.recent', []).filter(id => id !== c.id)].slice(0, 12));
   ensureLibs(c, () => { if (state.view === 'studio') renderStudioPreview(); });
   const snap = snapshotPage(), edits = projectEdits(), recolor = !!(brandColor() && c.tokens && (c.tokens.accent || c.tokens.btnBg));
   let msg = '', placed = null;   // placed: something with a place of its own to choose
@@ -2111,17 +2207,33 @@ function placeComp(compId, it) {
   saveProject(); renderEditorWs();
   // right after a drop: where it should sit, without hunting for a menu
   if (['replace', 'here', 'gap'].includes(it.kind)) placed = edits[edits.length - 1];
-  const more = placed ? placeItems(placed).map(x => ({ ...x, short: /^Center/.test(x.label) ? 'Center' : /section/.test(x.label) ? 'Own section' : x.label })) : [];
+  const more = placed ? placeItems(placed).map(x => ({ ...x, short: /^Center/.test(x.label) ? 'Center' : /side$/.test(x.label) ? 'To the side' : /section/.test(x.label) ? 'Own section' : x.label })) : [];
   // "restyle my whole site to match what I add": the drop and the restyle are one step, undone together
   if (ADOPT.on) adoptCompStyle(c, { snap, more, msg }); else toastUndo(msg, snap, more);
   if (!c.tokens) ensureCompTokens(c);   // read its colours for next time (brand-colour matching)
 }
+// A page's pictures: the files dropped with it go inside it; the rest get their full address, from where the page is
+// (its link, or what it says about itself)
+async function withPictures(html, files, link) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'); wakePictures(doc);
+  const own = ownAddress(doc), base = link || (own && own.href) || '', byName = new Map([...(files || [])].filter(f => /^image\//.test(f.type)).map(f => [f.name.toLowerCase(), f]));
+  let changed = html.includes('data-src') || html.includes('<noscript'), lost = 0;
+  for (const el of doc.querySelectorAll('img[src],source[src],video[poster],image[href]')) for (const a of ['src', 'poster', 'href']) {
+    const v = el.getAttribute(a); if (!v || /^(data:|blob:|https?:|\/\/|#)/i.test(v)) continue;
+    let name = v.split(/[?#]/)[0].split('/').pop(); try { name = decodeURIComponent(name); } catch {}
+    const f = byName.get(name.toLowerCase()), data = f && f.size < 6e6 ? await readDataUrl(f) : '';
+    let to = data || ''; if (!to && base) try { to = new URL(v, base).href; } catch {}
+    if (to) { el.setAttribute(a, to); el.removeAttribute('srcset'); changed = true; } else lost++;
+  }
+  if (lost) toast(`${lost} picture${lost > 1 ? 's' : ''} couldn’t be found. Drop the page together with its pictures, or paste its link instead`, 7000);
+  return changed ? (/^\s*<!doctype/i.test(html) ? '<!doctype html>' : '') + (/<html|<body/i.test(html) ? doc.documentElement.outerHTML : doc.head.innerHTML + doc.body.innerHTML) : html;
+}
 // anything dropped from outside Reskin (a file, a link, some code) becomes a component first
 async function importDropped(files, text) {
   try {
-    const items = [];
+    const items = [], pages = [...(files || [])].some(f => /\.html?$/i.test(f.name));   // pictures dropped with a page belong to it
     for (const f of files || []) {
-      if (/^image\//.test(f.type)) {
+      if (/^image\//.test(f.type) && !pages) {
         const src = await readDataUrl(f); if (!src) continue;
         items.push({ name: titleCase(f.name.replace(/\.\w+$/, '')), source: 'picture', kind: 'html', code: `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}body{min-height:100vh;display:grid;place-items:center}img{max-width:100%;max-height:100vh;object-fit:contain;border-radius:12px}</style></head><body><img src="${src}" alt=""></body></html>` });
       }
@@ -2143,6 +2255,7 @@ async function importDropped(files, text) {
       else if (/[<{]|^\s*(import|export|const|function|\/\/)/.test(text)) { text = mergePastedFiles(parseInstall(text).rest.trim()); const kind = detectKind(text); items.push({ name: guessCompName(text, kind), source: 'pasted', kind, code: text }); }
     }
     if (!items.length) { if (text || (files && files.length)) toast('That isn’t a component Reskin can use — try a link, code, an .html/.tsx file or a picture', 4500); return null; }
+    for (const c of items) if (c.kind === 'html') c.code = await withPictures(c.code, files, c.url);
     await readyComps(items);
     items.forEach(c => comps.list.unshift({ id: newId(), collection: 'My kit', created: Date.now(), ...c }));
     comps.save();
@@ -2409,13 +2522,13 @@ function placeItems(e) {
   if (!e || !compById(e.compId) || (e.layout && e.layout.bar)) return [];   // a navigation bar sits where your navigation was
   const L = e.layout || { flow: true, size: 'auto' }, own = !!L.row && e.target.kind === 'section', out = [];
   // in a button's place it already sits where the button was: nothing to centre
-  if (!isClicky(e.target.kind)) out.push({ label: L.center ? 'Back to the side' : 'Center it', icon: ic('unfold-horizontal'), run: () => placeSet(e, 'center') });
+  if (!isClicky(e.target.kind)) out.push({ label: sitsAt(e) ? 'Put it at the side' : 'Center it', icon: ic('unfold-horizontal'), run: () => placeSet(e, 'center') });
   if (!own) out.push({ label: 'Make it its own section', icon: ic('panel-top'), hint: 'full width', run: () => placeSet(e, 'section') });
   return out;
 }
 function placeSet(e, what) {
   const snap = snapshotPage(), L = e.layout || (e.layout = { flow: true, size: 'auto' });
-  if (what === 'center') { L.center = !L.center; L.flow = true; }
+  if (what === 'center') { L.center = !sitsAt(e); L.flow = true; }
   if (what === 'section') {
     // a component that took a button's place leaves that button hidden, not back
     if (e.mode === 'replace') projectEdits().push({ id: newEditId(), target: e.target, targetLabel: e.targetLabel || '', mode: 'hide' });

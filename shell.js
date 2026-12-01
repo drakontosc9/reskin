@@ -710,7 +710,8 @@ function mountFor(c, extra) {
   // until you change one of its settings
   if (!extra && !(c.props && Object.keys(c.props).length) && P.main) {
     const code = splitBundle(c.code).js, d = (/export\s+default\s+(?:function\s+)?([A-Z]\w*)/.exec(code) || [])[1];
-    if (d && d !== P.main && new RegExp('<' + P.main + '\\b').test(code)) return null;
+    // (or it needs no settings at all: what has settings is only a piece of it)
+    if (d && d !== P.main && (new RegExp('<' + P.main + '\\b').test(code) || new RegExp('(?:function\\s+' + d + '\\s*\\(\\s*\\)|const\\s+' + d + '\\s*(?::[^=]+)?=\\s*(?:async\\s*)?\\(\\s*\\)\\s*=>)').test(code))) return null;
   }
   const props = { ...P.seed, ...(c.props || {}), ...(extra || {}) };
   // required settings with no value would crash it or leave it blank: fill them from their types (a list of links

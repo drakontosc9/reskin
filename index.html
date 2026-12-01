@@ -273,10 +273,10 @@
     .modal{padding:0}.mbar{border-radius:0}.mstage{border-radius:0}
   }
 </style>
-<link rel="stylesheet" href="builder.css?v=20261130g">
-<link rel="stylesheet" href="studio.css?v=20261130g">
-<link rel="stylesheet" href="inspect.css?v=20261130g">
-<link rel="stylesheet" href="pages.css?v=20261130g">
+<link rel="stylesheet" href="builder.css?v=20261130h">
+<link rel="stylesheet" href="studio.css?v=20261130h">
+<link rel="stylesheet" href="inspect.css?v=20261130h">
+<link rel="stylesheet" href="pages.css?v=20261130h">
 </head>
 <body>
 <header class="top">
@@ -300,7 +300,7 @@
   <div class="inputs">
     <div class="input-card" id="srcCard">
       <div class="input-tools">
-        <strong>My site looks like… <small>HTML · HTM · TSX · JSX</small></strong>
+        <strong>My site looks like… <small>a link, page or code</small></strong>
         <div>
           <button class="ghost" id="upload">Upload</button>
           <button class="ghost" id="sample">Sample</button>
@@ -308,7 +308,7 @@
         </div>
       </div>
       <div class="warn" id="srcInfo" hidden></div>
-      <textarea id="src" spellcheck="false" placeholder="Paste your page's HTML or a React component (TSX/JSX) — or drop a file here"></textarea>
+      <textarea id="src" spellcheck="false" placeholder="Paste your site’s link — for example, mysite.com. Or drop a saved page here, or paste its code."></textarea>
     </div>
 
     <div class="input-card" id="tgtCard">
@@ -368,7 +368,7 @@
 <!-- Asset version: bump ?v= on every deploy, so a fresh page never runs scripts the browser cached from the last one
      (GitHub Pages lets browsers keep files for 10 minutes). #toast stays for scripts cached before the message stack. -->
 <div id="toast" hidden></div>
-<script src="storage.js?v=20261130g"></script>
-<script>startReskin('20261130g', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'part', 'grab', 'fix', 'pages', 'wire', 'libraries', 'appbar', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
+<script src="storage.js?v=20261130h"></script>
+<script>startReskin('20261130h', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'part', 'grab', 'fix', 'pages', 'wire', 'sitecode', 'libraries', 'appbar', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
 </body>
 </html>

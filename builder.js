@@ -681,7 +681,7 @@ function renderCompView() {
   $('cvRemove').onclick = () => removeComp(c.id);
   $('cvBar').onclick = () => setAppBar(ABAR.id === c.id ? null : c.id); paintBarBtn();
   wireAdopt('cvAdopt');
-  const showMain = v => { $('cvFrame').classList.remove('ins-on'); if (INS.on && !frozenInfo(c)) return insMount(c, $('cvFrame')); const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox'); f.srcdoc = v ? compBlockDoc(c, v.opts) : compDoc(c); $('cvFrame').replaceChildren(f); };
+  const showMain = v => { $('cvFrame').classList.remove('ins-on'); if (INS.on && !frozenInfo(c)) return insMount(c, $('cvFrame')); const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox'); f.srcdoc = inMiddle(v ? compBlockDoc(c, v.opts) : compDoc(c)); $('cvFrame').replaceChildren(f); };
   showMain(B.compVar);
   $('cvAdd').onclick = () => addVariantToSite(c, B.compVar);
   ensureCompTokens(c).then(() => {
