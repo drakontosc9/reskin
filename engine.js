@@ -1599,6 +1599,8 @@ async function __runner2() {
 function __transplant(DATA) {
   var C = DATA.content, O = DATA.opts || {}, doc = document, root = doc.documentElement;
   window.__reskinStart = function () {};               // don't run the measuring probe in live pages
+  // this script holds your words: left in the page, watch() would find your headline in it and never swap again
+  if (doc.currentScript) doc.currentScript.remove();
   var gate = doc.createElement('style');
   var keep = O.thumb ? 'html,body{overflow:hidden!important}*{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important}' :'html{scroll-behavior:smooth}';
   gate.textContent = 'body{opacity:0!important}' + keep;
@@ -1613,7 +1615,8 @@ function __transplant(DATA) {
   }
   // React/TSX pages: wait until the component has actually mounted (packages load from a CDN first)
   var isTsx = window.__CODE__ !== undefined;
-  var ready = function () { return !isTsx || window.__rkMounted; };
+  // anything else: its styles may still be on their way, and what isn't laid out yet wouldn't be swapped
+  var ready = function () { return isTsx ? window.__rkMounted : doc.readyState === 'complete'; };
 
   // links: in-page anchors scroll, external links open in a new tab, everything else stays put
   doc.addEventListener('click', function (e) {
@@ -1625,6 +1628,7 @@ function __transplant(DATA) {
   }, true);
   doc.addEventListener('submit', function (e) { e.preventDefault(); }, true);
 
+  var mine = new Set();   // your own words, put in so far: never ones to replace, even in a copy of something already filled in
   var last = -1, stable = 0, t0 = Date.now();
   function size() { var b = doc.body; return b ? b.getElementsByTagName('*').length * 7 + (b.innerText || '').length : 0; }
   (function tick() {
@@ -1684,7 +1688,8 @@ function __transplant(DATA) {
       var tw = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT), n, nodes = [], all = [];
       while ((n = tw.nextNode())) { if (/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName)) continue; all.push(n); if (n.nodeValue.trim()) nodes.push(n); }
       var oldT = norm(el.textContent);
-      if (oldT && oldT.length > 1 && oldT !== t && !dict.has(oldT)) dict.set(oldT, t);
+      mine.add(norm(t));
+      if (oldT && oldT.length > 1 && oldT !== t && !dict.has(oldT) && !mine.has(oldT)) dict.set(oldT, t);
       if (!nodes.length) { el.appendChild(doc.createTextNode(t)); return; }
       var total = nodes.reduce(function (a, x) { return a + x.nodeValue.trim().length; }, 0), avg = total / nodes.length;
       if (nodes.length > 3 && avg <= 1.5) {                       // text split into letters (letter animations)
@@ -1978,6 +1983,24 @@ function __transplant(DATA) {
         }
         if (bt) { setText(brandEl, C.logo && C.hideName ? '' : C.brand); if (bt.length > 1) dict.set(bt, C.brand); }
         done.add(brandEl);
+        // only a picture of the design's own logo, and you have none: your name instead
+        if (!C.logo && C.brand) {
+          var isPic = brandEl.matches('img,svg'), pics = isPic ? [brandEl] : Array.prototype.slice.call(brandEl.querySelectorAll('img,svg')), says = false;
+          // it stays if this runs again: without it, the hidden logo couldn't be found and a menu link would be taken for it
+          var bname = isPic ? brandEl.nextElementSibling : brandEl.querySelector('[data-rk-name]'); if (bname && !bname.hasAttribute('data-rk-name')) bname = null;
+          for (var bw = doc.createTreeWalker(brandEl, NodeFilter.SHOW_TEXT), bn; (bn = bw.nextNode());) {
+            if (!norm(bn.nodeValue) || bn.parentNode.closest('svg,[data-rk-name]')) continue;
+            var br = bn.parentNode.getBoundingClientRect(); if (br.width > 4 && br.height > 4 && vis(bn.parentNode)) says = true;   // not just for screen readers
+          }
+          if (pics.length && !says) {
+            if (!bname) {
+              bname = doc.createElement('span'); bname.setAttribute('data-rk-name', '');
+              bname.style.cssText = 'font-size:1.25rem;font-weight:700;white-space:nowrap';
+              if (isPic) brandEl.after(bname); else brandEl.appendChild(bname);
+            }
+            bname.textContent = C.brand; done.add(bname); pics.forEach(hide);
+          }
+        }
         links = links.filter(function (a) { return a !== brandEl && !brandEl.contains(a) && !a.contains(brandEl); });
       }
       links = links.filter(function (a) { var t = norm(a.textContent); return t && t.length <= 30; });
@@ -2008,6 +2031,10 @@ function __transplant(DATA) {
         var ca = cl.matches('a,button') ? cl : cl.querySelector('a,button'); if (ca) { setText(ca, navData[k].text); ca.setAttribute('href', navData[k].href || '#'); }
         plain.push(ca || cl);
       }
+      // its dropdowns aren't links: ones that hold nothing of yours go too
+      if (plain.length > 1) Array.prototype.forEach.call(nav.querySelectorAll('details'), function (d) {
+        if (vis(d) && !Array.prototype.some.call(d.querySelectorAll('*'), function (x) { return done.has(x); })) hide(d);
+      });
       ctas.forEach(function (a, i) { if (i === 0 && C.navCta) { setText(a, C.navCta.text); if (a.tagName === 'A') a.setAttribute('href', C.navCta.href || '#'); } else if (norm(a.textContent).length > 1) hide(a); });
     }
 
