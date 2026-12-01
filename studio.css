@@ -309,7 +309,7 @@ body.wearing .primary{border-radius:var(--btn-r,10px);box-shadow:var(--btn-shado
 body.wearing .ghost,body.wearing .st-gear,body.wearing .film-zoom{border-radius:min(var(--btn-r,8px),18px);border-width:var(--btn-bw,1px)}
 body.wearing .chips button,body.wearing .lib-cats button.on{border-radius:var(--btn-r,999px)}
 body.wearing .bx-panel,body.wearing .film,body.wearing .tile,body.wearing .ctile,body.wearing .st-chip,body.wearing .nd-node,body.wearing .lib-cats,body.wearing .ctx,body.wearing .st-sum,body.wearing .film-th{border-radius:var(--app-r,14px)}
-body.wearing h1,body.wearing h2,body.wearing .lib-head h2,body.wearing .st-tool h3,body.wearing .logo{font-family:var(--font-d);font-weight:var(--head-w,inherit);letter-spacing:var(--head-ls,normal)}
+body.wearing h1,body.wearing h2,body.wearing .lib-head h2,body.wearing .st-tool h3{font-family:var(--font-d);font-weight:var(--head-w,inherit);letter-spacing:var(--head-ls,normal)}
 body.wearing .lib-head h2,body.wearing .intro h1{text-transform:var(--head-tt,none)}
 body.wearing button,body.wearing .film-item,body.wearing .tile,body.wearing .ctile,body.wearing .st-chip{transition:transform var(--dur,.2s) var(--ease,ease),box-shadow var(--dur,.2s) var(--ease,ease),background-color var(--dur,.2s) var(--ease,ease),color var(--dur,.2s) var(--ease,ease),border-color var(--dur,.2s) var(--ease,ease)}
 body.mo-lift .primary:hover,body.mo-lift .ghost:hover,body.mo-lift .film-item:hover,body.mo-lift .ctile:hover{transform:translateY(-3px)}
