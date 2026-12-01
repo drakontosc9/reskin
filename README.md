@@ -16,7 +16,8 @@ Paste your site — see it reimagined. See a component you like — drag it onto
 - **Library** — styles and components you keep, sorted into categories. **✂ Grab from a page** saves a part of
   any saved page as a component; **Import icons (.zip)** adds an icon set.
 - **Browser extension** (`extension.html`): click its button, then a component on any site, and it's saved to your
-  account's Library. It uses Reskin's own sign-in.
+  account's Library. It uses Reskin's own sign-in. One zip works in Chrome, Edge, Brave and Firefox; Firefox removes it
+  when it closes, until Mozilla has signed it.
 
 Everything runs in your browser; pages are rendered in sandboxed frames.
 

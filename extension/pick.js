@@ -8,15 +8,17 @@
   const host = document.createElement('div'); host.setAttribute('data-rk-ui', '');
   host.style.cssText = 'all:initial!important;position:fixed!important;left:0!important;right:0!important;bottom:24px!important;z-index:2147483647!important;pointer-events:none!important;display:flex!important;justify-content:center!important';
   const root = host.attachShadow({ mode: 'closed' });
-  root.innerHTML = `<style>
+  const css = document.createElement('style');   // not innerHTML: on a site with a strict CSP, Firefox would block the styles
+  css.textContent = `
     .t{display:flex;align-items:center;gap:10px;max-width:min(620px,92vw);box-sizing:border-box;padding:10px 12px 10px 18px;border-radius:14px;background:#151413;color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 14px 40px rgba(0,0,0,.3)}
     .t:empty{visibility:hidden}
     span{min-width:0;overflow-wrap:anywhere;padding-right:6px}
     a,button{pointer-events:auto;flex:none;border:0;border-radius:9px;padding:7px 12px;font:600 13px/1.4 system-ui,sans-serif;text-decoration:none;cursor:pointer;background:#c9401f;color:#fff}
     .q{background:transparent;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
     a:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-  </style><div class="t" role="status"></div>`;
-  const box = root.querySelector('.t');
+  `;
+  const box = document.createElement('div'); box.className = 't'; box.setAttribute('role', 'status');
+  root.append(css, box);
   const make = (tag, text, props, quiet) => Object.assign(document.createElement(tag), { textContent: text, className: quiet ? 'q' : '' }, props);
   function say(text, buttons = [], ms = 0) {
     clearTimeout(timer);

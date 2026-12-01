@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Browser extension — Reskin</title>
-<meta name="description" content="Click a component on any site and it’s saved to your Reskin Library. Download the extension and add it to Chrome, Edge or Brave.">
+<meta name="description" content="Click a component on any site and it’s saved to your Reskin Library. Download the extension and add it to Chrome, Edge, Brave or Firefox.">
 <link rel="icon" href="extension/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -48,20 +48,32 @@
       <h1>See a component you like? <em>Click it.</em></h1>
       <p class="lead">With the Reskin extension, you click the button in your browser, then click a component on any site. It’s saved to your account’s Library, ready to drag onto your page.</p>
       <a class="get" href="reskin-extension.zip" download>Download the extension (.zip)</a>
-      <p class="fine">Free, for Chrome, Edge and Brave on a computer. It isn’t in their stores, so you add it yourself with the steps below.</p>
+      <p class="fine">Free, and the same file works in <a href="#add">Chrome, Edge, Brave</a> (version 121 or later) and <a href="#firefox">Firefox</a> (140 or later) on a computer. It isn’t in their stores, so you add it yourself with the steps below. In Firefox, it’s only there until you close the browser.</p>
     </div>
     <div class="demo" aria-hidden="true"><div><span>Card · click to save</span><i></i><i></i><i></i><i></i></div></div>
   </div>
 
   <section class="row" aria-labelledby="add">
-    <h2 id="add">Add it to your browser</h2>
+    <h2 id="add">Add it to Chrome, Edge or Brave</h2>
     <ol>
       <li><div><b>Unzip the download</b><p>On Windows, right-click <code>reskin-extension.zip</code> and choose <strong>Extract All</strong>. On a Mac, double-click it. Move the new <code>reskin-extension</code> folder somewhere you’ll keep it: your browser runs the extension from that folder, so it stops working if you delete or move it.</p></div></li>
-      <li><div><b>Open your browser’s extensions page</b><p>Browsers don’t allow links to it. Open a new tab, paste this into the address bar and press Enter. It works in Edge and Brave too.<br><code id="addr">chrome://extensions</code><button class="copy" type="button" id="copy">Copy</button><span role="status" id="copied" class="fine"></span></p></div></li>
+      <li><div><b>Open your browser’s extensions page</b><p>Browsers don’t allow links to it. Open a new tab, paste this into the address bar and press Enter. It works in Edge and Brave too.<br><code>chrome://extensions</code><button class="copy" type="button" aria-label="Copy chrome://extensions">Copy</button><span role="status" class="fine"></span></p></div></li>
       <li><div><b>Turn on Developer mode</b><p>The switch is at the top right in Chrome and Brave, and in the menu on the left in Edge. “Unpacked” extensions, the kind you add from a folder, need it.</p></div></li>
       <li><div><b>Choose Load unpacked</b><p>Select the <code>reskin-extension</code> folder, not the .zip. If it says the manifest is missing, open the folder and choose the one inside that has <code>manifest.json</code> in it.</p></div></li>
       <li><div><b>Pin it</b><p>Click the puzzle-piece icon beside the address bar, then the pin (or the eye, in Edge) next to <strong>Reskin: save a component</strong>. Its colour wheel stays in the toolbar.</p></div></li>
       <li><div><b>Sign in to Reskin</b><p><a href="./">Open Reskin</a> in the same browser and choose <strong>Sign in to save</strong>. The extension saves to whichever account is signed in there. You don’t sign in to the extension itself.</p></div></li>
+    </ol>
+  </section>
+
+  <section class="row" aria-labelledby="firefox">
+    <h2 id="firefox">Add it to Firefox</h2>
+    <ol>
+      <li><div><b>Keep the download zipped</b><p>Firefox loads <code>reskin-extension.zip</code> as it is. If your computer unzipped it for you, that’s fine too: in step 3, choose <code>manifest.json</code> in the unzipped folder instead.</p></div></li>
+      <li><div><b>Open Firefox’s debugging page</b><p>Open a new tab, paste this into the address bar and press Enter.<br><code>about:debugging#/runtime/this-firefox</code><button class="copy" type="button" aria-label="Copy about:debugging#/runtime/this-firefox">Copy</button><span role="status" class="fine"></span></p></div></li>
+      <li><div><b>Choose Load Temporary Add-on</b><p>Select <code>reskin-extension.zip</code>. Don’t use <strong>Install Add-on From File</strong> on the add-ons page: Firefox refuses it there, because Mozilla hasn’t signed this version.</p></div></li>
+      <li><div><b>Pin it</b><p>Click the puzzle-piece icon, then the gear next to <strong>Reskin: save a component</strong>, then <strong>Pin to Toolbar</strong>.</p></div></li>
+      <li><div><b>Sign in to Reskin</b><p><a href="./">Open Reskin</a> in Firefox and choose <strong>Sign in to save</strong>. The extension uses that account.</p></div></li>
+      <li><div><b>Add it again after you restart Firefox</b><p>Firefox removes temporary add-ons when it closes, so repeat steps 2 and 3 next time. Anything you’ve saved stays in your Library. Only a version signed by Mozilla can stay installed in regular Firefox, and there isn’t one yet.</p></div></li>
     </ol>
   </section>
 
@@ -78,21 +90,21 @@
     <h2 id="know">Good to know</h2>
     <ul>
       <li><b>What gets saved</b><p>The component’s HTML and the styles that reach it, so hover effects and CSS animations come along. The site’s JavaScript doesn’t, so a menu or slider that needs it will look right but won’t move. Pictures, and some fonts and stylesheets, still load from the original site. Parts inside an embedded frame or a web component with its own hidden page (shadow DOM) can’t be copied.</p></li>
-      <li><b>What it can see</b><p>It can read a page only after you click its button there. On Reskin’s own site, it also reads who’s signed in. Your browser may describe that as access to <code>drakontosc9.github.io</code>. What you save goes to your Reskin account and nowhere else. Hidden form values and passwords are left out, but any other words and pictures in the part are kept.</p></li>
+      <li><b>What it can see</b><p>It can read a page only after you click its button there. On Reskin’s own site, it also reads who’s signed in. Your browser may describe that as access to <code>drakontosc9.github.io</code>. What you save, including the name of the site it came from, goes to your Reskin account and nowhere else. Hidden form values and passwords are left out, but any other words and pictures in the part are kept.</p></li>
       <li><b>If a Reskin tab opens and closes by itself</b><p>Your sign-in has to be renewed about once an hour. If Reskin isn’t open, the extension opens it in the background for a moment to do that.</p></li>
       <li><b>If nothing happens, or you see a “!”</b><p>Browsers don’t let extensions read their own pages (like settings and new tabs) or their extension stores. Try it on an ordinary site.</p></li>
-      <li><b>Updating it</b><p>Download it again and replace the files in your <code>reskin-extension</code> folder. Then press the reload arrow on Reskin’s card on the extensions page.</p></li>
+      <li><b>Updating it</b><p>In Firefox, download it again and load the new file. In Chrome, Edge or Brave, download it again and replace the files in your <code>reskin-extension</code> folder. Then press the reload arrow on Reskin’s card on the extensions page.</p></li>
       <li><b>Using other people’s work</b><p>Check that you’re allowed to use a component before you publish it on your own site.</p></li>
     </ul>
   </section>
 </main>
 <footer><nav aria-label="More from Reskin"><a href="ideas.html">Great ideas</a><a href="extension.html" aria-current="page">Browser extension</a></nav></footer>
 <script>
-  document.getElementById('copy').onclick = async () => {
-    const addr = document.getElementById('addr'), said = document.getElementById('copied');
+  document.querySelectorAll('.copy').forEach(b => b.onclick = async () => {
+    const addr = b.previousElementSibling, said = b.nextElementSibling;
     try { await navigator.clipboard.writeText(addr.textContent); said.textContent = ' Copied'; }
     catch { getSelection().selectAllChildren(addr); said.textContent = ' Selected. Press Ctrl+C or ⌘C to copy it.'; }
-  };
+  });
 </script>
 </body>
 </html>

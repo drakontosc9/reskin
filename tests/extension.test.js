@@ -9,6 +9,15 @@ test('the download has the current files (if not: python extension/pack.py)', ()
   assert.ok(zip.includes(read('extension/icon.png')), 'icon.png');
 });
 
+test('one download works in Chrome (a service worker) and in Firefox (scripts, an id, and what it sends)', () => {
+  const m = JSON.parse(text('extension/manifest.json')), g = m.browser_specific_settings.gecko;
+  assert.deepEqual(m.background, { service_worker: 'background.js', scripts: ['config.js', 'background.js'] });
+  assert.ok(+m.minimum_chrome_version >= 121, 'older Chrome refuses background.scripts');
+  assert.ok(g.id && parseFloat(g.strict_min_version) >= 140, 'older Firefox doesn’t ask about the data it sends');
+  assert.deepEqual(g.data_collection_permissions.required, ['websiteContent', 'browsingActivity', 'authenticationInfo']);
+  assert.doesNotMatch(text('extension/pick.js'), /\.innerHTML/, 'Firefox blocks styles added that way on sites with a strict CSP');
+});
+
 // background.js with a pretend browser. tabs: what each open Reskin tab answers; renewed: what a newly opened one does
 function background({ tabs = [], kept, renewed, status = 201 }) {
   const w = { sent: [], opened: 0, closed: 0, told: [] }, stored = { session: kept };

@@ -1,6 +1,6 @@
 /* The Reskin button starts the picker on the page you're on; what you click is saved to your account's components
    (the same table cloud.js syncs). It has access to a page only after you press the button there (activeTab). */
-importScripts('config.js');
+if (globalThis.importScripts) importScripts('config.js');   // Chrome's service worker; Firefox loads it from the manifest
 const SITE = chrome.runtime.getManifest().host_permissions[0], HOME = SITE.slice(0, -1);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const fresh = s => !!s && s.expires * 1000 > Date.now() + 5000;
