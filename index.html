@@ -11,6 +11,9 @@
   // night mode: your choice (saved), else your device's setting — set before the page paints, so it never flashes light
   try { var t = JSON.parse(localStorage.getItem('reskin.theme')); } catch (e) { t = null; }
   document.documentElement.dataset.theme = t === 'dark' || t === 'light' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  // the tool or the landing page (land.js), and whether the landing page moves: set before the page paints as well
+  if (location.hash === '#start') document.documentElement.classList.add('at-tool');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('land-anim');
 </script>
 <style>
   :root{
@@ -38,7 +41,8 @@
   button{font:inherit;cursor:pointer}
   .top{display:flex;align-items:center;justify-content:space-between;padding:18px 28px;max-width:1440px;margin:0 auto}
   .logo{font:400 30px/1.5 'Instrument Serif',Georgia,serif;   /* its own font, whatever style Reskin is wearing */
-    letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+    letter-spacing:-.01em;display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}
+  .logo:focus-visible{outline:2px solid var(--ink);outline-offset:4px;border-radius:6px}
   .logo i{width:22px;height:22px;border-radius:50%;background:conic-gradient(#ff5b37,#ffc93c,#3ccf91,#3c8cff,#a45bff,#ff5b37);display:inline-block}
   .tabs{display:flex;gap:4px;background:var(--chip);padding:4px;border-radius:999px}
   .tabs button{border:0;background:transparent;padding:7px 16px;border-radius:999px;color:var(--muted);font-weight:500}
@@ -280,10 +284,11 @@
 <link rel="stylesheet" href="studio.css?v=20261201b">
 <link rel="stylesheet" href="inspect.css?v=20261201b">
 <link rel="stylesheet" href="pages.css?v=20261201b">
+<link rel="stylesheet" href="land.css?v=20261201b">
 </head>
 <body>
 <header class="top">
-  <div class="logo"><i></i>reskin</div>
+  <a class="logo" id="home" href="./" aria-label="Reskin: about"><i></i>reskin</a>
   <div class="app-bar" id="appBar"></div>
   <div class="tabs" id="tabs">
     <button data-view="all" class="on">Explore</button>
@@ -297,7 +302,7 @@
 </header>
 
 <section class="intro">
-  <h1>Paste your site.<br><em>See it reimagined.</em></h1>
+  <h1>Paste your site.</h1>
   <p>Drop in your page, and optionally a design you love. Your content stays the same, and only the look changes.</p>
 
   <div class="inputs">
@@ -333,6 +338,59 @@
   </div>
   <p class="hint">Everything runs in a locked sandbox in your browser — nothing is uploaded. Tip: drop a saved page together with its <code>_files</code> folder so its CSS and images load. Ctrl + Enter to generate.</p>
   <p class="ext-line"><b>New: the browser extension.</b> Click a component on any site and it’s in your Library. <a href="extension.html">Get the extension</a></p>
+</section>
+
+<!-- Reskin's own landing page: land.css and land.js. This is the finished page; land.js builds it as you scroll. -->
+<section class="land" id="land" aria-label="What Reskin is">
+  <div class="land-hero">
+    <div class="tag">
+      <i class="tag-disc" aria-hidden="true"></i>
+      <div class="tag-glass" aria-hidden="true"></div>
+      <h1><span>Paste</span> <span>your</span> <span>site.</span></h1>
+    </div>
+    <button class="tag-pause" type="button">Pause the headline</button>
+    <div class="land-does">
+      <div>
+        <p class="land-lead" data-step="Text style" data-at="0.04">Reskin gives the site you already have a new look. Try styles, drag in new parts and change the words, all without code.</p>
+        <a class="land-skip" href="#start" data-step="Button style" data-at="0.2">Go straight to the tool</a>
+      </div>
+      <ol class="land-facts" data-step="Three columns" data-at="0.12">
+        <li><small>01</small><b>Paste</b><span>Your site’s link, a saved page or its code.</span></li>
+        <li><small>02</small><b>Restyle</b><span>Pick a style, or match a site you like.</span></li>
+        <li><small>03</small><b>Build</b><span>Drag in parts, then download your page.</span></li>
+      </ol>
+    </div>
+  </div>
+  <div class="land-more">
+    <div class="land-info">
+      <div class="land-slot"><section class="land-block" data-step>
+        <h2>What it is</h2>
+        <ul>
+          <li>A quick way to see your own site in new styles.</li>
+          <li>A place to add buttons, menus and sections from component libraries.</li>
+          <li>A page you can download and put online.</li>
+        </ul>
+      </section></div>
+      <div class="land-slot"><section class="land-block" data-step>
+        <h2>What it isn’t</h2>
+        <ul>
+          <li>A web host. It doesn’t put your site online.</li>
+          <li>A blank page to start from. It works on a site you bring.</li>
+          <li>A way to take someone’s site. Only use words, pictures and code you have the right to use.</li>
+        </ul>
+      </section></div>
+      <div class="land-slot"><section class="land-block land-faq" data-step>
+        <h2>Questions</h2>
+        <details><summary>Do I need to know how to code?</summary><p>No. Paste a link, then click, type and drag. You can see the code if you want to.</p></details>
+        <details><summary>Will it change my live site?</summary><p>No. Reskin works on a copy. Your site stays as it is until you put the new page online yourself.</p></details>
+        <details><summary>What if my link doesn’t work?</summary><p>Some sites don’t let others read them. Open yours, save the page (Ctrl+S, “Webpage, Complete”), then drop it into Reskin with its folder.</p></details>
+        <details><summary>Will everything come across?</summary><p>Most words, links and pictures should. Logins, shops and forms usually need setting up again, so check the page before you publish it.</p></details>
+        <details><summary>Where is my work kept?</summary><p>In this browser. If you sign in, your projects and components are also kept in your account. When you paste a link, Reskin’s reader may fetch that page for you.</p></details>
+      </section></div>
+    </div>
+    <div class="land-slot round"><a class="land-cta" href="#start" data-step><span>Ready to get to work?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M13 5l7 7-7 7"/></svg></a></div>
+  </div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="landLens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage x="0" y="0" preserveAspectRatio="none" result="map"/><feDisplacementMap in="SourceGraphic" in2="map" scale="-70" xChannelSelector="R" yChannelSelector="B"/></filter></svg>
 </section>
 
 <section class="results" id="results" hidden>
@@ -372,6 +430,6 @@
      (GitHub Pages lets browsers keep files for 10 minutes). #toast stays for scripts cached before the message stack. -->
 <div id="toast" hidden></div>
 <script src="storage.js?v=20261201b"></script>
-<script>startReskin('20261201b', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'part', 'grab', 'fix', 'pages', 'wire', 'sitecode', 'libraries', 'appbar', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
+<script>startReskin('20261201b', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'part', 'grab', 'fix', 'pages', 'wire', 'sitecode', 'libraries', 'appbar', 'land', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
 </body>
 </html>
