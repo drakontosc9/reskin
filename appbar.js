@@ -12,6 +12,8 @@ const APP_BAR_H = 600, APP_BAR_MAX = 132, APP_BAR_WAIT = 12000;   // its frame's
 const ABAR = { id: store.get('reskin.appBar', null), f: null, key: '', s: 1, adj: 0, base: null, calm: 0, off: null, t: 0, safe: 0, fresh: null };
 // How the links decide about Reskin's tabs: hidden only while all three places can be reached in the component, and
 // once they can't, the tabs stay until the window changes width (they take room, which could fold its menu again).
+// Can't be a menu bar: nothing in it to press, or so tall (a sidebar, a whole page) that it would be too small to read.
+const barUnfit = (h, clicks) => (!clicks ? 'has nothing to click' : h > APP_BAR_MAX * 2 ? 'is too tall for the top bar' : '');
 const barTabs = (was, links, settling) => (settling ? 'trying' : was !== 'tabs' && links >= 3 ? 'links' : 'tabs');
 
 function overAppBar(x, y) {
@@ -26,10 +28,11 @@ function setAppBar(id) {
   ABAR.key = '';   // chosen again: start it again
   ABAR.fresh = id ? { was } : null;
   const kept = keepAppBar(id);
-  toastUndo((id ? `“${c.name}” is Reskin’s menu now` : 'Reskin’s own menu is back') + (kept ? '' : ', but this browser is too full to remember it'), () => { ABAR.fresh = null; keepAppBar(was); });
+  ABAR.said = toastUndo((id ? `“${c.name}” is Reskin’s menu now` : 'Reskin’s own menu is back') + (kept ? '' : ', but this browser is too full to remember it'), () => { ABAR.fresh = null; keepAppBar(was); });
 }
 // Reskin's own menu instead, for now. Nothing about your choice changes unless it had only just been made.
 function dropAppBar(why) {
+  if (ABAR.said) { toastGone(ABAR.said); ABAR.said = null; }   // "… is Reskin's menu now" isn't true any more
   const c = compById(ABAR.id), id = ABAR.id, fresh = ABAR.fresh, name = c ? `“${c.name}”` : 'That component';
   if (fresh) { ABAR.fresh = null; keepAppBar(fresh.was === id ? null : fresh.was); return toast(`${name} ${why}, so the menu wasn’t changed`, 6000); }
   ABAR.off = id; renderAppBar();
@@ -37,7 +40,9 @@ function dropAppBar(why) {
 }
 const barSafe = () => { clearTimeout(ABAR.safe); if (store.get('reskin.appBarTry', null)) store.set('reskin.appBarTry', null); };
 
+function paintBarBtn() { const b = $('cvBar'); if (b) b.textContent = ABAR.id === B.compSel ? 'Stop using as Reskin’s menu' : 'Use as Reskin’s menu'; }
 function renderAppBar() {
+  paintBarBtn();
   const top = document.querySelector('.top'), box = $('appBar'), c = ABAR.id && ABAR.id !== ABAR.off ? compById(ABAR.id) : null;
   const key = c ? [c.id, c.updated || 0, !!c.libs].join('|') : '';
   if (key === ABAR.key && !!c === !!ABAR.f) return;   // it's already there
@@ -67,17 +72,17 @@ function tellAppBar() { if (ABAR.f && ABAR.f.contentWindow) ABAR.f.contentWindow
 function paintAppBar(d) {
   const top = document.querySelector('.top'), box = $('appBar'), hold = box.firstElementChild;
   if (!ABAR.base) {   // it's up: it takes the menu's place, with the tabs out of the way to see whether it needs them
-    clearTimeout(ABAR.t); ABAR.fresh = null; ABAR.safe = setTimeout(barSafe, 4000);
+    clearTimeout(ABAR.t); ABAR.safe = setTimeout(barSafe, 4000);
     top.classList.remove('bar-wait'); top.classList.add('has-bar', 'bar-links'); ABAR.tabs = 'trying';
     ABAR.base = d.box; fitAppBar(); tellAppBar(); settleTabs();
   }
   if (Math.abs(d.vw - Math.round(box.clientWidth / ABAR.s)) > 3) return;   // from before it was last resized
-  ABAR.links = d.links || 0;
+  ABAR.links = d.links || 0; ABAR.clicks = d.clicks;
   const b = d.box, calm = performance.now() > ABAR.calm;
   // its size at rest; taller later on is a menu opening, which hangs below the bar
   if (!calm || b.h <= ABAR.base.h) ABAR.base = b;
   const o = ABAR.base, W = box.clientWidth, most = Math.min(W / o.w, APP_BAR_MAX / o.h);
-  if (ABAR.adj < 3 && ABAR.s > most + 0.01) { ABAR.adj++; ABAR.s = Math.max(0.15, most); return fitAppBar(); }
+  if (ABAR.adj < 3 && ABAR.s > most + 0.01) { ABAR.adj++; ABAR.s = Math.max(0.15, most); fitAppBar(); }   // placed now as well: the next report may be late, and the bar would be empty
   const s = ABAR.s, wide = o.w * s >= W * 0.9;
   box.style.height = Math.round(o.h * s) + 'px';
   hold.style.height = Math.round(Math.max(o.h, b.y + b.h - o.y) * s) + 'px';
@@ -92,6 +97,8 @@ function settleTabs() {
     if (!ABAR.f || !ABAR.base) return;
     ABAR.tabs = barTabs(ABAR.tabs, ABAR.links, performance.now() < ABAR.calm);
     if (ABAR.tabs === 'trying') return settleTabs();
+    const unfit = barUnfit(ABAR.base.h, ABAR.clicks); if (unfit) return dropAppBar(unfit);
+    ABAR.fresh = null;
     document.querySelector('.top').classList.toggle('bar-links', ABAR.tabs === 'links'); fitAppBar();
   }, 700);
 }
@@ -102,7 +109,7 @@ addEventListener('message', e => {
   if (d.rkE !== 'app-bar') return;
   if (!d.box) { if (d.err && !ABAR.base) dropAppBar('couldn’t run'); return; }
   if (![d.box.x, d.box.y, d.box.w, d.box.h, d.vw].every(n) || d.box.w < 1 || d.box.h < 1) return;
-  paintAppBar({ box: d.box, vw: d.vw, links: n(d.links) ? d.links : 0, bg: typeof d.bg === 'string' ? d.bg : '' });
+  paintAppBar({ box: d.box, vw: d.vw, links: n(d.links) ? d.links : 0, clicks: n(d.clicks) ? d.clicks : 0, bg: typeof d.bg === 'string' ? d.bg : '' });
 });
 
 {

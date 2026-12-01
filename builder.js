@@ -657,6 +657,7 @@ function renderCompView() {
       <div class="bx-panel"><div class="bx-h"><h3>${esc(c.name)} <small>· ${esc(c.source)}${c.collection ? ' · ' + esc(c.collection) : ''}</small></h3>
         <div class="bx-row"><div class="seg" id="cvDev"><button data-d="desktop" class="${B.compDevice === 'desktop' ? 'on' : ''}">Desktop</button><button data-d="mobile" class="${B.compDevice === 'mobile' ? 'on' : ''}">Mobile</button></div>
         <button class="ghost ${INS.on ? 'on' : ''}" id="cvInspect" aria-pressed="${INS.on}" style="height:34px;padding:0 14px;font-size:13px" title="Click any part of it and change it — Reskin rewrites its code">${ic('search')} Inspect &amp; edit</button>
+        <button class="ghost" id="cvSave" style="height:34px;padding:0 14px;font-size:13px" title="Changes are saved as you make them; this makes sure">Save</button>
         <button class="primary" id="cvAdd" style="height:34px;padding:0 14px;font-size:13px">Add to my site →</button>
         <button class="ghost" id="cvBar" style="height:34px;padding:0 12px;font-size:13px" title="Put it in place of Reskin’s own menu (or drag it onto the top bar)">Use as Reskin’s menu</button>
         <button class="ghost cv-remove" id="cvRemove" style="height:34px;padding:0 12px;font-size:13px" title="Remove it from your Library">Remove</button></div>
@@ -672,8 +673,13 @@ function renderCompView() {
     const y = e.currentTarget.getBoundingClientRect().top; INS.on = !INS.on; renderCompView();
     const b = $('cvInspect'); scrollBy({ top: b.getBoundingClientRect().top - y, behavior: 'instant' }); b.focus({ preventScroll: true });
   };
+  $('cvSave').onclick = async () => {
+    const b = $('cvSave'); b.disabled = true;
+    comps.save(); await store.flush(); b.disabled = false;
+    if (store.unsaved('reskin.components', c.id)) toast(`“${c.name}” couldn’t be saved${noRoom() ? ': this browser’s storage is full' : ''}. Keep this tab open.`, 6000); else toast(`Saved “${c.name}”`);
+  };
   $('cvRemove').onclick = () => removeComp(c.id);
-  $('cvBar').onclick = () => setAppBar(c.id);
+  $('cvBar').onclick = () => setAppBar(ABAR.id === c.id ? null : c.id); paintBarBtn();
   wireAdopt('cvAdopt');
   const showMain = v => { $('cvFrame').classList.remove('ins-on'); if (INS.on && !frozenInfo(c)) return insMount(c, $('cvFrame')); const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox'); f.srcdoc = v ? compBlockDoc(c, v.opts) : compDoc(c); $('cvFrame').replaceChildren(f); };
   showMain(B.compVar);

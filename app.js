@@ -631,6 +631,71 @@ function guessCompName(code, kind) {
 }
 const uiverseDoc = (html, css) => `<!doctype html><html><head><meta charset="utf-8"><style>${css.replace(/<\/style/gi, '')}</style><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif}</style></head><body>${html}</body></html>`;
 
+/* ---- install commands: "npx shadcn add …" brings the component's own code; "npm install …" uses the package ---- */
+// → { adds: what a registry command adds (links, @registry/name or a name), pkgs: packages, rest: everything else }
+function parseInstall(text) {
+  const out = { adds: [], pkgs: [], rest: [] };
+  const words = s => s.replace(/\s(?:-c|--cwd|-p|--path|--registry|--filter)[\s=]+\S+/g, ' ').split(/\s+/).map(w => w.replace(/^["'`]|["'`]$/g, '')).filter(w => w && !w.startsWith('-'));
+  String(text || '').replace(/\\\r?\n/g, ' ').split(/\r?\n/).forEach(line => line.split(/\s*&&\s*/).some((part, i, all) => {
+    const s = ' ' + part.trim().replace(/^[$>]\s+/, '').replace(/^`|`$/g, '');
+    const add = /^ (?:npx|bunx|(?:pnpm|yarn) dlx|npm exec)(?: -\S+)* (\S+) add(\s.+)$/.exec(s), get = /^ (?:npm (?:install|i|add)|pnpm (?:add|install|i)|yarn add|bun (?:add|install|i))(\s.+)$/.exec(s);
+    // only shadcn's own names can be looked up; any other tool needs the link to its component
+    if (add) out.adds.push(...words(add[2]).filter(w => /^https?:\/\//.test(w) || (/^shadcn(-ui)?(@|$)/.test(add[1]) && /^(@[\w-]+\/)?[\w-]+$/.test(w))));
+    // shortcut: a version in the command is ignored (the newest is used), until imports can be pinned one by one
+    else if (get) out.pkgs.push(...words(get[1]).map(w => (/^((?:@[\w.-]+\/)?[\w.-]+)(?:@[^\s/]+)?$/.exec(w) || [])[1]).filter(Boolean));
+    else { out.rest.push(all.length > 1 ? line : part); return true; }
+    return false;
+  }));
+  return { ...out, rest: out.rest.join('\n').replace(/^(?:```\w*|\s)*$/, '') };
+}
+// Packages components use, but which show nothing on their own
+const HELPER_PKGS = /^(react|react-dom|next|motion|framer-motion|gsap|@gsap\/react|clsx|tailwind-merge|class-variance-authority|lucide-react|tailwindcss.*|@types\/.*|typescript|three|@react-three\/.*|@radix-ui\/.*|radix-ui|react-hook-form|zod)$/;
+let regList = null;   // shadcn's list of registries (1.2 MB): only fetched for an @registry/name
+async function addToUrl(name) {
+  if (/^https?:/.test(name)) return name;
+  const [, ns, item] = /^(?:(@[\w-]+)\/)?([\w-]+)$/.exec(name);
+  if (!ns || ns === '@shadcn') return `https://ui.shadcn.com/r/styles/new-york-v4/${item}.json`;
+  if (!regList) regList = JSON.parse(await siteText('https://raw.githubusercontent.com/shadcn-ui/ui/main/apps/v4/registry/directory.json'));
+  const reg = regList.find(r => r.name === ns);
+  if (!reg || !/^https:\/\//.test(reg.url)) throw new Error(`“${ns}” isn’t in shadcn’s list of registries. Paste the link to the component instead.`);
+  return reg.url.replace('{name}', item).replace('{style}', 'new-york-v4');
+}
+// A package's own component. Its code only ever runs in the component's sandboxed frame, so which of its exports to
+// show is decided there: the default one, the one named like the package, else the first component.
+async function fromPackage(pkg) {
+  let d = null; try { d = JSON.parse(await siteText(`https://registry.npmjs.org/${pkg.replace('/', '%2F')}/latest`)); } catch {}
+  if (!d || !d.name) throw new Error(`Couldn’t find “${pkg}” on npm`);
+  if (!{ ...d.peerDependencies, ...d.dependencies }.react) throw new Error(`“${pkg}” isn’t a React component. If a component uses it, paste that component’s code: Reskin loads its packages by itself.`);
+  const short = pkg.split('/').pop().replace(/^react-|-react$/g, ''), name = titleCase(short).replace(/\W/g, '').replace(/^(?![A-Z])/, 'C');
+  return { name: titleCase(short), source: 'npm', url: `https://www.npmjs.com/package/${pkg}`, kind: 'tsx', deps: [pkg], code: `import * as Lib from ${JSON.stringify(pkg)};
+
+// From: npm install ${pkg}
+const isComponent = (v) => typeof v === "function" || !!(v && v.$$typeof);
+const names = Object.keys(Lib).filter((k) => /^[A-Z]/.test(k) && isComponent(Lib[k]));
+const Main = isComponent(Lib.default) ? Lib.default : Lib[names.find((k) => k.toLowerCase() === ${JSON.stringify(name.toLowerCase())}) || names[0]];
+
+export default function ${name}Demo() {
+  return <Main />;
+}
+` };
+}
+// → the components the commands install; null when there are none, or when there's code too (its packages load by themselves)
+async function importInstall(text) {
+  const { adds, pkgs, rest } = parseInstall(text);
+  if ((!adds.length && !pkgs.length) || /[<{]/.test(rest)) return null;
+  const items = [];
+  for (const a of [...new Set(adds)]) {
+    const url = await addToUrl(a), got = await fromRegistry(url, new URL(url)) || (/\.json$/.test(url) ? null : await fromRegistry(url + '.json', new URL(url)));   // some only redirect there, which a browser can't follow
+    items.push(...(got || (a === url ? await importByLink(url) : [])));
+    if (!got && a !== url) throw new Error(`Couldn’t find “${a}”. Check its name, or paste its code.`);
+  }
+  if (adds.length) return items;   // packages next to it are the ones it needs
+  const own = [...new Set(pkgs)].filter(p => !HELPER_PKGS.test(p));
+  if (!own.length) throw new Error('Those packages are helpers that show nothing on their own. Paste the code of the component that uses them: Reskin loads its packages by itself.');
+  for (const p of own) items.push(await fromPackage(p));
+  return items;
+}
+
 async function importByLink(raw) {
   let url; try { url = new URL(raw.trim().replace(/^(?!https?:)/, 'https://')); } catch { throw new Error('That doesn’t look like a link'); }
   const host = url.hostname.replace(/^www\./, '');
@@ -839,12 +904,12 @@ function renderComps() {
   const shown = comps.list.filter(c => comps.filter === 'All' || c.collection === comps.filter);
   box.innerHTML = `
     <div class="cadd" id="cAdd">
-      <input id="cLink" placeholder="Paste a link — uiverse.io/…, mui.com/material-ui/react-…, 21st.dev/…">
+      <input id="cLink" placeholder="Paste a link or an install command — uiverse.io/…, 21st.dev/…, npx shadcn add …">
       <select id="cColl" title="Save into collection">${colls.map(n => `<option ${n === (comps.filter !== 'All' ? comps.filter : 'My kit') ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">+ New collection…</option></select>
       <button class="primary" id="cAddLink">${comps.busy ? '<span class="spin"></span>Fetching…' : 'Add'}</button>
       <button class="ghost" id="cPasteBtn">Paste code</button>
       <button class="ghost" id="cFileBtn">Upload</button>
-      ${comps.pasting ? `<div class="cpaste"><textarea id="cCode" spellcheck="false" placeholder="Paste HTML (+ <style>) or a React component (TSX/JSX) — one file, or all its files at once, e.g. 21st.dev's “Copy all files”"></textarea>
+      ${comps.pasting ? `<div class="cpaste"><textarea id="cCode" spellcheck="false" placeholder="Paste HTML (+ <style>) or a React component (TSX/JSX) — one file, or all its files at once, e.g. 21st.dev's “Copy all files” — or an install command: npx shadcn add …, npm install …"></textarea>
         <div class="row"><input id="cName" placeholder="Name (optional)"><button class="ghost" id="cMore" title="For a component split into several files: paste one, press this, paste the next">+ Another file</button><button class="primary" id="cSavePaste">Save component</button></div></div>` : ''}
     </div>
     <div class="csrc">Browse: <a href="https://uiverse.io" target="_blank" rel="noopener">uiverse.io</a> · <a href="https://mui.com/material-ui/all-components/" target="_blank" rel="noopener">MUI</a> · <a href="https://21st.dev/community/components" target="_blank" rel="noopener">21st.dev</a> — open a component there, copy its address, paste it above. You can also drop .html / .tsx files here.
@@ -875,15 +940,22 @@ function renderComps() {
   $('cAddLink').onclick = async () => {
     const v = $('cLink').value.trim(); if (!v || comps.busy) return;
     comps.busy = true; const coll = $('cColl').value; renderComps(); $('cColl').value = coll;
-    try { const items = await importByLink(v); comps.busy = false; renderComps(); $('cColl').value = coll; addComps(items); }
+    try { const items = (await importInstall(v)) || await importByLink(v); comps.busy = false; renderComps(); $('cColl').value = coll; addComps(items); }
     catch (e) { comps.busy = false; renderComps(); $('cLink').value = v; toast(e.message, 5000); }
   };
   $('cLink').onkeydown = e => { if (e.key === 'Enter') $('cAddLink').click(); };
   $('cProxy').onchange = e => { const v = e.target.value.trim(); store.set('reskin.proxy', v === DEFAULT_PROXY ? '' : v); toast(v ? 'Link proxy saved' : 'Using the built-in proxy'); };
   $('cPasteBtn').onclick = () => { comps.pasting = !comps.pasting; renderComps(); if (comps.pasting) $('cCode').focus(); };
   if (comps.pasting) $('cMore').onclick = () => { nextFile($('cCode')); };
-  if (comps.pasting) $('cSavePaste').onclick = () => {
-    const code = mergePastedFiles($('cCode').value.trim()); if (!code.trim()) return;   // one file, or all of them at once
+  if (comps.pasting) $('cSavePaste').onclick = async () => {
+    const pasted = $('cCode').value.trim(), btn = $('cSavePaste'), called = $('cName').value.trim();
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const got = await importInstall(pasted);
+      if (got) { comps.pasting = false; if (called && got.length === 1) got[0].name = called; return addComps(got); }
+    } catch (e) { return toast(e.message, 7000); } finally { btn.disabled = false; }   // what you pasted stays
+    const code = mergePastedFiles(parseInstall(pasted).rest.trim()); if (!code.trim()) return;   // one file, or all of them at once
     const kind = detectKind(code), name = $('cName').value.trim() || guessCompName(code, kind);
     comps.pasting = false;
     addComps([{ name, source: 'pasted', kind, code: kind === 'html' && !/<html|<body/i.test(code) ? uiverseDoc(code.replace(/<style[\s\S]*?<\/style>/gi, ''), [...code.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m => m[1]).join('\n')) : code }]);

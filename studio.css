@@ -530,6 +530,12 @@ body.in-studio .toast-stack{bottom:92px}
 .sec-item:hover{border-color:var(--accent)}
 .sec-item.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .sec-list .off :is(.sec-pick,.sec-art,.sec-comp),.sec-fixed.off span{opacity:.45}
+/* held and moved in the list: the line is where it will land */
+.sec-item{position:relative;-webkit-touch-callout:none;user-select:none}
+.sec-item.sec-lift{opacity:.45;border-style:dashed}
+:is(.sec-before,.sec-after)::after{content:"";position:absolute;left:0;right:0;top:-7px;height:4px;border-radius:4px;background:var(--accent);pointer-events:none}
+.sec-after::after{top:auto;bottom:-7px}
+body.sec-moving,body.sec-moving *{cursor:grabbing!important;user-select:none}
 .sec-h{display:flex;align-items:center}
 .sec-pick{flex:1;min-width:0;height:34px;padding:0 7px;border:0;background:none;color:var(--ink);text-align:left;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sec-h .ws-mini{width:30px;height:30px}
@@ -595,3 +601,16 @@ body.in-studio .toast-stack{bottom:92px}
 .fx-see span{color:var(--muted);font-size:12.5px}
 .fx-frame{position:fixed;left:0;top:0;z-index:-1;height:900px;border:0;opacity:.001;pointer-events:none}
 @media (max-width:900px){.fixer{right:8px;left:8px;top:auto;bottom:84px;width:auto;max-height:46dvh}}
+
+/* what a button does (wire.js): the button → when → what happens */
+.wire{width:min(640px,94vw)}
+.wi-flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;margin:14px 0}
+.wi-node{position:relative;display:grid;gap:5px;align-content:start;padding:11px 12px;border:1.5px solid var(--line);border-radius:12px;min-width:0}
+.wi-node+.wi-node::before{content:"→";position:absolute;right:100%;top:50%;width:26px;margin-right:1px;text-align:center;transform:translateY(-50%);color:var(--muted)}
+.wi-node small{color:var(--muted);font-size:12px}.wi-node b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:32px}
+.wi-node select,.wi-item select,.wi-item input{width:100%;min-width:0;height:34px;box-sizing:border-box;font:inherit;font-size:13.5px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.wi-items{display:grid;gap:8px;margin:10px 0;max-height:38vh;overflow:auto;padding:2px}
+.wi-item{display:flex;gap:8px;align-items:center}.wi-item .icon{flex:none}
+.wi-check{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13.5px}
+.ctx{max-height:calc(100vh - 16px);overflow:auto}
+@media (max-width:560px){.wi-flow{grid-template-columns:1fr}.wi-node+.wi-node::before{content:"↓";right:50%;top:-13px;margin-right:-13px}.wi-item{flex-wrap:wrap}}

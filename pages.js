@@ -108,10 +108,11 @@ function uniquePage(p, name) {
 }
 const pagesSnap = p => JSON.stringify({ pages: ensurePages(p), pageId: curPageId(p), blocks: p.blocks, edits: p.edits || [] });
 const pagesRestore = snap => { Object.assign(B.project, JSON.parse(snap)); B.sel = null; saveProject(); renderEditorWs(); };
-function addPage(kind) {
+// comp: the page is this component from your Library, between your menu bar and footer
+function addPage(kind, comp) {
   const p = B.project; if (!p) return;
   const snap = pagesSnap(p), from = pageRec(curPageId(p), p), label = (PRESETS.find(x => x[0] === kind) || PRESETS[0])[1];
-  const { name, slug: sl } = uniquePage(p, kind === 'copy' ? `${from.name} copy` : kind === 'blank' ? 'New page' : label);
+  const { name, slug: sl } = uniquePage(p, kind === 'copy' ? `${from.name} copy` : comp ? comp.name.slice(0, 40) : kind === 'blank' ? 'New page' : label);
   const rec = { id: 'pg' + Date.now().toString(36), name, slug: sl, inNav: true };
   if (kind === 'copy') {
     const m = pageModel(p);
@@ -120,6 +121,7 @@ function addPage(kind) {
   } else rec.model = presetModel(kind, name);
   p.pages.push(rec);
   loadPage(p, rec.id); B.sel = null; S.scrollAt = 0;
+  if (comp) projectEdits().push({ id: newEditId(), target: { scope: p.blocks[0].id, kind: 'section', idx: 0 }, targetLabel: name, mode: 'replace', compId: comp.id, layout: { flow: true, size: 'auto', row: true } });
   saveProject(); renderEditorWs();
   toastUndo(`Added the page “${name}” — it’s in your menu, in your site’s style`, () => pagesRestore(snap));
 }
@@ -168,7 +170,7 @@ function paintPageBar() {
   });
   $('pgAdd').onclick = () => {
     const r = $('pgAdd').getBoundingClientRect();
-    openCtx(r.left, r.bottom + 4, PRESETS.map(([k, l, hint, icon]) => ({ label: k === 'copy' ? `Copy of “${pageRec(curPageId(p), p).name}”` : l, hint, icon, run: () => addPage(k) })));
+    openCtx(r.left, r.bottom + 4, PRESETS.map(([k, l, hint, icon]) => ({ label: k === 'copy' ? `Copy of “${pageRec(curPageId(p), p).name}”` : l, hint, icon, run: () => addPage(k) })).concat(comps.list.length ? ['-', { label: 'A component from your Library…', hint: 'a login, a pricing table…', icon: ic('import'), run: () => setTimeout(() => openCtx(r.left, r.bottom + 4, comps.list.map(c => ({ label: c.name, hint: c.source, icon: ic('file'), run: () => addPage('blank', c) }))), 0) }] : []));
   };
 }
 const _renderEditorWs = renderEditorWs;

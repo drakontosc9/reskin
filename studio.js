@@ -168,7 +168,7 @@ function __rkElem(D) {
   function report() {
     var b = box(), de = document.documentElement;
     var msg = { rkE: D.id, box: b, bg: BG, err: window.__reskinErr || null, sw: de.scrollWidth, sh: de.scrollHeight, vw: innerWidth, vh: innerHeight };
-    if (D.app) msg.links = appLinks();
+    if (D.app) { msg.links = appLinks(); msg.clicks = document.querySelectorAll('a,button,summary,input,select,[role=button],[role=menuitem],[role=tab],[role=link],[onclick],[tabindex]').length; }
     if (D.mode === 'crop') msg.hov = document.documentElement.matches(':hover') || performance.now() - hovAt < 1500;
     var k = JSON.stringify(msg); if (k !== last) { last = k; parent.postMessage(msg, '*'); }
   }
@@ -269,7 +269,7 @@ function __rkElem(D) {
       var el2 = resolve(LINKS[i]);
       if (el2 && el2.contains(e.target)) {
         if (e.target.closest('a[href]')) e.preventDefault();   // the part keeps its own effect, but doesn't navigate the frame
-        e.stopImmediatePropagation(); parent.postMessage({ rkAct: D.id, link: i }, '*'); return;   // only this link, not the whole component's action too
+        e.stopImmediatePropagation(); parent.postMessage({ rkAct: D.id, link: i, at: edges(el2) }, '*'); return;   // only this link, not the whole component's action too
       }
     }
   }, true);
@@ -277,8 +277,9 @@ function __rkElem(D) {
   if (D.act) document.addEventListener('click', function (e) {
     var t = e.target.closest && e.target.closest(SEL);
     if (!t && D.mode === 'fit') return;
-    e.preventDefault(); parent.postMessage({ rkAct: D.id }, '*');
+    e.preventDefault(); parent.postMessage({ rkAct: D.id, at: t && edges(t) }, '*');
   }, true);
+  function edges(el) { var r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }
   function controlAt(t) {   // the button or link under the pointer, if any
     var el = partOf(t); if (!el || el === document.body) return null;
     var ctl = el.matches('button,a,[role=button],[role=menuitem],[role=tab],summary,input[type=submit],input[type=button]') || getComputedStyle(el).cursor === 'pointer';
@@ -312,12 +313,13 @@ function __rkElem(D) {
     var look = function (a) { var s = getComputedStyle(a); return [a.tagName, s.display, s.fontSize, s.fontWeight, s.textTransform, s.paddingTop, s.paddingLeft].join('|'); }, groups = {};
     cand.forEach(function (a) { (groups[look(a)] = groups[look(a)] || []).push(a); });
     var menu = Object.keys(groups).map(function (k) { return groups[k]; }).sort(function (x, y) { return y.length - x.length; })[0] || [];
+    var items = menu.filter(function (a) { return !a.matches('[class*="logo" i],[class*="brand" i]'); });   // a logo that looks like the links isn't one
+    if (items.length > 1) menu = items;
     if (menu.length < 2) return;
     var first = menu[0], last = menu[menu.length - 1];
     var before = function (a, b) { return !!(a.compareDocumentPosition(b) & 4); };
-    // where each item sits: the ancestor that is a child of the menu's common parent (an <li>, a wrapper)
-    var common = first.parentElement; while (common && !common.contains(menu[1])) common = common.parentElement;
-    var slot = function (a) { var x = a; while (x.parentElement && x.parentElement !== common) x = x.parentElement; return x; };
+    // where each item sits: the biggest box around it (an <li>, a wrapper) that holds no other item, so hiding one never hides the rest
+    var slot = function (a) { var x = a; while (x.parentElement && !menu.some(function (m) { return m !== a && x.parentElement.contains(m); })) x = x.parentElement; return x; };
     var links = NAV.links || [];
     if (links.length) {
       menu.forEach(function (a, i) {
@@ -469,7 +471,19 @@ function __rkStudio(EDITS, MODE, IC) {
   function added(el) { return /(^|\s)(rk-e|rk-li|rk-bento-row|rk-pair)(\s|$)/.test(el.getAttribute('class') || ''); }
   function sigOf(el) { return el.tagName.toLowerCase() + (el.getAttribute('class') || '').split(/\s+/).filter(function (c) { return c && !/^rk-/.test(c); }).map(function (c) { return '.' + c; }).join(''); }
   // where any element is: what kind it is and which one, or else its place in its section
+  // Once something has moved, counting gives wrong answers: each part keeps the address it had before any move (__rkAt),
+  // and AT finds it again by that address. Both are only there when the page has moves.
+  var AT = null;
+  function atKey(t) { return [t.scope, t.kind, t.idx, t.path || ''].join('|'); }
+  function stamp() {
+    var at = {};
+    document.querySelectorAll('.rk-block,header.nav,aside.side,footer').forEach(function (r) {
+      r.querySelectorAll('*').forEach(function (el) { var a = addrOf(el); if (a) { el.__rkAt = a; at[atKey(a)] = el; } });
+    });
+    AT = at;
+  }
   function addrOf(el) {
+    if (el.__rkAt) return el.__rkAt;
     var sc = scopeOf(el), r = sc && root(sc); if (!r || el.closest('.rk-e,.rk-bento-row')) return null;
     if (el === r) return { scope: sc, kind: 'section', idx: 0 };
     for (var i = 0; i < ORDER.length; i++) if (el.matches(KINDS[ORDER[i]])) { var at = Array.prototype.indexOf.call(r.querySelectorAll(KINDS[ORDER[i]]), el); if (at >= 0) return { scope: sc, kind: ORDER[i], idx: at }; }
@@ -481,7 +495,9 @@ function __rkStudio(EDITS, MODE, IC) {
     return { scope: sc, kind: 'node', idx: 0, path: parts.join('>'), sig: sigOf(el) };
   }
   function find(t) {
-    var r = root(t.scope); if (!r) return null; if (t.kind === 'section') return r;
+    var r = root(t.scope); if (t.kind === 'section') return r;
+    if (AT) { var was = AT[atKey(t)]; return was && (!t.sig || t.sig === was.__rkAt.sig) ? was : null; }
+    if (!r) return null;
     if (t.kind === 'node') {
       var el = r;
       (t.path ? t.path.split('>') : []).forEach(function (s) {
@@ -509,7 +525,9 @@ function __rkStudio(EDITS, MODE, IC) {
       if (el.classList.contains('rk-tag')) return null;
       var eid = el.getAttribute('data-rk-edit');
       if (eid && !ONLY) return { el: el, editId: eid };
-      var kinds = ONLY || ORDER;
+      var was = el.__rkAt;
+      if (was && KINDS[was.kind]) return { el: el, addr: was, info: info(el, was.kind) };
+      var kinds = was ? [] : ONLY || ORDER;
       for (var i = 0; i < kinds.length; i++) {
         var k = kinds[i];
         if (el.matches(KINDS[k])) {
@@ -721,7 +739,7 @@ function __rkStudio(EDITS, MODE, IC) {
   }
   function applyEdit(e) {
     if (e.mode === 'beside') { besideTile(e); return; }
-    var el = e._el; if (!el) return;
+    var el = e._el; if (!el || e.mode === 'move') return;
     if (e.mode === 'text') { setText(el, e.text || ''); return; }
     if (e.mode === 'style' && e.max) {   // only on screens up to this wide
       el.setAttribute('data-rk-s', ((el.getAttribute('data-rk-s') || '') + ' ' + e.id).trim());
@@ -774,19 +792,89 @@ function __rkStudio(EDITS, MODE, IC) {
       }
       if (e.mode === 'replace') { el.style.display = 'none'; el.__rkIn = tile; }
       tileFrame(e.id, e.doc, tile, L.flow && L.size === 'auto', L.flow && L.size === 'auto' && L.row);
-    } else if (e.action) el.setAttribute('data-rk-edit', e.id);
+    } else if (e.action && (MODE === 'try' || MODE === 'live')) {   // a part of your own page that does something (wire.js)
+      el.setAttribute('data-rk-act', e.id);
+      if (!el.matches('a[href],button')) { el.tabIndex = 0; el.setAttribute('role', 'button'); el.style.cursor = 'pointer'; }
+      if (e.action.type === 'menu') {
+        el.setAttribute('aria-haspopup', 'true'); el.setAttribute('aria-expanded', 'false');
+        if (e.action.hover) { el.addEventListener('mouseenter', function () { openMenu(e, el); }); el.addEventListener('mouseleave', menuSoon); }
+      }
+    }
+  }
+  // a part of the page moved next to another: in the order they were made, so each lands where it did when you moved it
+  function applyMove(e) {
+    var el = e._el, to = e._to; if (!el || !to || el.contains(to)) return;
+    var own = e.target.kind === 'link' && el.parentElement.tagName === 'LI' ? el.parentElement : null;
+    var item = to.parentElement.tagName === 'LI' && to.parentElement.children.length === 1 ? to.parentElement : to;   // a link in a menu: its list item
+    var n = item.tagName === 'LI' && own ? own : el;
+    if (n.contains(to)) return;
+    if (item.tagName === 'LI' && n.tagName !== 'LI') { n = document.createElement('li'); n.className = 'rk-li'; }
+    put(item.parentNode, n, e.pos === 'before' ? item : item.nextSibling);
+    if (n !== el && n !== own) put(n, el);
+    if (own && n !== own && !own.children.length) own.remove();
   }
   function applyEdits() {
-    byId = {}; if (SMALL) SMALL.textContent = '';
-    EDITS.forEach(function (e) { e._el = find(e.target); byId[e.id] = e; });
+    AT = null; byId = {}; if (SMALL) SMALL.textContent = '';
+    EDITS.forEach(function (e) { e._el = find(e.target); e._to = e.to ? find(e.to) : null; byId[e.id] = e; });
     if (FX) FX.after(find);
+    var moves = EDITS.filter(function (e) { return e.mode === 'move'; });
+    if (moves.length) { stamp(); moves.forEach(applyMove); }   // before the rest, so what's placed next to a part goes with it
     EDITS.forEach(applyEdit);
+    if (MODE === 'try' || MODE === 'live') EDITS.forEach(function (e) {   // sections that stay hidden until something shows them
+      [e.action].concat((e.links || []).map(function (l) { return l.action; })).forEach(function (a) { var b = a && a.type === 'toggle' && a.hidden && root(a.block); if (b) b.style.display = 'none'; });
+    });
   }
   applyEdits();
 
   // ---- actions
   var pop = null;
-  function closePop() { if (pop) { pop.remove(); pop = null; } }
+  function closePop() { var p = pop; pop = null; if (p) { if (p.close && p.open) p.close(); p.remove(); } }
+  // a list of links: in a dropdown or a side menu
+  function linkList(items) {
+    var ul = document.createElement('ul'); ul.className = 'rk-links';
+    (items || []).forEach(function (it) {
+      var li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.textContent = it.text;
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); closePop(); closeMenu(); go(it.to); });
+      li.appendChild(b); ul.appendChild(li);
+    });
+    return ul;
+  }
+  // in the page's own colours: the first background behind it that can't be seen through
+  function wear(box, from) {
+    for (var el = from || document.body; el; el = el.parentElement) { var bg = getComputedStyle(el).backgroundColor; if (!/^(transparent|rgba\(.*, ?0(\.\d+)?\))$/.test(bg)) { box.style.background = bg; box.style.color = getComputedStyle(el).color; return; } }
+    box.style.background = '#fff'; box.style.color = '#1d1b19';
+  }
+  var menu = null, menuT = null;   // the open dropdown: { id, box, el }
+  function closeMenu(back) {
+    clearTimeout(menuT); var m = menu; menu = null; if (!m) return;
+    m.box.remove(); if (m.el) { m.el.setAttribute('aria-expanded', 'false'); if (back) m.el.focus(); }
+  }
+  function menuSoon() { clearTimeout(menuT); menuT = setTimeout(closeMenu, 250); }
+  // at: the part it's under, or (in a component) where its button is
+  function openMenu(e, at, keys) {
+    clearTimeout(menuT);
+    if (menu && menu.id === e.id) { if (!e.action.hover) closeMenu(); return; }
+    closeMenu();
+    var el = at && at.nodeType ? at : null, r = el ? el.getBoundingClientRect() : at, box = document.createElement('div'); if (!r) return;
+    box.className = 'rk-menu'; wear(box, el && el.closest('header.nav,aside.side,.rk-block')); box.appendChild(linkList(e.action.items));
+    document.body.appendChild(box); menu = { id: e.id, box: box, el: el };
+    box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + 'px';
+    box.style.top = Math.max(8, r.bottom + 6 + box.offsetHeight > innerHeight && r.top > box.offsetHeight + 6 ? r.top - 6 - box.offsetHeight : r.bottom + 6) + 'px';
+    if (e.action.hover) { box.addEventListener('mouseenter', function () { clearTimeout(menuT); }); box.addEventListener('mouseleave', menuSoon); }
+    if (el) el.setAttribute('aria-expanded', 'true');
+    if (keys && box.querySelector('button')) box.querySelector('button').focus();
+  }
+  function openDrawer(e) {
+    closePop(); closeMenu();
+    var d = document.createElement('dialog'); d.className = 'rk-drawer' + (e.action.side === 'left' ? ' rk-left' : ''); d.setAttribute('aria-label', 'Menu'); wear(d);
+    d.innerHTML = '<button class="rk-pop-x" aria-label="Close" type="button">×</button>';
+    document.body.appendChild(d); pop = d;
+    d.addEventListener('close', function () { if (pop === d) closePop(); });   // it's told late: by then something else may be open
+    d.addEventListener('click', function (ev) { if (ev.target === d || ev.target.classList.contains('rk-pop-x')) closePop(); });
+    d.showModal();
+    if (e.popDoc) { var box = document.createElement('div'); box.className = 'rk-drawer-in'; d.appendChild(box); tileFrame('pop-' + e.id, e.popDoc, box, false); }
+    else d.appendChild(linkList(e.action.items));
+  }
   function openPop(e) {
     closePop();
     var d = document.createElement('div'); d.className = 'rk-pop-bg';
@@ -795,8 +883,16 @@ function __rkStudio(EDITS, MODE, IC) {
     tileFrame('pop-' + e.id, e.popDoc, d.querySelector('.rk-pop-in'), false);
     d.addEventListener('click', function (ev) { if (ev.target === d || ev.target.classList.contains('rk-pop-x')) closePop(); });
   }
-  function run(e) {
+  function run(e, at, keys) {
     var a = e.action; if (!a || MODE === 'edit' || MODE === 'show') return;
+    if (a.type === 'popup' && e.popDoc) openPop(e);
+    else if (a.type === 'menu') openMenu(e, at, keys);
+    else if (a.type === 'drawer') openDrawer(e);
+    else if (a.type === 'toggle') { var b = root(a.block), off = b && b.style.display === 'none'; if (b) { b.style.display = off ? '' : 'none'; if (off) goTo(b); } }
+    else go(a);
+  }
+  function go(a) {
+    if (a.type === 'page' && a.href) { var pl = document.createElement('a'); pl.href = a.href; document.body.appendChild(pl); pl.click(); pl.remove(); }   // like a link in your menu: pages.js follows it in the preview
     if (a.type === 'keep' && a.href) {   // "goes where the old button went": scroll in the page for #links, else follow it
       if (a.href.charAt(0) === '#') { var to = a.href.length > 1 && document.getElementById(a.href.slice(1)); if (to) goTo(to); else if (a.href === '#') scrollTo({ top: 0, behavior: 'smooth' }); }
       else if (MODE === 'try') window.open(a.href, '_blank', 'noopener'); else location.href = a.href;
@@ -804,9 +900,11 @@ function __rkStudio(EDITS, MODE, IC) {
     if (a.type === 'link' && a.href) { if (a.newTab || MODE === 'try') window.open(a.href, '_blank', 'noopener'); else location.href = a.href; }
     if (a.type === 'section') { var t = document.querySelector('.rk-block[data-block="' + a.block + '"]'); if (t) goTo(t); }
     if (a.type === 'top') scrollTo({ top: 0, behavior: 'smooth' });
-    if (a.type === 'popup' && e.popDoc) openPop(e);
   }
-  addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closePop(); });
+  addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { closePop(); closeMenu(true); } });
+  addEventListener('scroll', function () { closeMenu(); }, { passive: true });
+  addEventListener('blur', function () { closeMenu(); });   // pressed inside a component
+  document.addEventListener('pointerdown', function (ev) { if (menu && !menu.box.contains(ev.target) && !(menu.el && menu.el.contains(ev.target))) closeMenu(); });
   addEventListener('message', function (ev) {
     var d = ev.data || {};
     if (d.rkE) onReport(d);
@@ -835,8 +933,11 @@ function __rkStudio(EDITS, MODE, IC) {
     if (d.rkWordsOff) Object.keys(F).forEach(function (id) { var k = F[id]; if (k.f.contentWindow) k.f.contentWindow.postMessage({ rkWords: false }, '*'); (k.tile || k.wrap).classList.remove('rk-wording'); });
     if (d.rkAct && byId[d.rkAct]) {
       var be = byId[d.rkAct];
-      if (d.link != null) { var l = (be.links || [])[d.link]; if (l) run({ id: be.id + '-' + d.link, action: l.action, popDoc: l.popDoc }); }
-      else run(be);
+      var ak = F[d.rkAct], fr2 = ak && ak.f.getBoundingClientRect(), z = fr2 ? fr2.width / (ak.f.offsetWidth || fr2.width) : 1;
+      if (!ak || ak.f.contentWindow !== ev.source) return;
+      var at = d.at && d.at.length === 4 ? { left: fr2.left + d.at[0] * z, top: fr2.top + d.at[1] * z, right: fr2.left + d.at[2] * z, bottom: fr2.top + d.at[3] * z } : fr2;
+      if (d.link != null) { var l = (be.links || [])[d.link]; if (l) run({ id: be.id + '-' + d.link, action: l.action, popDoc: l.popDoc }, at); }
+      else run(be, at);
     }
   });
 
@@ -861,6 +962,12 @@ function __rkStudio(EDITS, MODE, IC) {
     '.rk-pop-box{position:relative;width:min(560px,100%);background:#fff;border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden}' +
     '.rk-pop-in{position:relative;width:100%;height:min(520px,80vh);overflow:hidden}' +
     '.rk-pop-x{position:absolute;top:8px;right:8px;z-index:1;width:32px;height:32px;border-radius:50%;border:0;background:rgba(0,0,0,.08);font-size:20px;line-height:1;cursor:pointer}' +
+    '.rk-menu{position:fixed;z-index:2147483000;min-width:180px;max-width:min(320px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:6px;border-radius:min(var(--r,12px),16px);border:1px solid color-mix(in srgb,currentColor 16%,transparent);box-shadow:0 18px 50px rgba(0,0,0,.2);animation:rkFade .15s ease}' +
+    '.rk-links{list-style:none!important;margin:0!important;padding:0!important}.rk-links li{margin:0!important;padding:0!important;border:0!important}' +
+    '.rk-links button{display:block;width:100%;padding:11px 14px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;font-size:15px;text-align:left;cursor:pointer}.rk-links button:hover,.rk-links button:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent)}' +
+    '.rk-drawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(400px,88vw);height:100dvh;max-width:none;max-height:none;border:0;padding:56px 16px 16px;overflow:auto;box-sizing:border-box;box-shadow:0 0 60px rgba(0,0,0,.3);animation:rkSlide .25s ease}.rk-drawer.rk-left{inset:0 auto 0 0;--rk-from:-100%}' +
+    '.rk-drawer::backdrop{background:rgba(15,14,13,.55)}.rk-drawer .rk-pop-x{color:inherit;background:color-mix(in srgb,currentColor 10%,transparent)}.rk-drawer-in{position:relative;width:100%;height:calc(100dvh - 72px);overflow:hidden}' +
+    '@keyframes rkSlide{from{transform:translateX(var(--rk-from,100%))}}@media (prefers-reduced-motion:reduce){.rk-menu,.rk-drawer{animation:none}}' +
     '@keyframes rkFade{from{opacity:0}}' +
     (MODE === 'edit' ? '[data-rk-hov]{outline:2px dashed #ff5b37!important;outline-offset:3px;cursor:pointer}[data-rk-on]{outline:3px solid #ff5b37!important;outline-offset:3px}' +
       '[data-rk-drop]{outline:3px solid #2f6bff!important;outline-offset:3px;background-color:rgba(47,107,255,.08)!important}' +
@@ -871,10 +978,13 @@ function __rkStudio(EDITS, MODE, IC) {
 
   if (MODE !== 'edit') {
     document.addEventListener('click', function (ev) {
-      var el = ev.target.closest && ev.target.closest('[data-rk-edit]'); if (!el) return;
-      var e = byId[el.getAttribute('data-rk-edit')]; if (!e || !e.action) return;
-      ev.preventDefault(); ev.stopPropagation(); run(e);
+      var el = ev.target.closest && ev.target.closest('[data-rk-act],[data-rk-edit]'); if (!el) return;
+      var e = byId[el.getAttribute('data-rk-act') || el.getAttribute('data-rk-edit')]; if (!e || !e.action) return;
+      ev.preventDefault(); ev.stopPropagation(); run(e, el, ev.detail === 0);
     }, true);
+    document.addEventListener('keydown', function (ev) {
+      var el = ev.target; if ((ev.key === 'Enter' || ev.key === ' ') && el.matches && el.matches('[data-rk-act][role=button]:not(a[href],button)')) { ev.preventDefault(); el.click(); }
+    });
     return;
   }
 
@@ -1004,6 +1114,38 @@ function __rkStudio(EDITS, MODE, IC) {
     // a card in a grid: left or right of it; anything else gets its own row, above or below
     return addTo(t, edgeOf(x, y, t.el.getBoundingClientRect(), isGroup(t.el.parentElement) && inRow(t.el), 0) || 'bottom');
   }
+  // any part of your own page: a button, a heading… or else the piece with words or a drawing in it, or its section
+  function partAt(node) {
+    var t = targetOf(node); if (!t || t.editId || t.addr.kind !== 'section') return t && !t.editId ? t : null;
+    var svg = node.closest('svg'), el = svg || node, own = svg || Array.prototype.some.call(el.childNodes, function (c) { return c.nodeType === 3 && c.nodeValue.trim(); });
+    var a = own && el !== t.el && addrOf(el);
+    return a ? { el: el, addr: a, info: info(el, 'node') } : t;
+  }
+  var shared = function (sc) { return sc === 'nav' || sc === 'footer' ? sc : ''; };   // these are on every page: what's in them stays in them
+  // moving a part: before or after the nearest other part. Moving a section: between two others.
+  function partDrop(x, y, node) {
+    var from = MV.part, box = node && node.closest && node.closest('.rk-block,header.nav,aside.side,footer'); if (!box) return null;
+    var r = box.getBoundingClientRect();
+    if (from.addr.kind === 'section') {
+      if (box === MV.el || !box.classList.contains('rk-block')) return null;
+      var up = y < (r.top + r.bottom) / 2;
+      return { kind: 'gap', scope: box.getAttribute('data-block'), pos: up ? 'before' : 'after', y: up ? r.top : r.bottom, x0: r.left, x1: r.right, label: 'Move the section here' };
+    }
+    if (shared(scopeOf(box)) !== shared(from.addr.scope)) return null;
+    var free = function (t) { return t && t.addr.kind !== 'section' && !MV.el.contains(t.el) && t.el.offsetParent !== null && shared(t.addr.scope) === shared(from.addr.scope); };
+    var t = partAt(node), card = from.addr.kind === 'card' && node.closest(KINDS.card);
+    if (card) t = partAt(card);   // a card goes among the cards, not inside one
+    if (!free(t)) {
+      var d = Infinity; t = null;
+      box.querySelectorAll(from.addr.kind === 'card' && box.querySelector(KINDS.card) ? KINDS.card : ORDER.map(function (k) { return KINDS[k]; }).join(',')).forEach(function (el) {
+        var q = el.getBoundingClientRect(), n = Math.hypot(Math.max(q.left - x, 0, x - q.right), Math.max(q.top - y, 0, y - q.bottom));
+        if (q.width && n < d) { var c = partAt(el); if (free(c)) { d = n; t = c; } }
+      });
+    }
+    if (!t) return null;
+    var side = edgeOf(x, y, t.el.getBoundingClientRect(), inRow(t.el), 0) || 'bottom';
+    return addTo(t, side, 'Move it ' + SIDE[side]);
+  }
   // what the app needs to know about a drop
   function dropOf(it) { return it && { kind: it.kind, addr: it.addr || null, info: it.info || null, editId: it.editId || null, scope: it.scope || null, side: it.side || null, pos: it.pos || null, own: !!it.own }; }
   function hideDrop() { ol.style.display = line.style.display = pill.style.display = 'none'; }
@@ -1012,7 +1154,7 @@ function __rkStudio(EDITS, MODE, IC) {
     ol.classList.toggle('rk-slot', !!it.side);
     if (it.kind === 'gap') {
       line.style.display = 'block'; line.style.left = (it.x0 + 12) + 'px'; line.style.width = Math.max(0, it.x1 - it.x0 - 24) + 'px'; line.style.top = it.y + 'px';
-      pill.textContent = '＋ New section here'; pill.style.display = 'block'; pill.style.left = ((it.x0 + it.x1) / 2) + 'px'; pill.style.top = it.y + 'px';
+      pill.textContent = it.label || '＋ New section here'; pill.style.display = 'block'; pill.style.left = ((it.x0 + it.x1) / 2) + 'px'; pill.style.top = it.y + 'px';
       return;
     }
     var r = it.el.getBoundingClientRect();
@@ -1177,6 +1319,27 @@ function __rkStudio(EDITS, MODE, IC) {
     var k = ev.key.toLowerCase(); if (k === 'z' || k === 'y') { ev.preventDefault(); parent.postMessage({ rkHist: k === 'y' || ev.shiftKey ? 1 : -1 }, '*'); }
   });
 
+  // ---- move any part of your own page the same way: press and hold it. (Moving a placed component is just below.)
+  var PH = null;
+  function ringAt(x, y) { ring.classList.remove('on'); ring.style.left = x + 'px'; ring.style.top = y + 'px'; void ring.offsetWidth; ring.classList.add('on'); }
+  function unhold() { if (!PH) return; clearTimeout(PH.a); clearTimeout(PH.t); PH = null; ring.classList.remove('on'); }
+  document.addEventListener('pointerdown', function (ev) {
+    unhold();
+    var n = ev.target;
+    if (ev.pointerType === 'touch' || ev.button !== 0 || MV || RS || editing || document.body.classList.contains('rk-fixing') || document.body.classList.contains('rk-dragging')) return;
+    if (!n.closest || n.closest('[data-rk-ui],.rk-e,iframe,input,textarea,select,video,audio,[contenteditable="true"]')) return;
+    var part = partAt(n); if (!part) return;
+    var x = ev.clientX, y = ev.clientY;
+    PH = { x: x, y: y, a: setTimeout(function () { ringAt(x, y); }, 150), t: setTimeout(function () {
+      unhold(); if (MV || editing || !part.el.isConnected) return;
+      grab(ev); getSelection().removeAllRanges(); tag.style.display = 'none'; liftStart({ part: part, el: part.el, src: 'part' }, x, y);
+    }, 450) };
+  });
+  document.addEventListener('pointermove', function (ev) { if (PH && Math.abs(ev.clientX - PH.x) + Math.abs(ev.clientY - PH.y) > 6) unhold(); }, true);
+  ['pointerup', 'pointercancel', 'scroll'].forEach(function (k) { document.addEventListener(k, unhold, true); });
+  addEventListener('blur', unhold);
+  document.addEventListener('dragstart', function (ev) { ev.preventDefault(); });   // the browser's own drag of a picture or link would take the pointer away
+
   // ---- move a placed component: the ✥ Move grip, or press and hold the component (its frame tells us). It's lifted,
   //      the page shows the same drop spots as a drag, and it lands where you let go. Esc puts it back.
   //      Let go without moving and it stays picked up: it follows the pointer and the next click puts it down.
@@ -1188,8 +1351,11 @@ function __rkStudio(EDITS, MODE, IC) {
   document.addEventListener('click', function (ev) { if (eatClick) { eatClick = false; ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
   function moveStart(id, x, y, src) {
     var el = document.querySelector('[data-rk-edit="' + id + '"]'); if (!el || MV) return;
-    hideBar(); ring.classList.remove('on'); MV = { id: id, el: el, it: null, x0: x, y0: y, moved: false, sticky: false, src: src || 'grip' };
-    document.body.classList.add('rk-dragging', 'rk-moving'); el.classList.add('rk-lifted');
+    liftStart({ id: id, el: el, src: src || 'grip' }, x, y);
+  }
+  function liftStart(m, x, y) {
+    hideBar(); ring.classList.remove('on'); MV = Object.assign({ it: null, x0: x, y0: y, moved: false, sticky: false }, m);
+    document.body.classList.add('rk-dragging', 'rk-moving'); m.el.classList.add('rk-lifted');
     try { focus(); } catch (e) {}   // so Esc reaches us (pressing the grip doesn't move focus here by itself)
     moveTo(x, y);
   }
@@ -1198,7 +1364,7 @@ function __rkStudio(EDITS, MODE, IC) {
     if (!MV) return;
     // a hold's release can reach us twice (from the component's frame and from the page): count it once
     var now = Date.now(); if (MV.src === 'hold' && MV.relAt && now - MV.relAt < 150) return; MV.relAt = now;
-    if (!MV.moved && !MV.sticky) { MV.sticky = true; moveTo(MV.x, MV.y); return; }
+    if (!MV.moved && !MV.sticky) { MV.sticky = true; eatNextClick(); moveTo(MV.x, MV.y); return; }
     moveDone(true);
   }
   function moveTo(x, y) {
@@ -1208,9 +1374,9 @@ function __rkStudio(EDITS, MODE, IC) {
     MV.x = x; MV.y = y; var edge = Math.min(70, innerHeight * 0.12);
     MV.dy = y < edge ? -Math.ceil((edge - y) / 4) : y > innerHeight - edge ? Math.ceil((y - innerHeight + edge) / 4) : 0;
     if (MV.dy && !MV.iv) MV.iv = setInterval(function () { if (!MV || !MV.dy) return; scrollBy(0, MV.dy); var mx = MV.x, my = MV.y; MV.dy = 0; moveTo(mx, my); }, 30);
-    var it = intentAt(x, y, document.elementFromPoint(x, y));
+    var under = document.elementFromPoint(x, y), it = MV.part ? partDrop(x, y, under) : intentAt(x, y, under);
     // never onto itself, or beside something that sits beside it
-    if (it && (it.editId === MV.id || (it.el && (MV.el.contains(it.el) || it.el.contains(MV.el))))) it = null;
+    if (!MV.part && it && (it.editId === MV.id || (it.el && (MV.el.contains(it.el) || it.el.contains(MV.el))))) it = null;
     MV.it = it; showDrop(it);
     mvTag.textContent = it ? (it.kind === 'gap' ? 'Move it here' : it.kind === 'swap' ? 'Trade places with it' : it.label.replace(/^Add it/, 'Move it')) : MV.sticky ? 'Click where it should go · Esc puts it back' : 'Move it… (Esc puts it back)';
     mvTag.style.display = 'block'; mvTag.style.left = Math.min(x + 16, innerWidth - mvTag.offsetWidth - 8) + 'px'; mvTag.style.top = Math.max(y - 34, 6) + 'px';
@@ -1218,7 +1384,8 @@ function __rkStudio(EDITS, MODE, IC) {
   function moveDone(keep) {
     if (!MV) return; var m = MV; MV = null; clearInterval(m.iv); eatNextClick();
     document.body.classList.remove('rk-dragging', 'rk-moving'); m.el.classList.remove('rk-lifted'); hideDrop(); mvTag.style.display = 'none';
-    if (keep && m.it) parent.postMessage({ rkMove: { editId: m.id, drop: dropOf(m.it) } }, '*');
+    if (keep && m.it && m.part) parent.postMessage({ rkMovePart: { addr: m.part.addr, info: m.part.info, drop: dropOf(m.it) } }, '*');
+    else if (keep && m.it) parent.postMessage({ rkMove: { editId: m.id, drop: dropOf(m.it) } }, '*');
   }
   bar.addEventListener('pointerdown', function (ev) {
     var b = ev.target.closest('[data-a="move"]'); if (!b || !barFor || !barFor.editId) return;
@@ -1326,7 +1493,7 @@ function __rkStudio(EDITS, MODE, IC) {
   document.addEventListener('mousemove', function (ev) {
     if (editing || document.body.classList.contains('rk-dragging')) { tag.style.display = 'none'; return; }
     var t = targetOf(ev.target);
-    if (t && t.addr && TEXTY[t.addr.kind]) { tag.textContent = 'Double-click to edit the words'; tag.style.display = 'block'; tag.style.left = Math.min(ev.clientX + 14, innerWidth - tag.offsetWidth - 8) + 'px'; tag.style.top = Math.max(ev.clientY - 30, 6) + 'px'; }
+    if (t && t.addr && TEXTY[t.addr.kind]) { tag.textContent = 'Double-click to edit the words · hold to move'; tag.style.display = 'block'; tag.style.left = Math.min(ev.clientX + 14, innerWidth - tag.offsetWidth - 8) + 'px'; tag.style.top = Math.max(ev.clientY - 30, 6) + 'px'; }
     else tag.style.display = 'none';
   });
   document.addEventListener('mouseleave', function () { tag.style.display = 'none'; });
@@ -1342,7 +1509,7 @@ function __rkStudio(EDITS, MODE, IC) {
     if (d.rkEsc && (MV || RS)) { if (MV) moveDone(false); if (RS) resizeDone(false); }   // Esc pressed while the app had focus
     if (d.rkHold && d.rkHold.id) {
       var h = d.rkHold, at = fromFrame(ev, h.id); if (!at) return;
-      if (h.phase === 'arm' && !MV) { var pa = at(h.x, h.y); ring.classList.remove('on'); ring.style.left = pa[0] + 'px'; ring.style.top = pa[1] + 'px'; void ring.offsetWidth; ring.classList.add('on'); }
+      if (h.phase === 'arm' && !MV) { var pa = at(h.x, h.y); ringAt(pa[0], pa[1]); }
       else if (h.phase === 'disarm') ring.classList.remove('on');
       else if (h.phase === 'start') { var p0 = at(h.x, h.y); moveStart(h.id, p0[0], p0[1], 'hold'); }
       else if (h.phase === 'move' && MV && !MV.sticky) { var p1 = at(h.x, h.y); moveTo(p1[0], p1[1]); }
@@ -1449,11 +1616,12 @@ function studioScript(p, mode, pick) {
   const edits = (p.edits || []).map(e => {
     const c = e.compId && compById(e.compId), inline = isClicky(e.target.kind);
     if (c && mode === 'edit') ensureLibs(c, () => { if (state.view === 'studio') renderStudioPreview(); });
-    const pc = e.action && e.action.type === 'popup' && compById(e.action.compId);
+    const act = a => wireOut(a, wirePageHref(mode === 'live')), pops = a => a && (a.type === 'popup' || a.type === 'drawer') && a.compId && compById(a.compId);
+    const pc = pops(e.action);
     return {
-      id: e.id, target: e.target, mode: e.mode, inline, action: e.action || null, layout: e.layout || { flow: true, size: 'auto' }, text: e.mode === 'text' ? e.text : undefined, style: e.mode === 'style' ? e.style : undefined, max: e.max || undefined,
+      id: e.id, target: e.target, mode: e.mode, inline, action: act(e.action), layout: e.layout || { flow: true, size: 'auto' }, text: e.mode === 'text' ? e.text : undefined, style: e.mode === 'style' ? e.style : undefined, max: e.max || undefined, to: e.to || undefined, pos: e.pos || undefined,
       besideOf: e.besideOf || null, side: e.side || null, width: e.width || null,
-      links: (e.links || []).map((l, i) => { const lc = l.action && l.action.type === 'popup' && compById(l.action.compId); return { action: l.action, popDoc: lc ? elemDoc(lc, { id: 'pop-' + e.id + '-' + i, recolor: e.recolor }, 'fit', false) : null }; }),
+      links: (e.links || []).map((l, i) => { const lc = pops(l.action); return { action: act(l.action), popDoc: lc ? elemDoc(lc, { id: 'pop-' + e.id + '-' + i, recolor: e.recolor }, 'fit', false) : null }; }),
       doc: c && e.mode !== 'action' ? elemDoc(c, { ...e, text: inline ? e.text : null }, inline ? 'crop' : 'fit', !!e.action, mode === 'edit', pick) : null,
       popDoc: pc ? elemDoc(pc, { id: 'pop-' + e.id, recolor: e.recolor }, 'fit', false) : null,
     };
@@ -1682,7 +1850,7 @@ function renderEditorWs() {
   const railKey = JSON.stringify(comps.list, (k, v) => k[0] === '_' || k === 'tokens' ? undefined : v), freshRail = $('wsAdd')._key !== railKey;
   if (freshRail) $('wsAdd').innerHTML = `
         <form class="st-add" id="stAdd">
-          <input id="stAddIn" placeholder="Paste a link or code (all files at once is fine) — uiverse, 21st.dev, React Bits, MUI…" autocomplete="off">
+          <input id="stAddIn" placeholder="Paste a link, code or install command (all files at once is fine) — uiverse, 21st.dev, React Bits, MUI…" autocomplete="off">
           <div class="bx-row"><button class="primary" id="stAddGo" type="submit">Add</button><button class="ghost" type="button" id="stAddFile">Upload a file</button></div>
           <p class="st-muted">Or drop a file — or drag a component’s link from another tab — straight onto your page.</p>
           ${adoptBox('stAdopt')}
@@ -1861,6 +2029,25 @@ function moveEdit(id, it) {
   B.project.edits = orderEdits(projectEdits());
   saveProject(); renderEditorWs(); toastUndo(msg, snap);
 }
+// any part of your own page, moved: a section changes its place in the list, anything else is saved as a move
+function movePart(m) {
+  const it = m.drop, snap = snapshotPage(), all = B.project.blocks, edits = projectEdits();
+  let name = (m.info && m.info.label || '').slice(0, 30);
+  if (m.addr.kind === 'section') {
+    const b = blockById(m.addr.scope), to = blockById(it.scope); if (!b || !to || b === to) return;
+    const rest = all.filter(x => x !== b);
+    rest.splice(rest.indexOf(to) + (it.pos === 'after' ? 1 : 0), 0, b);
+    if (rest.every((x, i) => x === all[i])) return;
+    B.project.blocks = rest; name = b.label; S.sec = b.id;
+  } else {
+    if (!it.addr || sameAddr(m.addr, it.addr)) return;
+    // moved twice in a row: only the last one counts. Earlier ones stay, since other moves may have been made next to it.
+    const moves = edits.filter(e => e.mode === 'move'), last = moves[moves.length - 1];
+    if (last && sameAddr(last.target, m.addr)) edits.splice(edits.indexOf(last), 1);
+    edits.push({ id: newEditId(), target: m.addr, targetLabel: name, mode: 'move', to: it.addr, pos: posMode(it) });
+  }
+  saveProject(); renderStudioPreview(); toastUndo(name ? `Moved “${name}”` : 'Moved it', snap);
+}
 function resizeEdit(r) {
   const e = editById(r.editId); if (!e) return;
   const snap = snapshotPage(), L = e.layout || (e.layout = { flow: true, size: 'auto' });
@@ -1941,9 +2128,10 @@ async function importDropped(files, text) {
     if (!items.length && got.helpers.length) return null;
     text = (text || '').trim();
     if (!items.length && text && !/^reskin-component:/.test(text)) {
-      const first = text.split(/\s+/)[0];
-      if (/^https?:\/\//.test(first) || /^(www\.)?(uiverse\.io|21st\.dev|mui\.com|reactbits\.dev)\//.test(first)) { toast('Fetching the component…', 2500); items.push(...await importByLink(first)); }
-      else if (/[<{]|^\s*(import|export|const|function|\/\/)/.test(text)) { text = mergePastedFiles(text); const kind = detectKind(text); items.push({ name: guessCompName(text, kind), source: 'pasted', kind, code: text }); }
+      const first = text.split(/\s+/)[0], got = await importInstall(text);
+      if (got) items.push(...got);
+      else if (/^https?:\/\//.test(first) || /^(www\.)?(uiverse\.io|21st\.dev|mui\.com|reactbits\.dev)\//.test(first)) { toast('Fetching the component…', 2500); items.push(...await importByLink(first)); }
+      else if (/[<{]|^\s*(import|export|const|function|\/\/)/.test(text)) { text = mergePastedFiles(parseInstall(text).rest.trim()); const kind = detectKind(text); items.push({ name: guessCompName(text, kind), source: 'pasted', kind, code: text }); }
     }
     if (!items.length) { if (text || (files && files.length)) toast('That isn’t a component Reskin can use — try a link, code, an .html/.tsx file or a picture', 4500); return null; }
     await readyComps(items);
@@ -2107,6 +2295,7 @@ addEventListener('message', e => {
     return;
   }
   if (d.rkMove) { moveEdit(d.rkMove.editId, d.rkMove.drop); return; }
+  if (d.rkMovePart) { movePart(d.rkMovePart); return; }
   if (d.rkResize) { resizeEdit(d.rkResize); return; }
   if ('rkDrop' in d) {
     const it = d.rkDrop; let compId = S.drag; S.drag = null;
@@ -2199,29 +2388,6 @@ function wordsEscape() {
 }
 const CTX_AT = { x: 0, y: 0 };
 // where a component's button can go: your page's sections, your site's own links, or any address
-function linkTargets(e, part) {
-  const links = e.links || (e.links = []), at = links.findIndex(l => l.path === part.path), cur = at >= 0 ? links[at] : null;
-  const set = (action, what) => {
-    const l = { path: part.path, label: part.label, action };
-    if (at >= 0) links[at] = l; else links.push(l);
-    saveProject(); renderStudioPreview(); toast(`“${part.label}” now goes to ${what}`);
-  };
-  const same = a => cur && JSON.stringify(cur.action) === JSON.stringify(a), mark = a => same(a) ? ic('check') : '';
-  const items = [];
-  B.project.blocks.filter(b => !b.hidden).forEach(b => { const a = { type: 'section', block: b.id }; items.push({ label: b.label, icon: mark(a) || '↓', hint: 'section', run: () => set(a, `“${b.label}”`) }); });
-  const m = state.model, ext = [...(m.navCta ? [m.navCta] : []), ...(m.nav || []), ...(m.footerLinks || [])].filter((l, i, arr) => l && l.href && !/^#/.test(l.href) && arr.findIndex(x => x.href === l.href) === i).slice(0, 8);
-  if (ext.length) items.push('-');
-  ext.forEach(l => { const a = { type: 'link', href: l.href }; items.push({ label: l.text || l.href, icon: mark(a) || ic('square-arrow-out-up-right'), hint: 'your site', run: () => set(a, `“${l.text || l.href}”`) }); });
-  items.push('-');
-  items.push({ label: 'A web address…', icon: ic('link'), run: () => {
-    const v = prompt('Where should it go? (a web address)', cur && cur.action.type === 'link' ? cur.action.href : 'https://');
-    if (!v || !v.trim() || v.trim() === 'https://') return;
-    const href = /^(https?:|mailto:|tel:|#|\/)/i.test(v.trim()) ? v.trim() : 'https://' + v.trim();
-    set({ type: 'link', href, newTab: !/^(#|\/)/.test(href) }, href);
-  } });
-  if (cur) items.push({ label: 'No link — just what it does', icon: ic('x'), run: () => { links.splice(at, 1); saveProject(); renderStudioPreview(); toast(`“${part.label}” isn’t linked any more`); } });
-  return items;
-}
 // Where a placed component sits: centred in its row, or a full-width section of its own. One list, shown after a drop,
 // in the hover toolbar's Place button and in the right-click menu.
 function placeItems(e) {
@@ -2249,12 +2415,7 @@ function ctxItems(t) {
   if (t.editId) {
     const e = editById(t.editId), c = e && compById(e.compId), snap = snapshotPage();
     if (!c) return [{ label: 'Remove', icon: ic('x'), danger: true, run: () => { B.project.edits = withoutEdit(edits, t.editId); saveProject(); renderEditorWs(); toastUndo('Removed', snap); } }];
-    // a button or link inside it: say where it goes
-    if (t.part) {
-      const l = (e.links || []).find(x => x.path === t.part.path);
-      items.push({ label: `Link “${t.part.label.slice(0, 24)}” to…`, icon: ic('square-arrow-out-up-right'), hint: l ? 'linked' : '', run: () => setTimeout(() => openCtx(CTX_AT.x, CTX_AT.y, linkTargets(e, t.part)), 0) });
-      items.push('-');
-    }
+    const wire = wireItem(t); if (wire) items.push(wire, '-');
     // rework it, in place: its words, its colours; anything deeper lives on its Library page
     if (isClicky(e.target.kind)) items.push({ label: 'Change its words', icon: ic('pencil'), run: () => { const v = prompt('What should it say?', e.text || e.targetLabel || ''); if (v != null && v.trim()) { e.text = v.trim(); saveProject(); renderStudioPreview(); } } });
     else items.push({ label: 'Change its words', icon: ic('pencil'), hint: 'click the words, type', run: () => { stPost({ rkWordsIn: e.id }); toast('Click any words in it and type · Enter saves · Esc when done', 5000); wordsEscape(); } });
@@ -2280,10 +2441,11 @@ function ctxItems(t) {
     return save;
   }
   if ({ heading: 1, text: 1, button: 1, link: 1 }[a.kind]) items.push({ label: 'Edit the words', icon: ic('pencil'), hint: 'or double-click', run: () => stPost({ rkEditText: a }) });
+  const wire = wireItem(t); if (wire) items.push(wire);
   const hid = edits.find(e => e.mode === 'hide' && sameAddr(e.target, a));
   items.push(hid ? { label: 'Show it again', icon: ic('eye'), run: () => { B.project.edits = edits.filter(x => x !== hid); saveProject(); renderStudioPreview(); } }
     : { label: 'Hide it', icon: ic('eye-off'), run: () => { edits.push({ id: newEditId(), target: a, targetLabel: t.info && t.info.label || '', mode: 'hide' }); saveProject(); renderStudioPreview(); toastUndo('Hidden', snap); } });
-  const mine = edits.filter(e => sameAddr(e.target, a) && (e.mode === 'text' || e.mode === 'hide' || e.mode === 'style'));
+  const mine = edits.filter(e => sameAddr(e.target, a) && (e.mode === 'text' || e.mode === 'hide' || e.mode === 'style' || e.mode === 'move' || e.mode === 'action'));
   if (mine.length) items.push({ label: 'Back to how it was', icon: ic('history'), run: () => { B.project.edits = edits.filter(x => !mine.includes(x)); saveProject(); renderStudioPreview(); } });
   if (save.length) items.push('-', ...save);
   return items;
@@ -2379,7 +2541,7 @@ function renderSections() {
   const top = box.scrollTop;
   const focus = document.activeElement && box.contains(document.activeElement) && document.activeElement.closest('[data-sec]') ? [document.activeElement.closest('[data-sec]').dataset.sec, document.activeElement.dataset.do] : null;
   box.innerHTML = `<ol class="sec-list">${fixed('hideNav', 'Menu bar')}${p.blocks.map((b, i) => `<li class="sec-item${b.id === S.sec ? ' on' : ''}${b.hidden ? ' off' : ''}" data-sec="${esc(b.id)}">
-      <div class="sec-h"><button type="button" class="sec-pick" data-do="pick"${b.id === S.sec ? ' aria-current="true"' : ''}>${esc(b.label)}</button>${btn('up', 'arrow-up', 'Move up', i === 0)}${btn('down', 'arrow-down', 'Move down', i === p.blocks.length - 1)}${btn('hide', b.hidden ? 'eye-off' : 'eye', b.hidden ? 'Show it' : 'Hide it')}</div>
+      <div class="sec-h"><button type="button" class="sec-pick" data-do="pick" title="Hold and drag to move it"${b.id === S.sec ? ' aria-current="true"' : ''}>${esc(b.label)}</button>${btn('up', 'arrow-up', 'Move up', i === 0)}${btn('down', 'arrow-down', 'Move down', i === p.blocks.length - 1)}${btn('hide', b.hidden ? 'eye-off' : 'eye', b.hidden ? 'Show it' : 'Hide it')}</div>
       ${secSketch(secKind(b, m))}
       ${placed(b.id).map(e => `<div class="sec-comp" data-edit="${esc(e.id)}"><button type="button" data-do="show" title="Show it on the page">${ic('puzzle')} ${esc(compById(e.compId).name)}</button>${btn('open', 'sliders-horizontal', 'Inspect and edit it in your Library')}</div>`).join('')}
     </li>`).join('')}${fixed('hideFooter', 'Footer')}</ol>
@@ -2393,9 +2555,66 @@ function renderSections() {
   });
   // anywhere on a section picks it, not only its name
   box.querySelectorAll('.sec-item').forEach(li => li.onclick = e => { if (!e.target.closest('button')) secDo(li.dataset.sec, 'pick'); });
+  box.onpointerdown = secPress;
   box.scrollTop = top;
   $('secAdd').onclick = () => secDo(S.sec || (shown[shown.length - 1] || {}).id, 'add');
   if (focus) { const li = [...box.querySelectorAll('[data-sec]')].find(x => x.dataset.sec === focus[0]), t = li && li.querySelector(`[data-do="${focus[1]}"]`); if (t) (t.disabled ? li.querySelector('.sec-pick') : t).focus({ preventScroll: true }); }
+}
+// Hold a section in the list (or press and drag it, with a mouse) to move it: a line shows where it will land.
+// Esc puts it back; a plain click still picks it. The list can be redrawn meanwhile, so its rows are looked up each time.
+function secPress(e) {
+  const box = e.currentTarget, row = e.target.closest('.sec-item'), id = row && row.dataset.sec, who = e.pointerId;
+  if (e.button || !e.isPrimary || !id || e.target.closest('button:not(.sec-pick)')) return;
+  const x0 = e.clientX, y0 = e.clientY; let x = x0, y = y0, ghost = null, moved = false, drop = null, iv = 0;
+  const unmark = () => box.querySelectorAll('.sec-item').forEach(li => li.classList.remove('sec-lift', 'sec-before', 'sec-after'));
+  const aim = () => {
+    const rows = [...box.querySelectorAll('.sec-item')], at = rows.findIndex(li => li.dataset.sec === id);
+    unmark(); drop = null; if (at < 0) return end();
+    rows[at].classList.add('sec-lift');
+    ghost.style.transform = `translate(${x + 14}px,${y + 14}px)`;
+    let to = rows.findIndex(li => { const r = li.getBoundingClientRect(); return y < r.top + r.height / 2; });
+    if (to < 0) to = rows.length;
+    if (!moved || to === at || to === at + 1) return;   // where it already is
+    const last = to === rows.length, li = rows[last ? to - 1 : to];
+    li.classList.add(last ? 'sec-after' : 'sec-before');
+    drop = { scope: li.dataset.sec, pos: last ? 'after' : 'before' };
+  };
+  const lift = () => {
+    clearTimeout(t); if (ghost) return;
+    if (!blockById(id) || !box.isConnected) return end();
+    try { box.setPointerCapture(who); } catch {}   // the page's frame can't take the pointer away
+    ghost = document.createElement('div'); ghost.className = 'carry-ghost'; ghost.innerHTML = `<b>${esc(blockById(id).label)}</b>`;
+    document.body.append(ghost); document.body.classList.add('sec-moving');
+    iv = setInterval(() => {   // near the top or bottom of the list, it scrolls
+      const r = box.getBoundingClientRect(), by = y < r.top + 40 ? -8 : y > r.bottom - 40 ? 8 : 0, was = box.scrollTop;
+      if (by && moved) { box.scrollTop += by; if (box.scrollTop !== was) aim(); }
+    }, 16);
+    aim();
+  };
+  const t = setTimeout(lift, 300);
+  const move = ev => {
+    if (ev.pointerId !== who) return;
+    x = ev.clientX; y = ev.clientY;
+    if (Math.hypot(x - x0, y - y0) > 6) { moved = true; if (!ghost) { if (ev.pointerType !== 'mouse') return end(); lift(); } }   // by touch, moving first scrolls the list
+    if (ghost) aim();
+  };
+  const up = ev => {
+    if (ev.pointerId !== who) return;
+    const held = !!ghost, to = drop; end();
+    if (!held) return;
+    eatAppClick();
+    if (!moved) return secDo(id, 'pick');   // a slow click
+    if (to) { S.secScroll = true; movePart({ addr: { scope: id, kind: 'section' }, drop: to }); showSec(); }
+  };
+  const key = ev => { if (ev.key === 'Escape' && ghost) { ev.preventDefault(); ev.stopPropagation(); end(); addEventListener('pointerup', eatAppClick, { capture: true, once: true }); } };
+  const still = ev => { if (ghost) ev.preventDefault(); };   // once it's lifted, a finger moves it instead of scrolling
+  const on = { pointermove: move, pointerup: up, pointercancel: end, blur: ev => { if (ev.target === window) end(); }, keydown: key, contextmenu: still };
+  function end() {
+    clearTimeout(t); clearInterval(iv); unmark(); document.body.classList.remove('sec-moving');
+    if (ghost) ghost.remove(); ghost = null;
+    Object.keys(on).forEach(k => removeEventListener(k, on[k], true)); box.removeEventListener('touchmove', still);
+  }
+  Object.keys(on).forEach(k => addEventListener(k, on[k], true)); box.addEventListener('touchmove', still, { passive: false });
 }
 // tell the page which section you're on
 function sendSec(scroll) {
