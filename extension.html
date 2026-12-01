@@ -14,7 +14,7 @@
   try { var t = JSON.parse(localStorage.getItem('reskin.theme')); } catch (e) { t = null; }
   document.documentElement.dataset.theme = t === 'dark' || t === 'light' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 </script>
-<link rel="stylesheet" href="info.css?v=20261130d">
+<link rel="stylesheet" href="info.css?v=20261130e">
 <style>
   .hero{display:grid;grid-template-columns:1.15fr 1fr;gap:56px;align-items:center;padding:56px 0 72px}
   .get{display:inline-flex;align-items:center;height:50px;padding:0 26px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:600;text-decoration:none}
