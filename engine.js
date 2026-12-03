@@ -3007,11 +3007,12 @@ function nightfallCss(ink, paper, mark) {
   return `body::before{content:"";position:fixed;inset:0;z-index:60;pointer-events:none;opacity:.08;mix-blend-mode:overlay;background:${grain}}
 .hero{min-height:100svh;display:flex;align-items:center;text-align:center}
 .hero .wrap{display:block;width:100%}
-.hero h1{text-transform:uppercase;font-size:clamp(52px,10.5vw,168px);line-height:.88;letter-spacing:.01em;max-width:none;margin-inline:auto;text-wrap:balance}
+.hero h1{text-transform:uppercase;font-size:calc(clamp(52px,10.5vw,168px) * var(--fit,1));line-height:.88;letter-spacing:.01em;max-width:none;margin-inline:auto;text-wrap:balance}
 .hero .hero-text>p{text-transform:uppercase;letter-spacing:.2em;font-size:13px;font-weight:300;max-width:36em;margin-inline:auto}
 .hero .btns{justify-content:center}
 .sec{min-height:100svh;display:flex;align-items:center;background:var(--bg);color:var(--text)}
 .sec>.wrap{width:100%}
+.sec:not(:has(h2)){min-height:0;padding:72px 0}
 .sec h2{text-transform:uppercase;font-size:clamp(40px,6.6vw,108px);line-height:.92;letter-spacing:.01em;text-wrap:balance}
 .sec-head p{text-transform:uppercase;letter-spacing:.14em;font-size:13px;font-weight:300}
 .prose{max-width:34em;padding:18px 22px;border:1px solid currentColor;background:var(--bg);text-transform:uppercase;letter-spacing:.1em;font-size:13px;line-height:1.8}
@@ -3580,7 +3581,7 @@ function nightfallMotion() {
   @keyframes nf-right{from{opacity:0;translate:48px 0}}
   @keyframes nf-sink{to{opacity:0;scale:.86;translate:0 -6vh;filter:blur(6px)}}
   @keyframes nf-line{from{scale:1 0}}
-  .sec{animation:nf-portal linear both;animation-timeline:view();animation-range:entry 0% cover 42%}
+  .sec{animation:nf-portal linear both;animation-timeline:view();animation-range:entry 0% entry 75vh}
   .sec h2{animation:nf-title linear both;animation-timeline:view();animation-range:entry 20% cover 45%}
   .sec .prose,.sec-head p,.card,.list li,.quote,.cta{animation:nf-left linear both;animation-timeline:view();animation-range:entry 30% cover 50%}
   .sec:nth-of-type(even) :is(.prose,.sec-head p,.card,.list li,.quote,.cta){animation-name:nf-right}
