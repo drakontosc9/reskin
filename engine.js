@@ -2903,137 +2903,92 @@ const hueName = h => { h = wrapH(h); let best = HUES[0], d = 999; for (const x o
 const FONTS = {
   'Inter':'400;600;700;800','DM Sans':'400;500;700','Manrope':'400;600;800','Outfit':'400;600;700','Sora':'400;600;700',
   'Space Grotesk':'400;500;700','JetBrains Mono':'400;700','Unbounded':'400;600;700','Playfair Display':'400;700;900',
-  'Source Sans 3':'400;600','DM Serif Display':'400','Archivo Black':'400','Archivo':'400;600','Fraunces':'400;600;800',
+  'Source Sans 3':'400;600','DM Serif Display':'400','Archivo Black':'400','Archivo':'400;600;800','Fraunces':'400;600;800',
   'Syne':'400;700;800','Fredoka':'400;500;600;700','Nunito':'400;700;800','Cormorant Garamond':'400;500;600','Montserrat':'400;500;600',
   'IBM Plex Sans':'400;600;700','IBM Plex Mono':'400;600','Instrument Serif':'400','Bricolage Grotesque':'400;600;800',
   'Work Sans':'400;600','Libre Franklin':'400;600;800','Space Mono':'400;700','Abril Fatface':'400','Poppins':'400;600;700;800',
   'Lora':'400;600','Bebas Neue':'400','Righteous':'400','Plus Jakarta Sans':'400;600;800','Newsreader':'400;600','Rubik':'400;600;800',
+  'Jost':'400;500','Bodoni Moda':'400;500','Italiana':'400','EB Garamond':'400;500','Inter Tight':'400;500;600;700','Hanken Grotesk':'400;500;600',
+  'Schibsted Grotesk':'400;500;600;800','Geist':'400;500;600','Familjen Grotesk':'400;500;700',
 };
 const F = (d, b, dw = 700) => ({ d, b, dw });
 
+// Six hand-made looks. Each has a few chosen palettes (the hue picks one) and font pairs set for it; no gradients, glows or badges.
+const pal5 = (list, h) => list[Math.floor(wrapH(h) / 360 * list.length) % list.length];
 const ARCH = {
-  minimal: {
-    label: 'Minimal', words: ['Quiet','Clean','Airy','Calm','Still','Pure'],
-    fonts: [F('Inter','Inter',700), F('DM Sans','DM Sans',700), F('Manrope','Manrope',800), F('Outfit','Outfit',600), F('Sora','Sora',600), F('Plus Jakarta Sans','Plus Jakarta Sans',800)],
+  maison: {
+    label: 'Maison', words: ['Maison', 'Atelier', 'Salon', 'Reserve', 'Cuvée', 'Ivory'],
+    fonts: [F('Cormorant Garamond', 'Jost', 500), F('Instrument Serif', 'Inter Tight', 400), F('Bodoni Moda', 'Hanken Grotesk', 400), F('EB Garamond', 'Hanken Grotesk', 400), F('Newsreader', 'Inter Tight', 400)],
     make(h) {
-      const a = [h, RI(60, 80), RI(42, 50)];
-      return { pal: { bg:'#fff', surface:hsl(h,25,97), card:'#fff', text:hsl(h,14,9), muted:hsl(h,6,40), accent:hsl(...a), accentText:ink(...a), border:hsl(h,12,90), heroBg:'#fff', heroText:hsl(h,14,9), navBg:'#fff', deco:`linear-gradient(135deg, ${hsl(h,70,90)}, ${hsl(h+40,70,82)})` },
-        r: RI(4, 12), bw: 1, shadow: 'none', nav: pick(['bar','center','side']), hero: pick(['center','left','split']), cards: pick(['bordered','plain','filled']),
-        alt: chance(.5), centerHeads: chance(.4), dls: '-0.035em', h1: 76 };
+      const [pn, bg, text, mark] = pal5([['Bone', [40, 30, 95], [30, 12, 10], [28, 30, 36]], ['Oxblood', [36, 33, 94], [350, 30, 12], [352, 45, 32]], ['Olive', [48, 25, 93], [80, 15, 11], [72, 28, 30]],
+        ['Navy', [210, 20, 96], [220, 35, 13], [220, 40, 30]], ['Clay', [30, 35, 93], [20, 25, 12], [15, 45, 38]]], h);
+      return { pn, pal: { bg: hsl(...bg), surface: hsl(bg[0], bg[1], bg[2] - 4), card: hsl(...bg), text: hsl(...text), muted: hsl(text[0], 8, 36), accent: hsl(...text), accentText: hsl(...bg), mark: hsl(...mark),
+          border: hsl(text[0], 12, 82), heroBg: hsl(...bg), heroText: hsl(...text), navBg: hsl(...bg), ctaBg: hsl(...text), ctaText: hsl(...bg) },
+        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'center', hero: pick(['center', 'center', 'left', 'split']), cards: pick(['plain', 'rows', 'lead']),
+        heads: chance(.5) ? 'aside' : 'stack', centerHeads: false, rules: true, navCaps: true, btnCaps: true, dls: '-0.01em', lh1: 1.02, h1: 104, heroPad: 150, secPad: 136, tall: true, bullet: '"—"' };
     }
   },
-  corporate: {
-    label: 'Corporate', words: ['Trusted','Steady','Clear','Prime','Solid'],
-    fonts: [F('IBM Plex Sans','IBM Plex Sans',600), F('Inter','Inter',700), F('Libre Franklin','Libre Franklin',800), F('Poppins','Poppins',600), F('Plus Jakarta Sans','Plus Jakarta Sans',800), F('Rubik','Rubik',600)],
+  noir: {
+    label: 'Noir', words: ['Notte', 'Velvet', 'Onyx', 'Smoke', 'Midnight', 'Nocturne'],
+    fonts: [F('Bodoni Moda', 'Jost', 400), F('Cormorant Garamond', 'Jost', 500), F('Italiana', 'Jost', 400), F('Playfair Display', 'Inter Tight', 400)],
     make(h) {
-      h = pick([205, 215, 225, 240, 160, 175, h]);
-      const a = [h, RI(70, 85), RI(42, 50)], darkHero = chance(.45);
-      return { pal: { bg:'#fff', surface:hsl(h,40,97), card:'#fff', text:hsl(222,30,12), muted:hsl(222,10,42), accent:hsl(...a), accentText:ink(...a), border:hsl(h,20,90),
-          heroBg: darkHero ? hsl(h,55,14) : hsl(h,60,97), heroText: darkHero ? '#fff' : hsl(222,30,12), navBg: darkHero ? hsl(h,55,14) : '#fff', navText: darkHero ? '#fff' : null,
-          heroBtnBg: darkHero ? hsl(h,85,60) : null, heroBtnText: darkHero ? ink(h,85,60) : null,
-          deco:`linear-gradient(160deg, ${hsl(h,80,60)}, ${hsl(h+30,80,45)})` },
-        r: RI(6, 12), bw: 1, shadow: '0 1px 2px rgba(16,24,40,.06), 0 12px 32px -12px rgba(16,24,40,.14)', nav: pick(['bar','bar','side']), hero: pick(['split','left','center']),
-        cards: pick(['bordered','bordered','filled']), alt: true, centerHeads: chance(.6), dls: '-0.02em', h1: 62 };
+      const [pn, bg, text, mark] = pal5([['Champagne', [30, 8, 6], [40, 25, 90], [40, 40, 68]], ['Brass', [25, 10, 7], [38, 20, 88], [36, 50, 58]], ['Rosé', [345, 10, 7], [20, 25, 90], [10, 35, 72]],
+        ['Smoke', [220, 8, 7], [210, 10, 90], [210, 14, 68]], ['Absinthe', [150, 10, 6], [60, 20, 88], [70, 30, 62]]], h);
+      return { pn, pal: { bg: hsl(...bg), surface: hsl(bg[0], bg[1], bg[2] + 3), card: hsl(bg[0], bg[1], bg[2] + 3), text: hsl(...text), muted: hsl(text[0], 8, 66), accent: hsl(...mark), accentText: hsl(...bg), mark: hsl(...mark),
+          border: hsl(text[0], 10, 20), heroBg: hsl(...bg), heroText: hsl(...text), navBg: hsl(...bg), ctaBg: hsl(bg[0], bg[1], bg[2] + 4), ctaText: hsl(...text) },
+        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: pick(['center', 'bar']), hero: 'center', cards: pick(['plain', 'rows', 'bordered']),
+        heads: 'stack', centerHeads: true, rules: true, navCaps: true, btnCaps: true, heroCaps: true, brandCaps: true, dls: '0.02em', lh1: 1.02, h1: 92, heroPad: 170, secPad: 140, tall: true, bullet: '"—"' };
     }
   },
-  dark: {
-    label: 'Dark & Neon', words: ['Midnight','Neon','Electric','Nocturne','Afterglow','Laser'],
-    fonts: [F('Space Grotesk','Space Grotesk',700), F('Sora','Inter',700), F('Unbounded','Inter',700), F('JetBrains Mono','Inter',700), F('Syne','Manrope',800), F('Outfit','Outfit',700)],
+  swiss: {
+    label: 'Swiss', words: ['Grid', 'Index', 'Raster', 'Modul', 'Kern', 'Plan'],
+    fonts: [F('Inter Tight', 'Inter Tight', 600), F('Hanken Grotesk', 'Hanken Grotesk', 600), F('Schibsted Grotesk', 'Schibsted Grotesk', 600), F('Geist', 'Geist', 600), F('Familjen Grotesk', 'Familjen Grotesk', 500)],
     make(h) {
-      const h2 = h + pick([0, 40, 160, 200, -60]), a = readable([h2, RI(90, 100), RI(58, 66)], lum(wrapH(h), 30, 6), 1);
-      return { pal: { bg:hsl(h,30,6), surface:hsl(h,25,9), card:hsl(h,22,11), text:hsl(h,25,95), muted:hsl(h,12,66), accent:hsl(...a), accentText:hsl(h,30,6), border:hsl(h,20,20),
-          heroBg:hsl(h,30,6), heroText:hsl(h,25,96), navBg:hsl(h,30,8),
-          heroGlow:`radial-gradient(800px 400px at 70% -10%, ${hsl(h2,95,60,.28)}, transparent), radial-gradient(600px 400px at 10% 110%, ${hsl(h,90,55,.18)}, transparent)`,
-          deco:`radial-gradient(circle at 30% 30%, ${hsl(h2,95,62)}, transparent 55%), radial-gradient(circle at 75% 70%, ${hsl(h+80,95,58)}, transparent 50%), ${hsl(h,30,10)}` },
-        r: RI(10, 18), bw: 1, shadow: `0 0 0 1px ${hsl(h,20,18)}, 0 24px 60px -24px ${hsl(h2,95,60,.4)}`, btnShadow: `0 0 24px ${hsl(h2,95,60,.45)}`,
-        nav: pick(['bar','pill','side']), hero: pick(['center','split','big']), cards: pick(['bordered','filled']), alt: false, centerHeads: chance(.6), dls: '-0.03em', h1: 80 };
-    }
-  },
-  bold: {
-    label: 'Bold', words: ['Loud','Punchy','Vivid','Big','Electric','Rally'],
-    fonts: [F('Archivo Black','Archivo',400), F('Syne','Manrope',800), F('Bebas Neue','Inter',400), F('Unbounded','Work Sans',700), F('Rubik','Rubik',800), F('Bricolage Grotesque','Inter',800)],
-    make(h, font) {
-      const a = [h, RI(85, 95), RI(50, 58)], t = ink(...a, hsl(h, 50, 8));
-      return { pal: { bg:'#fff', surface:hsl(h,70,96), card:'#fff', text:hsl(h,40,8), muted:hsl(h,10,35), accent:hsl(...a), accentText:t, border:hsl(h,30,88),
-          heroBg:hsl(...a), heroText:t, navBg:hsl(...a), navText:t, heroBtnBg:t, heroBtnText:hsl(...a),
-          deco:`linear-gradient(135deg, ${hsl(h+30,95,60)}, ${hsl(h-30,95,50)})` },
-        r: pick([0, 0, 8, 16]), bw: 2, shadow: 'none', nav: 'bar', hero: pick(['big','big','left']), cards: pick(['bordered','rows','filled']),
-        alt: chance(.6), centerHeads: false, caps: font.d === 'Bebas Neue' || chance(.3), dls: font.d === 'Bebas Neue' ? '0.01em' : '-0.04em', h1: font.d === 'Bebas Neue' ? 150 : 108 };
-    }
-  },
-  playful: {
-    label: 'Playful', words: ['Bubbly','Sunny','Jolly','Bouncy','Sherbet','Candy'],
-    fonts: [F('Fredoka','Nunito',600), F('Poppins','Nunito',800), F('Bricolage Grotesque','Nunito',800), F('Rubik','Rubik',700), F('Righteous','Nunito',400)],
-    make(h) {
-      const a = [h, RI(85, 95), RI(58, 66)], ink0 = hsl(h, 45, 16);
-      return { pal: { bg:hsl(h,90,97), surface:hsl(h+50,85,93), card:'#fff', text:ink0, muted:hsl(h,20,38), accent:hsl(...a), accentText:ink(...a, ink0), border:ink0,
-          heroBg:hsl(h,90,97), heroText:ink0, navBg:hsl(h,90,97),
-          deco:`radial-gradient(circle at 25% 30%, ${hsl(h+50,90,75)} 0 22%, transparent 23%), radial-gradient(circle at 72% 65%, ${hsl(h-40,90,72)} 0 28%, transparent 29%), ${hsl(h,90,85)}` },
-        r: RI(20, 30), btnR: 999, bw: 2, shadow: `5px 6px 0 ${ink0}`, btnShadow: `3px 4px 0 ${ink0}`, nav: pick(['pill','bar']), hero: pick(['split','center']),
-        cards: 'bordered', alt: true, centerHeads: true, dls: '-0.02em', h1: 72 };
-    }
-  },
-  elegant: {
-    label: 'Elegant', words: ['Velvet','Ivory','Atelier','Linen','Maison','Gilded'],
-    fonts: [F('Cormorant Garamond','Montserrat',500), F('Playfair Display','Source Sans 3',400), F('DM Serif Display','DM Sans',400), F('Instrument Serif','Inter',400), F('Newsreader','Inter',400)],
-    make(h) {
-      const a = [h, RI(25, 40), RI(32, 40)];
-      return { pal: { bg:hsl(40,35,97), surface:hsl(38,30,93), card:hsl(40,35,97), text:hsl(30,20,12), muted:hsl(30,8,40), accent:hsl(...a), accentText:'#fff', border:hsl(35,18,82),
-          heroBg:hsl(40,35,97), heroText:hsl(30,20,12), navBg:hsl(40,35,97),
-          deco:`linear-gradient(180deg, ${hsl(35,30,85)}, ${hsl(h,20,70)})` },
-        r: 0, bw: 1, shadow: 'none', nav: 'center', hero: pick(['center','split']), cards: 'plain', alt: chance(.5), centerHeads: true,
-        navCaps: true, dls: '-0.01em', h1: 84, heroPad: 150 };
-    }
-  },
-  brutalist: {
-    label: 'Brutalist', words: ['Raw','Concrete','Blunt','Block','Grid','Stamp'],
-    fonts: [F('Space Mono','Space Mono',700), F('Archivo Black','Space Mono',400), F('JetBrains Mono','JetBrains Mono',700), F('IBM Plex Mono','IBM Plex Mono',600), F('Archivo Black','Archivo',400)],
-    make(h) {
-      const a = [h, RI(90, 100), RI(55, 62)], hb = [h + pick([60, 120, 180]), 95, 70];
-      const bg = chance(.5) ? '#fff' : hsl(h + 180, 70, 92);
-      return { pal: { bg, surface:hsl(...hb), card:'#fff', text:'#000', muted:'#222', accent:hsl(...a), accentText:ink(...a, '#000'), border:'#000',
-          heroBg:hsl(...hb), heroText:'#000', navBg:bg, deco:`repeating-linear-gradient(45deg, #000 0 2px, ${hsl(...a)} 2px 18px)` },
-        r: 0, bw: 3, shadow: '8px 8px 0 #000', btnShadow: '4px 4px 0 #000', nav: 'bar', hero: pick(['left','split']), cards: 'bordered',
-        alt: chance(.5), centerHeads: false, caps: true, dls: '-0.02em', h1: 82, bullet: '"→"' };
-    }
-  },
-  retro: {
-    label: 'Retro', words: ['Groovy','Vintage','Diner','Analog','Sunset','Vinyl'],
-    fonts: [F('Fraunces','Lora',800), F('Righteous','Nunito',400), F('Abril Fatface','Lora',400), F('Bricolage Grotesque','Lora',800), F('Fraunces','Work Sans',600)],
-    make(h) {
-      h = pick([8, 18, 28, 40, 170, 190, 350, h]);
-      const a = [h, RI(65, 78), RI(46, 52)], t = hsl(18, 45, 14);
-      return { pal: { bg:hsl(40,60,93), surface:hsl(36,55,86), card:hsl(42,70,96), text:t, muted:hsl(18,20,35), accent:hsl(...a), accentText:ink(...a, t), border:t,
-          heroBg:hsl(40,60,93), heroText:t, navBg:hsl(40,60,93),
-          deco:`repeating-linear-gradient(180deg, ${hsl(8,75,52)} 0 14%, ${hsl(28,85,55)} 14% 28%, ${hsl(42,90,58)} 28% 42%, ${hsl(175,45,40)} 42% 56%, ${hsl(40,60,93)} 56% 100%)` },
-        r: RI(10, 18), btnR: 999, bw: 2, shadow: `5px 5px 0 ${t}`, btnShadow: `3px 3px 0 ${t}`, nav: pick(['bar','center']), hero: pick(['split','center','left']),
-        cards: pick(['bordered','filled']), alt: true, centerHeads: chance(.5), dls: '-0.02em', h1: 80 };
-    }
-  },
-  glass: {
-    label: 'Glass', words: ['Aurora','Prism','Frost','Halo','Mist','Lucid'],
-    fonts: [F('Outfit','Outfit',600), F('Sora','Sora',600), F('Manrope','Manrope',800), F('Plus Jakarta Sans','Plus Jakarta Sans',800), F('Space Grotesk','Inter',600)],
-    make(h) {
-      const h2 = h + RI(40, 90);
-      return { pal: { bg:hsl(h,60,45), bodyBg:`radial-gradient(900px 600px at 0% 0%, ${hsl(h,90,62)}, transparent), radial-gradient(900px 700px at 100% 30%, ${hsl(h2,90,58)}, transparent), linear-gradient(160deg, ${hsl(h,70,40)}, ${hsl(h2,70,30)})`,
-          surface:'rgba(255,255,255,.06)', card:'rgba(255,255,255,.12)', text:'#fff', muted:'rgba(255,255,255,.78)', accent:'#fff', accentText:hsl(h,60,32), border:'rgba(255,255,255,.28)',
-          heroBg:'transparent', heroText:'#fff', navBg:'rgba(255,255,255,.1)', deco:`linear-gradient(135deg, rgba(255,255,255,.35), rgba(255,255,255,.05))` },
-        r: RI(18, 26), btnR: 999, bw: 1, shadow: '0 20px 50px -20px rgba(0,0,0,.35)', nav: 'pill', hero: pick(['center','split']), cards: 'bordered',
-        alt: false, centerHeads: true, dls: '-0.03em', h1: 78, glass: true };
+      const [pn, mark] = pal5([['Signal', [4, 85, 46]], ['Klein', [228, 85, 45]], ['Verde', [150, 65, 28]], ['Orange', [20, 95, 46]], ['Graphite', [0, 0, 38]]], h);
+      const paper = chance(.5) ? '#fff' : hsl(40, 12, 97);
+      return { pn, pal: { bg: paper, surface: hsl(40, 8, 94), card: paper, text: hsl(0, 0, 6), muted: hsl(0, 0, 36), accent: hsl(0, 0, 6), accentText: '#fff', mark: hsl(...mark),
+          border: hsl(0, 0, 86), heroBg: paper, heroText: hsl(0, 0, 6), navBg: paper, ctaBg: hsl(0, 0, 6), ctaText: '#fff' },
+        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'bar', hero: pick(['big', 'left', 'split']), cards: pick(['rows', 'plain', 'lead']),
+        heads: chance(.7) ? 'aside' : 'stack', centerHeads: false, rules: true, dls: '-0.045em', lh1: .94, h1: 120, heroPad: 130, secPad: 120, bullet: '"→"' };
     }
   },
   editorial: {
-    label: 'Editorial', words: ['Gazette','Journal','Column','Press','Folio','Ledger'],
-    fonts: [F('Instrument Serif','Inter',400), F('Playfair Display','Libre Franklin',900), F('Fraunces','Libre Franklin',600), F('Newsreader','Inter',600), F('DM Serif Display','Work Sans',400)],
+    label: 'Editorial', words: ['Gazette', 'Journal', 'Column', 'Press', 'Folio', 'Ledger'],
+    fonts: [F('Instrument Serif', 'Inter Tight', 400), F('Playfair Display', 'Libre Franklin', 600), F('Fraunces', 'Libre Franklin', 400), F('Newsreader', 'Inter Tight', 500), F('DM Serif Display', 'Work Sans', 400)],
     make(h) {
-      const a = readable([h, RI(70, 85), RI(40, 46)], 1, -1);   // white words on it, and it on the pale page
-      return { pal: { bg:'#fbf9f4', surface:'#f3efe6', card:'#fbf9f4', text:'#141414', muted:'#555049', accent:hsl(...a), accentText:'#fff', border:'#141414',
-          heroBg:'#fbf9f4', heroText:'#141414', navBg:'#fbf9f4', deco:`linear-gradient(135deg, ${hsl(h,40,80)}, ${hsl(h+20,50,55)})` },
-        r: 0, bw: 1, shadow: 'none', nav: 'center', hero: pick(['left','big']), cards: pick(['plain','rows']), alt: false, centerHeads: false,
-        navCaps: true, dls: '-0.025em', h1: 104, editorial: true };
+      const [pn, mark] = pal5([['Vermilion', [8, 70, 42]], ['Ink', [215, 55, 32]], ['Racing', [152, 40, 25]], ['Ochre', [36, 70, 34]]], h);
+      return { pn, pal: { bg: '#f5f2ea', surface: '#ece7db', card: '#f5f2ea', text: '#151412', muted: '#57524a', accent: '#151412', accentText: '#f5f2ea', mark: hsl(...mark),
+          border: '#151412', heroBg: '#f5f2ea', heroText: '#151412', navBg: '#f5f2ea', ctaBg: hsl(...mark), ctaText: '#fff' },
+        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'center', hero: pick(['big', 'left']), cards: pick(['plain', 'lead', 'rows']),
+        heads: chance(.5) ? 'aside' : 'stack', centerHeads: false, rules: false, navCaps: true, dls: '-0.02em', lh1: .98, h1: 116, heroPad: 120, secPad: 120, editorial: true, bullet: '"—"' };
+    }
+  },
+  studio: {
+    label: 'Studio', words: ['Studio', 'Form', 'Field', 'Basis', 'Frame', 'Plain'],
+    fonts: [F('Geist', 'Geist', 600), F('Bricolage Grotesque', 'Inter', 600), F('DM Sans', 'DM Sans', 500), F('Manrope', 'Manrope', 700), F('Plus Jakarta Sans', 'Plus Jakarta Sans', 600)],
+    make(h) {
+      const [pn, bg, text] = pal5([['Stone', [40, 12, 94], [30, 8, 9]], ['Fog', [210, 14, 94], [215, 20, 10]], ['Sage', [100, 12, 92], [120, 12, 10]], ['Sand', [35, 30, 92], [25, 20, 10]], ['Blush', [15, 30, 94], [10, 15, 10]]], h);
+      return { pn, pal: { bg: hsl(...bg), surface: hsl(bg[0], bg[1], bg[2] - 4), card: hsl(bg[0], 30, 99), text: hsl(...text), muted: hsl(text[0], 6, 38), accent: hsl(...text), accentText: hsl(bg[0], 30, 98), mark: hsl(text[0], 6, 38),
+          border: hsl(bg[0], 8, 84), heroBg: hsl(...bg), heroText: hsl(...text), navBg: hsl(bg[0], 30, 99), ctaBg: hsl(...text), ctaText: hsl(bg[0], 30, 98) },
+        r: 20, btnR: 999, bw: 1, shadow: 'none', nav: pick(['pill', 'bar']), hero: pick(['center', 'split', 'left']), cards: 'filled',
+        heads: 'stack', centerHeads: chance(.5), dls: '-0.035em', lh1: 1, h1: 88, heroPad: 130, secPad: 112, bullet: '"•"' };
+    }
+  },
+  block: {
+    label: 'Colour block', words: ['Block', 'Poster', 'Signal', 'Banner', 'Plate', 'Field'],
+    fonts: [F('Archivo', 'Archivo', 800), F('Bricolage Grotesque', 'Inter', 800), F('Schibsted Grotesk', 'Schibsted Grotesk', 800), F('Familjen Grotesk', 'Familjen Grotesk', 700), F('Fraunces', 'Inter', 600)],
+    make(h) {
+      const [pn, b] = pal5([['Oxblood', [352, 55, 27]], ['Forest', [155, 38, 20]], ['Ink blue', [222, 50, 22]], ['Rust', [16, 68, 38]], ['Teal', [186, 45, 22]]], h);
+      const cream = [40, 40, 94], brand = hsl(...b);
+      return { pn, pal: { bg: hsl(...cream), surface: hsl(40, 30, 89), card: hsl(...cream), text: hsl(b[0], 30, 10), muted: hsl(b[0], 10, 34), accent: brand, accentText: hsl(...cream), mark: brand,
+          border: hsl(b[0], 15, 80), heroBg: brand, heroText: hsl(...cream), navBg: brand, navText: hsl(...cream), heroBtnBg: hsl(...cream), heroBtnText: brand, ctaBg: brand, ctaText: hsl(...cream) },
+        r: 4, btnR: 999, bw: 1, shadow: 'none', nav: 'bar', hero: pick(['big', 'left']), cards: pick(['rows', 'plain', 'filled']),
+        heads: chance(.4) ? 'aside' : 'stack', centerHeads: false, rules: true, dls: '-0.04em', lh1: .95, h1: 112, heroPad: 130, secPad: 120, bullet: '"→"' };
     }
   },
 };
+// styles saved from the older set: what their variations are made from now
+const OLD_ARCH = { minimal: 'swiss', corporate: 'studio', dark: 'noir', bold: 'block', playful: 'studio', elegant: 'maison', brutalist: 'swiss', retro: 'block', glass: 'studio' };
 const ARCH_IDS = Object.keys(ARCH);
 
 let uid = 0;
@@ -3046,11 +3001,12 @@ function makeStyle(arch, o = {}) {
   const spec = A.make(hue, font);
   const st = {
     id: newId(), arch, label: A.label, hue, font, fontLabel: font.d + (font.b !== font.d ? ' + ' + font.b : ''),
-    btnR: spec.btnR ?? spec.r, heroPad: 120, secPad: 104, bullet: '"✓"', caps: false, navCaps: false, btnShadow: 'none',
+    btnR: spec.btnR ?? spec.r, heroPad: 120, secPad: 104, bullet: '"✓"', caps: false, navCaps: false, btnShadow: 'none', v2: true,
     ...spec, ...(o.layout || {}),
   };
   if (st.nav === 'side') { st.heroPad = 80; st.h1 = Math.min(st.h1, 64); }
-  st.name = `${pick(A.words)} ${hueName(accentHue(st))}`;
+  st.pal.deco = `linear-gradient(${st.pal.surface} 0 0)`;   // behind a picture that hasn't loaded: a quiet colour, never a made-up graphic
+  st.name = `${pick(A.words)} ${spec.pn || hueName(accentHue(st))}`;
   return st;
 }
 
@@ -3165,13 +3121,15 @@ function withOverrides(s) {
   if (P && P.bg) {
     const bg = P.bg, text = P.text || Cx.on(bg), dark = Cx.lum(bg) < 0.3;
     Object.assign(p, { bg: Cx.css(bg), bodyBg: null, surface: Cx.css(Cx.mix(bg, text, dark ? 0.06 : 0.04)), card: Cx.css(dark ? Cx.mix(bg, text, 0.07) : Cx.mix(bg, [255, 255, 255], 0.6)),
-      text: Cx.css(text), muted: Cx.css(Cx.mix(text, bg, 0.42)), border: Cx.css(Cx.mix(text, bg, 0.84)), heroBg: Cx.css(bg), heroText: Cx.css(text), navBg: Cx.css(bg), navText: Cx.css(text), heroGlow: null });
+      text: Cx.css(text), muted: Cx.css(Cx.mix(text, bg, 0.42)), border: Cx.css(Cx.mix(text, bg, 0.84)), heroBg: Cx.css(bg), heroText: Cx.css(text), navBg: Cx.css(bg), navText: Cx.css(text), heroGlow: null,
+      deco: `linear-gradient(${Cx.css(Cx.mix(bg, text, dark ? 0.06 : 0.04))} 0 0)`, ctaBg: Cx.css(text), ctaText: Cx.css(bg) });
     if (o.glass) { o.glass = false; }
   }
   if (P && P.accent) {
     const a = P.accent, at = Cx.on(a);
-    Object.assign(p, { accent: Cx.css(a), accentText: Cx.css(at), deco: `linear-gradient(135deg, ${Cx.css(a)}, ${Cx.css(Cx.mix(a, [255, 255, 255], 0.45))})` });
-    if (s.arch === 'bold' && !P.bg) Object.assign(p, { heroBg: Cx.css(a), navBg: Cx.css(a), heroText: Cx.css(at), navText: Cx.css(at), heroBtnBg: Cx.css(at), heroBtnText: Cx.css(a) });
+    if (s.v2) p.mark = Cx.css(a);
+    Object.assign(p, { accent: Cx.css(a), accentText: Cx.css(at), deco: s.v2 ? `linear-gradient(${p.surface} 0 0)` : `linear-gradient(135deg, ${Cx.css(a)}, ${Cx.css(Cx.mix(a, [255, 255, 255], 0.45))})` });
+    if ((s.arch === 'bold' || s.arch === 'block') && !P.bg) Object.assign(p, { heroBg: Cx.css(a), navBg: Cx.css(a), heroText: Cx.css(at), navText: Cx.css(at), heroBtnBg: Cx.css(at), heroBtnText: Cx.css(a) });
     else Object.assign(p, { heroBtnBg: null, heroBtnText: null });
   }
   return o;
@@ -3195,14 +3153,17 @@ function renderSite(m, s, opt = {}) {
   const brandOn = on => `<a class="brand" ${L(m.brandHref || '#')}>${m.logo ? `<img class="logo" src="${esc(m.logo.dark && onDark(on) ? m.logo.dark : m.logo.src)}" alt="${esc(m.logo.alt || m.brand)}">` : ''}${m.logo && m.hideName ? '' : esc(m.brand)}</a>`;
   const brand = brandOn(s.pal.navText || s.pal.text);
   const cta = m.navCta ? `<a class="btn btn-sm" ${L(m.navCta.href)}>${esc(m.navCta.text)}</a>` : '';
-  const nav = `<header class="nav nav-${s.nav}"${MENU_ON}><div class="wrap">${brand}${menu}${cta}</div></header>`;
+  const nav = `<header class="nav nav-${s.nav}${m.nav.length > 6 ? ' nav-many' : ''}"${MENU_ON}><div class="wrap">${brand}${menu}${cta}</div></header>`;
 
   const h = m.hero;
   const heroText = `${h.eyebrow ? `<span class="eyebrow">${esc(h.eyebrow)}</span>` : ''}<h1>${esc(h.title)}</h1>${h.paras.slice(0, 2).map(t => `<p>${esc(t)}</p>`).join('')}${btns(h.buttons)}${(h.stats || []).length ? `<dl class="hero-stats">${h.stats.slice(0, 4).map(x => `<div><dt>${esc(x.value)}</dt>${x.label ? `<dd>${esc(x.label)}</dd>` : ''}</div>`).join('')}</dl>` : ''}`;
   let hero;
   const heroLive = liveParts(h.live, 'hero', opt.thumb), pic = h.video && !opt.thumb ? livePart(h.video, 'hero-bg') : h.img ? img(h.img, 'img fill') : h.video && h.video.poster ? img({ src: h.video.poster, alt: '' }, 'img fill') : '';
-  if (s.hero === 'split') hero = `<section class="hero hero-split"><div class="wrap"><div class="hero-text">${heroText}</div>${heroLive || `<div class="hero-visual">${pic || '<span class="deco-dot"></span>'}</div>`}</div>${heroLive && pic ? `<div class="wrap" style="display:block"><div class="hero-media">${pic}</div></div>` : ''}</section>`;
-  else hero = `<section class="hero hero-${s.hero}"><div class="wrap"><div class="hero-text">${heroText}</div>${heroLive}${pic ? `<div class="hero-media">${pic}</div>` : ''}</div></section>`;
+  // a side-by-side hero with nothing to put beside the words is just words (no made-up picture)
+  const heroKind = s.hero === 'split' && !heroLive && !pic ? 'left' : s.hero, tl = (h.title || '').length;
+  const heroAttr = s.v2 ? `${pic || heroLive ? '' : ' no-media'}${tl > 40 ? ' long' : ''}" style="--fit:${tl > 70 ? .56 : tl > 48 ? .7 : tl > 30 ? .86 : 1}` : '';
+  if (heroKind === 'split') hero = `<section class="hero hero-split${heroAttr}"><div class="wrap"><div class="hero-text">${heroText}</div>${heroLive || `<div class="hero-visual">${pic || '<span class="deco-dot"></span>'}</div>`}</div>${heroLive && pic ? `<div class="wrap" style="display:block"><div class="hero-media">${pic}</div></div>` : ''}</section>`;
+  else hero = `<section class="hero hero-${heroKind}${heroAttr}"><div class="wrap"><div class="hero-text">${heroText}</div>${heroLive}${pic ? `<div class="hero-media">${pic}</div>` : ''}</div></section>`;
 
   const mainId = m.mainId || 'main';
   const sectionList = m.sections.map((sec, i) => {
@@ -3247,7 +3208,7 @@ function renderSite(m, s, opt = {}) {
 <title>${esc(m.title || m.brand)}</title>
 ${opt.base ? `<base href="${esc(opt.base)}">` : ''}${fonts}
 <style>
-${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(s) : ''}${opt.preview ? '' : '\n' + CARD_CLICK}${opt.thumb ? '\n' + THUMB_CSS : ''}
+${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(s) : ''}${opt.preview ? '' : '\n' + CARD_CLICK}${opt.thumb ? '\n' + THUMB_CSS : s.v2 ? '\n' + motionCss(s) : ''}
 </style>${opt.extraHead || ''}
 </head>
 <body>
@@ -3258,6 +3219,7 @@ ${body}${!opt.blocks && !opt.thumb && /<iframe class="run"/.test(body) ? LIVE_SI
 
 // on the finished page the whole card follows its title's link; while editing, its parts stay separate
 const CARD_CLICK = '.card:has(h3 .title-link){position:relative}.card h3 .title-link::after{content:"";position:absolute;inset:0}.card :is(.link,.btn,.rk-e){position:relative;z-index:1}';
+const SERIF = /Garamond|Bodoni|Serif|Playfair|Fraunces|Newsreader|Italiana|Cormorant|Lora|Abril/;
 function siteCss(s) {
   const p = s.pal, f = s.font || {};
   const caps = s.caps ? 'uppercase' : 'none';
@@ -3267,7 +3229,7 @@ function siteCss(s) {
   --hero-bg:${p.heroBg};--hero-text:${p.heroText};--hero-btn:${p.heroBtnBg || p.accent};--hero-btn-text:${p.heroBtnText || p.accentText};
   --nav-bg:${p.navBg};--nav-text:${p.navText || p.text};--deco:${p.deco};
   --r:${s.r}px;--btn-r:${s.btnR}px;--bw:${s.bw}px;--shadow:${s.shadow};--btn-shadow:${s.btnShadow};
-  --fd:${s.fd || `'${f.d}',Georgia,serif`};--fb:${s.fb || `'${f.b}',system-ui,sans-serif`};--dw:${s.dw ?? f.dw};--dls:${s.dls};--h1:${s.h1}px;
+  --fd:${s.fd || `'${f.d}',${SERIF.test(f.d) ? 'Georgia,serif' : 'system-ui,"Helvetica Neue",Arial,sans-serif'}`};--fb:${s.fb || `'${f.b}',${SERIF.test(f.b) ? 'Georgia,serif' : 'system-ui,sans-serif'}`};--dw:${s.dw ?? f.dw};--dls:${s.dls};--h1:${s.h1}px;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
@@ -3289,7 +3251,9 @@ p{color:var(--muted)}
 .nav .wrap{display:flex;align-items:center;gap:36px;height:76px}
 .nav .brand{font-size:22px;text-decoration:none;margin-right:auto}
 .nav ul{display:flex;gap:30px;list-style:none;font-size:15px;font-weight:500}
-.nav ul a{text-decoration:none;opacity:.82}
+.nav ul a{text-decoration:none;opacity:.82;white-space:nowrap}
+.nav .brand{white-space:nowrap}
+@media (min-width:821px){.nav-many .wrap{position:relative}.nav-many .menu-btn{display:grid}.nav-many nav{display:none;position:absolute;top:100%;right:40px;min-width:240px;padding:10px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.18);z-index:5}.nav-many .menu-btn[aria-expanded="true"]+nav{display:block}.nav-many nav ul{flex-direction:column;gap:2px}.nav-many nav ul a{display:block;padding:10px 14px;opacity:1}.nav-center.nav-many .wrap{flex-direction:row;height:76px;padding-top:0;padding-bottom:0}}
 .nav ul a[aria-current]{opacity:1;text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:8px}
 .menu-btn{display:none;width:44px;height:44px;flex:none;border:0;border-radius:10px;background:none;color:inherit;cursor:pointer;place-items:center;padding:0}
 .menu-btn::before{content:"";width:22px;height:14px;background:linear-gradient(currentColor,currentColor) 0 0/100% 2px,linear-gradient(currentColor,currentColor) 0 50%/100% 2px,linear-gradient(currentColor,currentColor) 0 100%/100% 2px;background-repeat:no-repeat}
@@ -3461,5 +3425,135 @@ footer ul a{text-decoration:none;color:var(--muted)}
   .side{position:relative;overflow:visible;height:auto;gap:12px;flex-direction:row;align-items:center;padding:14px 20px;border-right:0;border-bottom:var(--bw) solid var(--border)}
   .side .menu-btn{margin-left:auto}
   .side .btn{margin:0}
+}${s.v2 ? v2Css(s) : ''}`;
+}
+// The hand-made looks (ARCH): type scale, spacing, rules and compositions on top of the shared base
+function v2Css(s) {
+  const p = s.pal, h2 = Math.round(Math.max(36, s.h1 * .56));
+  return `
+:root{--mark:${p.mark || p.accent};--cta-bg:${p.ctaBg || p.accent};--cta-text:${p.ctaText || p.accentText};--ease:cubic-bezier(.22,1,.36,1);--sp:${s.secPad}px}
+body{font-size:17px;line-height:1.62}
+.wrap{max-width:1240px;padding:0 48px}
+h1,h2,h3{text-transform:none}
+h1{font-size:clamp(40px,7.4vw,calc(var(--h1) * var(--fit,1)));line-height:${s.lh1 || 1.04};text-wrap:balance}
+h2{font-size:clamp(30px,4.4vw,${h2}px);line-height:1.06;margin-bottom:22px;text-wrap:balance}
+h3{font-size:${s.btnCaps || s.editorial ? 24 : 21}px;line-height:1.2;letter-spacing:${/em/.test(s.dls) && parseFloat(s.dls) < -0.02 ? '-0.02em' : 'normal'};margin-bottom:10px}
+p{max-width:64ch}
+${s.heroCaps ? `.hero h1{text-transform:uppercase;letter-spacing:.05em;line-height:1.08}.hero.long h1{text-transform:none;letter-spacing:0}` : ''}
+${s.brandCaps ? `.brand{text-transform:uppercase;letter-spacing:.22em;font-size:17px!important}` : ''}
+/* nav */
+.nav{border-bottom:1px solid var(--border)}
+.nav .wrap{height:84px}
+.nav ul{gap:34px}
+.nav ul a{opacity:.68;transition:opacity .3s}
+.nav ul a:hover,.nav ul a[aria-current]{opacity:1}
+${s.navCaps ? '.nav ul{text-transform:uppercase;letter-spacing:.18em;font-size:11.5px;font-weight:500}' : ''}
+.nav-center .wrap{height:auto;padding-top:30px;padding-bottom:24px;gap:16px}
+.nav-center .brand{font-size:28px}
+.nav-pill{padding-top:18px}
+.nav-pill .wrap{box-shadow:none;height:64px;border-color:var(--border)}
+/* buttons and links */
+.btn{padding:17px 30px;font-weight:500;letter-spacing:.01em;transition:background-color .45s var(--ease),color .45s var(--ease),border-color .45s var(--ease)}
+${s.btnCaps ? '.btn{text-transform:uppercase;letter-spacing:.18em;font-size:11.5px;padding:19px 34px}.btn-sm{padding:13px 22px}' : ''}
+.btn:hover{transform:none;background:transparent;color:var(--accent)}
+.hero .btn:hover{background:transparent;color:var(--hero-btn)}
+.btn.alt:hover{background:transparent;color:inherit;opacity:.65}
+.nav .btn:hover{color:var(--nav-text)}
+.link{color:var(--text);text-decoration:none;border-bottom:1px solid currentColor;padding-bottom:3px;transition:color .3s}
+.link:hover{color:var(--mark)}
+/* hero */
+.hero p{font-size:19px;opacity:.74;max-width:50ch;margin-top:28px}
+.hero .btns{margin-top:44px}
+.eyebrow{border:0;padding:0;border-radius:0;font-family:var(--fb);font-size:12px;font-weight:500;letter-spacing:.2em;opacity:.8;display:inline-flex;align-items:center;gap:14px;margin-bottom:34px}
+.eyebrow::before,.hero-center .eyebrow::after{content:"";width:32px;height:1px;background:currentColor;opacity:.6}
+.hero-center h1{max-width:1040px}
+.hero-big h1{font-size:clamp(48px,10vw,calc(var(--h1) * 1.28 * var(--fit,1)));line-height:${Math.min(s.lh1 || 1, .96)}}
+.hero-media{margin-top:88px;border:0;border-radius:var(--r);box-shadow:none;aspect-ratio:16/9}
+.hero-visual{border:0;box-shadow:none;aspect-ratio:4/5;background:var(--surface)}
+.hero-split .wrap{grid-template-columns:1fr 1fr;gap:clamp(40px,6vw,96px)}
+${s.tall ? '.hero.no-media{min-height:min(86vh,880px);display:flex;align-items:center}.hero.no-media>.wrap{width:100%}' : ''}
+.hero-stats{border-top:1px solid var(--border);gap:16px 56px;margin-top:56px;padding-top:28px}
+.hero-stats dt{font-size:36px;font-weight:var(--dw)}
+.hero-stats dd{font-size:12px;letter-spacing:.14em;text-transform:uppercase}
+/* sections */
+.sec{padding:var(--sp) 0}
+${s.rules ? '.sec+.sec:not(.alt){padding-top:0}.sec+.sec:not(.alt)>.wrap{background:linear-gradient(var(--border),var(--border)) 50% 0/calc(100% - 96px) 1px no-repeat;padding-top:var(--sp)}@media (max-width:820px){.sec+.sec:not(.alt)>.wrap{background-size:calc(100% - 44px) 1px}}' : ''}
+.sec-head{margin-bottom:64px;max-width:760px}
+.sec-head p{font-size:18px}
+${s.centerHeads ? '.sec-head p{margin-inline:auto}' : ''}
+${s.heads === 'aside' ? `@media (min-width:821px){.sec>.wrap:has(>.sec-head):not(:has(>.cta)){display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);column-gap:clamp(40px,6vw,104px);align-items:start}.sec>.wrap:has(>.sec-head)>*{grid-column:2;min-width:0}.sec>.wrap:not(:has(>.cta))>.sec-head{grid-column:1;grid-row:1/span 40;position:sticky;top:40px;margin:0;text-align:left}.sec>.wrap:has(>.sec-head) .cards{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}.sec>.wrap:has(>.sec-head) .cards:has(>.card:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}.sec>.wrap:has(>.sec-head)>.btns{margin-top:40px}}` : ''}
+.prose{font-size:19px}
+/* cards: no boxes of icons; a small index and real type */
+.cards{gap:48px 40px}
+.card{box-shadow:none;padding:34px}
+.card .num{display:block;width:auto;height:auto;background:none;color:var(--mark);font:500 12px/1 var(--fb);letter-spacing:.18em;margin-bottom:22px;border-radius:0}
+.card .num.ico{font-size:22px}
+.card-img{margin:-34px -34px 26px}
+.cards-bordered .card{background:transparent;border:1px solid var(--border)}
+.cards-filled{gap:20px}
+.cards-filled .card{background:var(--card);border:0}
+.sec.alt .cards-filled .card{background:var(--card)}
+.cards-plain .card,.cards-lead .card{background:none;border:0;border-top:1px solid var(--text);border-radius:0;padding:28px 0 0;box-shadow:none}
+.cards-plain .card-img,.cards-lead .card-img{margin:0 0 22px;border-radius:var(--r)}
+.cards-lead .card:first-child{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 48px;padding-bottom:24px}
+.cards-lead .card:first-child:not(:has(.card-img)){grid-template-columns:120px minmax(0,1fr)}
+.cards-lead .card:first-child .card-img{grid-row:span 2;margin:0}
+.cards-lead .card:first-child h3{font-size:clamp(26px,3vw,40px)}
+.cards-rows{gap:0}
+.cards-rows .card{grid-template-columns:minmax(80px,1fr) minmax(0,3fr);gap:32px;padding:40px 0;border-top:1px solid var(--border)}
+.cards-rows .card:last-child{border-bottom:1px solid var(--border)}
+.cards-rows .num{font-size:12px;padding-top:10px}
+.cards-rows h3{font-size:clamp(22px,2.4vw,30px)}
+.card .fact{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--text)}
+.card p+p{margin-top:8px}
+.sec .wrap>*+:is(.gallery,.list,.faq,.cards,.quote){margin-top:56px}
+.sec .wrap>.sec-head+*{margin-top:0}
+/* lists, questions, quotes */
+.list{gap:0 56px}
+.list li{padding:22px 0;border-bottom:1px solid var(--border)}
+.list li::before{color:var(--mark);font-weight:400}
+.list b{font-size:19px;text-transform:none}
+.faq summary{font-size:20px;padding:26px 0}
+.faq summary::after{color:var(--mark);font-weight:300}
+.quote blockquote{font-weight:400;font-size:clamp(28px,3.6vw,46px);line-height:1.2}
+.quote blockquote::before{content:none}
+.quote figcaption{font-size:12px;letter-spacing:.18em;text-transform:uppercase;margin-top:32px}
+.gallery{gap:14px}
+.gallery .img{border:0}
+/* the call to act: a quiet inverse block, never a flood of accent */
+.cta{background:var(--cta-bg);color:var(--cta-text);border:${p.ctaBg && p.ctaBg === p.bg ? '1px solid var(--border)' : '0'};box-shadow:none;padding:clamp(72px,10vw,136px) 48px}
+.cta h2{font-size:clamp(34px,5vw,${Math.round(s.h1 * .62)}px)}
+.cta .btn{background:var(--cta-text);color:var(--cta-bg);border-color:var(--cta-text)}
+.cta .btn:hover{background:transparent;color:var(--cta-text)}
+.cta .form input{border:1px solid color-mix(in srgb,var(--cta-text) 30%,transparent);background:transparent;color:var(--cta-text)}
+/* footer */
+footer{border-top:1px solid var(--border);padding:88px 0 64px;font-size:14px}
+footer .brand{font-size:26px}
+footer ul{gap:28px}
+${s.btnCaps ? 'footer ul{text-transform:uppercase;letter-spacing:.16em;font-size:11.5px}' : ''}
+@media (max-width:820px){.wrap{padding:0 22px}.hero.no-media{min-height:0}.cards-lead .card:first-child{grid-template-columns:1fr}.cards-rows .card{grid-template-columns:1fr;gap:10px}.cta{padding:64px 24px}}`;
+}
+// Scroll motion with no library: the page's own scroll drives it (animation-timeline), and where that isn't
+// supported nothing is hidden. One slow move per page: the hero picture settles and drifts as you scroll.
+function motionCss(s) {
+  const rise = s.arch === 'swiss' || s.arch === 'block' ? 'rk-clip' : 'rk-up';
+  return `@media (prefers-reduced-motion:no-preference){
+@keyframes rk-up{from{opacity:0;translate:0 28px}}
+@keyframes rk-fade{from{opacity:0}}
+@keyframes rk-clip{from{opacity:0;clip-path:inset(0 0 100% 0);translate:0 18px}to{clip-path:inset(0 0 -20% 0)}}
+@keyframes rk-settle{from{scale:1.14}}
+@keyframes rk-drift{from{translate:0 -5%}to{translate:0 5%}}
+.hero-text>*{animation:rk-up 1.1s var(--ease) both}
+.hero-text>h1{animation-name:${rise}}
+${[2, 3, 4, 5, 6].map((n, i) => `.hero-text>:nth-child(${n}){animation-delay:${(i + 1) * .09}s}`).join('')}
+.hero-media,.hero-visual{animation:rk-fade 1.4s var(--ease) .25s both}
+.hero-media .img,.hero-visual .img{animation:rk-settle 2.6s var(--ease) both}
+@supports (animation-timeline:view()){
+  .sec-head,.prose,.card,.list li,.faq details,.quote,.cta,.gallery .img,.sec>.wrap>.btns{animation:rk-up linear both;animation-timeline:view();animation-range:entry 0% entry 48%}
+  .cards .card:nth-child(3n+2){animation-range:entry 6% entry 54%}
+  .cards .card:nth-child(3n){animation-range:entry 12% entry 60%}
+  .hero-media .img{scale:1.12;animation:rk-settle 2.6s var(--ease) both,rk-drift linear both;animation-timeline:auto,view()}
+}
 }`;
 }
+

@@ -29,7 +29,7 @@ function newProject() {
 }
 function pickBaseStyle() {
   const ok = s => s && !s.live;
-  return [state.current, ...state.styles, ...state.saved].find(ok) || makeStyle('minimal');
+  return [state.current, ...state.styles, ...state.saved].find(ok) || makeStyle('swiss');
 }
 // `untouched`: a page that was only just generated. One is kept so a reload finds it, but the next one takes its
 // place, and it never uses the account.

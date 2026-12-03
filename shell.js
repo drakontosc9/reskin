@@ -431,6 +431,8 @@ const ARCH_MOTION = {
   playful: { ease: 'cubic-bezier(.34,1.56,.64,1)', dur: 320, hover: 'grow' }, elegant: { ease: 'cubic-bezier(.22,1,.36,1)', dur: 450, hover: 'color' },
   brutalist: { ease: 'steps(2)', dur: 90, hover: 'lift' }, retro: { ease: 'cubic-bezier(.3,1.4,.6,1)', dur: 220, hover: 'grow' },
   glass: { ease: 'cubic-bezier(.16,1,.3,1)', dur: 320, hover: 'glow' }, editorial: { ease: 'ease', dur: 250, hover: 'color' },
+  maison: { ease: 'cubic-bezier(.22,1,.36,1)', dur: 450, hover: 'color' }, noir: { ease: 'cubic-bezier(.22,1,.36,1)', dur: 450, hover: 'color' },
+  swiss: { ease: 'cubic-bezier(.2,.7,.2,1)', dur: 200, hover: 'color' }, studio: { ease: 'cubic-bezier(.16,1,.3,1)', dur: 260, hover: 'lift' }, block: { ease: 'cubic-bezier(.2,.7,.2,1)', dur: 220, hover: 'color' },
 };
 const designTokens = s => s && s.arch === 'target' && state.tgt && state.tgt.tokens && (!s.target || s.target === state.tgt.tokens.name || s.target === state.tgt.name) ? state.tgt.tokens : null;
 let worn = null;
@@ -480,7 +482,7 @@ function wearStyle(s) {
   const radius = tb && tb.radius != null ? Math.min(tb.radius, 999) : s.btnR != null ? s.btnR : null;
   set('--btn-r', radius != null ? (radius >= 999 ? '999px' : radius + 'px') : null);
   set('--btn-shadow', tb ? (tb.shadow || 'none') : s.btnShadow || null);
-  set('--btn-w', tb ? tb.weight : s.arch === 'bold' || s.arch === 'brutalist' ? 800 : null);
+  set('--btn-w', tb ? tb.weight : s.arch === 'bold' || s.arch === 'brutalist' || s.arch === 'block' ? 800 : null);
   set('--btn-tt', tb && tb.transform && tb.transform !== 'none' ? tb.transform : s.caps ? 'uppercase' : null);
   set('--btn-ls', tb && tb.ls && tb.ls !== 'normal' ? tb.ls : null);
   set('--btn-bw', tb && tb.bw ? tb.bw + 'px' : s.bw > 1 ? s.bw + 'px' : null);

@@ -310,13 +310,13 @@ function variations(base) {
     if (base.live) return [...liveStyles(T).filter(s => s.name !== base.name), ...Array.from({ length: 6 }, () => targetStyle(T))];
     return Array.from({ length: 9 }, (_, i) => targetStyle(T, i < 3 ? { nav: base.nav, accent: base.accentRgb } : i < 6 ? { hero: base.hero, cards: base.cards } : {}));
   }
-  const A = ARCH[base.arch];
+  const arch = ARCH[base.arch] ? base.arch : OLD_ARCH[base.arch] || 'swiss', A = ARCH[arch], same = arch === base.arch;
   return Array.from({ length: 9 }, (_, i) => {
     let o;
     if (i < 3) o = { hue: base.hue, font: pick(A.fonts.filter(x => x.d !== base.font.d)) || base.font };
-    else if (i < 6) o = { hue: base.hue + R(-30, 30), font: base.font };
-    else o = { font: base.font, layout: { nav: base.nav, hero: base.hero, cards: base.cards } };
-    return makeStyle(base.arch, o);
+    else if (i < 6) o = { hue: base.hue + R(-30, 30), font: same ? base.font : undefined };
+    else o = same ? { font: base.font, layout: { nav: base.nav, hero: base.hero, cards: base.cards } } : {};
+    return makeStyle(arch, o);
   });
 }
 
