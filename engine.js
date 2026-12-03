@@ -233,6 +233,35 @@ function takeLive(doc, at, code) {
   return live;
 }
 // opts.base: your site's link. opts.code: its styles and scripts (siteFiles)
+// What a page's sections mean once they're out of the page, for every site:
+// - "Hover a piece to preview", "Click to keep it open": how to use a widget that doesn't come along. Said nowhere else, it's dropped.
+// - A list with no title made only of short links, or of short items each said twice (a widget's desktop and phone copies),
+//   is a menu (an interactive logo's parts, a jump list), not content.
+// - A short label on its own ("How it works", "Service categories") belongs to what follows: the next section's
+//   eyebrow above its title, or its title when it has none.
+const HOWTO = /^(hover|click|tap|drag|swipe|scroll|press|pinch|move your)\b.{0,90}$/i;
+const LABEL = t => t.length <= 48 && t.split(/\s+/).length <= 7 && !/[.!?:]$/.test(t);
+function tidySections(list, empty) {
+  list.forEach(s => {
+    s.intro = s.intro.filter(t => !(HOWTO.test(t) && t.length < 120));
+    const says = s.lists.map(i => i.title || i.text || '');
+    if (!s.title && says.length >= 3 && says.every(t => t.length <= 40) && (s.lists.every(i => i.href) || new Set(says).size <= says.length / 2)) s.lists = [];
+  });
+  list = list.filter(s => !empty(s));
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i], next = list[i + 1];
+    const label = !s.title && s.intro.length === 1 && LABEL(s.intro[0]) && empty({ ...s, intro: [] });
+    if (label && next && !next.eyebrow) {
+      if (next.title) next.eyebrow = s.intro[0]; else next.title = s.intro[0];
+      if (s.id && !next.id) next.id = s.id;
+      continue;
+    }
+    out.push(s);
+  }
+  return out;
+}
+
 function extract(html, opts = {}) {
   const doc = new DOMParser().parseFromString(html, 'text/html'), own = ownAddress(doc);
   dropUnseen(doc);
@@ -574,6 +603,7 @@ function extract(html, opts = {}) {
     else if (b.t === 'form') cur.forms.push(b);
   }
   flush();
+  m.sections = tidySections(m.sections, empty);
 
   m.sections = m.sections.slice(0, 30);
   m.sections.forEach(s => {
@@ -3205,7 +3235,7 @@ function renderSite(m, s, opt = {}) {
     const intro = sec.intro.map(t => `<p>${esc(t)}</p>`).join('');
     const forms = sec.forms.map(fm => `<form class="form" onsubmit="return false">${fm.fields.map(x => `<input placeholder="${esc(x)}">`).join('')}<button class="btn" type="button">${esc(fm.submit)}</button></form>`).join('');
     const idA = sec.id && sec.id !== mainId ? ` id="${esc(sec.id)}"` : '';
-    const h2 = sec.title ? `<h2>${sec.icon ? `<span class="ico" aria-hidden="true"${icoStyle(sec.icon)}></span>` : ''}${linked(sec, sec.title)}</h2>` : '';
+    const h2 = sec.title ? `${sec.eyebrow ? `<span class="eyebrow">${esc(sec.eyebrow)}</span>` : ''}<h2>${sec.icon ? `<span class="ico" aria-hidden="true"${icoStyle(sec.icon)}></span>` : ''}${linked(sec, sec.title)}</h2>` : '';
     if (sec.kind === 'cta') return `<section class="sec"${idA}><div class="wrap"><div class="cta">${h2}${intro}${forms}${btns(sec.buttons, 'center')}</div></div></section>`;
     if (sec.kind === 'quote') {
       const q = sec.quotes.map(qq => `<figure class="quote"><blockquote>${esc(qq.text)}</blockquote>${qq.cite ? `<figcaption>— ${esc(qq.cite)}</figcaption>` : ''}</figure>`).join('');
