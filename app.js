@@ -72,6 +72,18 @@ function undoLabels() {
     b.textContent = later ? `Undo (+${later} later)` : 'Undo';
     b.title = later ? `Also takes back the ${later} change${later > 1 ? 's' : ''} made after this one` : ''; });
 }
+// Expert looks (Pro): free to try in the preview. "I'd pay for this" is how we learn whether people want them.
+const PRO_TAG = '<span class="pro-tag">Pro</span>';
+function proOffer(st) {
+  pushToast({ text: `${st.label} is an expert look, part of Pro. Try it free while Pro is in preview: scroll your page to see it.`, ms: 10000,
+    more: [{ label: 'I’d pay for this', run: () => proInterest(st) }] });
+}
+function proInterest(st) {
+  const said = store.get('reskin.proInterest', []);
+  said.push({ look: st.label, at: new Date().toISOString() });
+  store.set('reskin.proInterest', said);
+  toast('Thanks. That tells us to build more expert looks.', 3500);
+}
 function toast(msg, ms = 2200) { return pushToast({ text: msg, ms }); }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function busy(msg) {
@@ -294,9 +306,10 @@ function batch(n, mood, fresh) {
     while (out.length < n) out.push(targetStyle(T));
     return out;
   }
-  const out = [], order = shuffle([...ARCH_IDS]), used = [];
+  const out = [], order = shuffle(ARCH_IDS.filter(id => !ARCH[id].pro)), used = [];
   for (let i = 0; i < n; i++) {
-    const arch = mood === 'all' ? order[i % order.length] : mood;
+    // all styles: one expert (Pro) look, second in line, so it's seen without being the whole batch
+    const arch = mood !== 'all' ? mood : i === 1 ? pick(ARCH_IDS.filter(id => ARCH[id].pro)) : order[(i > 1 ? i - 1 : i) % order.length];
     let hue; for (let t = 0; t < 8; t++) { hue = R(0, 360); if (used.slice(-3).every(u => Math.min(Math.abs(u - hue), 360 - Math.abs(u - hue)) > 45)) break; }
     used.push(hue);
     out.push(makeStyle(arch, { hue }));
@@ -358,7 +371,7 @@ async function setView(v) {
 }
 
 function renderChips() {
-  const chips = [...(state.tgt && state.tgt.tokens ? [['target', `Like ${state.tgt.name}`]] : []), ['all', 'All styles'], ...ARCH_IDS.map(id => [id, ARCH[id].label])];
+  const chips = [...(state.tgt && state.tgt.tokens ? [['target', `Like ${state.tgt.name}`]] : []), ['all', 'All styles'], ...ARCH_IDS.map(id => [id, ARCH[id].label + (ARCH[id].pro ? ' · Pro' : '')])];
   $('chips').innerHTML = chips.map(([id, l]) => `<button data-mood="${id}" class="${state.mood === id ? 'on' : ''} ${id === 'target' ? 'tg' : ''}">${id === 'target' ? ic('sparkles') + ' ' : ''}${esc(l)}</button>`).join('');
 }
 
@@ -373,7 +386,7 @@ function tile(s) {
   const acc = s.live && s.recolor && brandColor() ? Cx.css(brandColor()) : p.accent;
   const sw = [p.bg, p.surface, acc, p.text].map(c => `<i style="background:${c}"></i>`).join('');
   el.innerHTML = `<div class="thumb">${s.live ? '<span class="badge">' + ic('sparkles') + ' Animated · keeps its effects</span>' : s.exact ? '<span class="badge">Closest static match</span>' : ''}<div class="hov"><span>Preview</span></div></div>
-    <div class="meta"><div class="txt"><h3>${esc(s.name)}</h3><p>${esc(s.label)} · ${esc(s.fontLabel)}</p></div>
+    <div class="meta"><div class="txt"><h3>${s.pro ? PRO_TAG : ''}${esc(s.name)}</h3><p>${esc(s.label)} · ${esc(s.fontLabel)}</p></div>
     <div class="sw">${sw}</div>
     <button class="icon var" title="More like this">${ICON_VAR}</button>
     <button class="icon heart ${isSaved(s) ? 'on' : ''}" title="Save">${ICON_HEART}</button></div>`;

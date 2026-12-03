@@ -1920,7 +1920,7 @@ function renderFilm() {
   if (!state.styles.length) state.styles = batch(12, state.mood, true);
   const list = [], seen = new Set();
   [p.style, ...state.styles].forEach(st => { if (st && !seen.has(st.id)) { seen.add(st.id); list.push(st); } });
-  const moods = [['all', 'All'], ...(state.tgt && state.tgt.tokens ? [['target', 'Like ' + state.tgt.name]] : []), ...ARCH_IDS.map(id => [id, ARCH[id].label])];
+  const moods = [['all', 'All'], ...(state.tgt && state.tgt.tokens ? [['target', 'Like ' + state.tgt.name]] : []), ...ARCH_IDS.map(id => [id, ARCH[id].label + (ARCH[id].pro ? ' · Pro' : '')])];
   box.innerHTML = `<div class="film-h"><b>Styles</b>
       <div class="chips film-moods">${moods.map(([k, l]) => `<button data-mood="${k}" class="${state.mood === k && !state.varOf ? 'on' : ''}">${k === 'target' ? ic('sparkles') + ' ' : ''}${esc(l)}</button>`).join('')}</div>
       <span class="sp"></span>
@@ -1935,7 +1935,7 @@ function renderFilm() {
   list.forEach(st => {
     const el = document.createElement('div');
     el.className = 'film-item' + (st.id === p.style.id ? ' on' : '') + (st.live ? ' live' : ''); el.dataset.id = st.id; el.tabIndex = 0;
-    el.innerHTML = `<div class="film-th"><button class="film-zoom" title="Full preview" aria-label="Full preview">${ic('square-arrow-up-right')}</button></div><b>${esc(st.name)}</b><small>${st.live ? ic('sparkles') + ' animated · preview only' : esc(st.label)}</small>`;
+    el.innerHTML = `<div class="film-th"><button class="film-zoom" title="Full preview" aria-label="Full preview">${ic('square-arrow-up-right')}</button></div><b>${st.pro ? PRO_TAG : ''}${esc(st.name)}</b><small>${st.live ? ic('sparkles') + ' animated · preview only' : st.pro ? 'Expert look · scroll story' : esc(st.label)}</small>`;
     const f = document.createElement('iframe'); f.setAttribute('sandbox', sandboxFor(st)); f.setAttribute('tabindex', '-1'); f.setAttribute('loading', 'lazy'); f.title = st.name;
     f.srcdoc = renderSite(viewModel(), st, { preview: true, thumb: true, base: state.base });
     const th = el.querySelector('.film-th'), fit = () => { if (th.clientWidth) f.style.transform = `scale(${th.clientWidth / 1280})`; };
@@ -1948,6 +1948,7 @@ function renderFilm() {
       if (typeof wearStyle === 'function') wearStyle(st);
       renderStudioPreview();
       const t = document.querySelector('.st-tool h3'); if (t) t.firstChild.textContent = p.name + ' ';
+      if (st.pro) proOffer(st);
     };
     el.onclick = e => { if (e.target.closest('.film-zoom')) { openModal(st); return; } use(); };
     el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); use(); } };

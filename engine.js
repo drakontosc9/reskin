@@ -2908,7 +2908,7 @@ const FONTS = {
   'IBM Plex Sans':'400;600;700','IBM Plex Mono':'400;600','Instrument Serif':'400','Bricolage Grotesque':'400;600;800',
   'Work Sans':'400;600','Libre Franklin':'400;600;800','Space Mono':'400;700','Abril Fatface':'400','Poppins':'400;600;700;800',
   'Lora':'400;600','Bebas Neue':'400','Righteous':'400','Plus Jakarta Sans':'400;600;800','Newsreader':'400;600','Rubik':'400;600;800',
-  'Jost':'400;500','Bodoni Moda':'400;500','Italiana':'400','EB Garamond':'400;500','Inter Tight':'400;500;600;700','Hanken Grotesk':'400;500;600',
+  'Jost':'300;400;500','Cinzel':'400;600;700','Bodoni Moda':'400;500','Italiana':'400','EB Garamond':'400;500','Inter Tight':'400;500;600;700','Hanken Grotesk':'400;500;600',
   'Schibsted Grotesk':'400;500;600;800','Geist':'400;500;600','Familjen Grotesk':'400;500;700',
 };
 const F = (d, b, dw = 700) => ({ d, b, dw });
@@ -2987,6 +2987,39 @@ const ARCH = {
     }
   },
 };
+// Expert looks (Pro): one full-screen scene per section, opened by the scroll. Original work, made to the craft level of
+// scroll-told brand sites; it copies no one's design. The scene colours and the scroll story live in nightfallCss / motionCss.
+ARCH.nightfall = {
+  label: 'Nightfall', pro: true, words: ['Vespers', 'Nightfall', 'Portal', 'Afterhours', 'Reverie', 'Last call'],
+  fonts: [F('Cinzel', 'Jost', 600), F('Bodoni Moda', 'Jost', 500), F('Italiana', 'Jost', 400)],
+  make(h) {
+    const [pn, mark] = pal5([['Crimson', [2, 68, 46]], ['Absinthe', [88, 42, 40]], ['Cobalt', [224, 68, 50]], ['Brass', [38, 62, 46]]], h);
+    const ink = [30, 6, 7], paper = [40, 30, 93];
+    return { pn, pal: { bg: hsl(...ink), surface: hsl(30, 6, 10), card: hsl(...ink), text: hsl(...paper), muted: hsl(40, 12, 70), accent: hsl(...paper), accentText: hsl(...ink), mark: hsl(...mark),
+        border: hsl(40, 10, 30), heroBg: hsl(...ink), heroText: hsl(...paper), navBg: 'transparent', ctaBg: hsl(...mark), ctaText: hsl(...paper) },
+      r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'pill', hero: 'center', cards: 'rows', heads: 'stack', centerHeads: false, rules: true,
+      navCaps: true, btnCaps: true, heroCaps: true, brandCaps: true, dls: '0.01em', lh1: .9, h1: 150, heroPad: 120, secPad: 120, tall: true, bullet: '"—"',
+      extraCss: nightfallCss(hsl(...ink), hsl(...paper), hsl(...mark)) };
+  }
+};
+function nightfallCss(ink, paper, mark) {
+  const grain = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
+  return `body::before{content:"";position:fixed;inset:0;z-index:60;pointer-events:none;opacity:.08;mix-blend-mode:overlay;background:${grain}}
+.hero{min-height:100svh;display:flex;align-items:center;text-align:center}
+.hero .wrap{display:block;width:100%}
+.hero h1{text-transform:uppercase;font-size:clamp(52px,10.5vw,168px);line-height:.88;letter-spacing:.01em;max-width:none;margin-inline:auto;text-wrap:balance}
+.hero .hero-text>p{text-transform:uppercase;letter-spacing:.2em;font-size:13px;font-weight:300;max-width:36em;margin-inline:auto}
+.hero .btns{justify-content:center}
+.sec{min-height:100svh;display:flex;align-items:center;background:var(--bg);color:var(--text)}
+.sec>.wrap{width:100%}
+.sec h2{text-transform:uppercase;font-size:clamp(40px,6.6vw,108px);line-height:.92;letter-spacing:.01em;text-wrap:balance}
+.sec-head p{text-transform:uppercase;letter-spacing:.14em;font-size:13px;font-weight:300}
+.prose{max-width:34em;padding:18px 22px;border:1px solid currentColor;background:var(--bg);text-transform:uppercase;letter-spacing:.1em;font-size:13px;line-height:1.8}
+.sec:nth-of-type(3n+2){--bg:${paper};--surface:${paper};--card:${paper};--text:${ink};--muted:${ink};--border:${ink};--accent:${ink};--accent-text:${paper}}
+.sec:nth-of-type(3n){--bg:${mark};--surface:${mark};--card:${mark};--text:${paper};--muted:${paper};--border:${paper};--accent:${paper};--accent-text:${mark}}
+.sec:nth-of-type(even) .prose{margin-left:auto}
+footer{background:${ink};color:${paper}}`;
+}
 // styles saved from the older set: what their variations are made from now
 const OLD_ARCH = { minimal: 'swiss', corporate: 'studio', dark: 'noir', bold: 'block', playful: 'studio', elegant: 'maison', brutalist: 'swiss', retro: 'block', glass: 'studio' };
 const ARCH_IDS = Object.keys(ARCH);
@@ -3000,7 +3033,7 @@ function makeStyle(arch, o = {}) {
   const font = o.font || pick(A.fonts);
   const spec = A.make(hue, font);
   const st = {
-    id: newId(), arch, label: A.label, hue, font, fontLabel: font.d + (font.b !== font.d ? ' + ' + font.b : ''),
+    id: newId(), arch, label: A.label, pro: !!A.pro, hue, font, fontLabel: font.d + (font.b !== font.d ? ' + ' + font.b : ''),
     btnR: spec.btnR ?? spec.r, heroPad: 120, secPad: 104, bullet: '"✓"', caps: false, navCaps: false, btnShadow: 'none', v2: true,
     ...spec, ...(o.layout || {}),
   };
@@ -3533,9 +3566,33 @@ footer ul{gap:28px}
 ${s.btnCaps ? 'footer ul{text-transform:uppercase;letter-spacing:.16em;font-size:11.5px}' : ''}
 @media (max-width:820px){.wrap{padding:0 22px}.hero.no-media{min-height:0}.cards-lead .card:first-child{grid-template-columns:1fr}.cards-rows .card{grid-template-columns:1fr;gap:10px}.cta{padding:64px 24px}}`;
 }
+// Nightfall's scroll story: each scene opens through a widening circle as it arrives, its title comes in from wide
+// letter spacing, captions slide in from their side, the opening title sinks away, and a line on the right shows how far you are.
+function nightfallMotion() {
+  return `@media (prefers-reduced-motion:no-preference){
+@keyframes nf-in{from{opacity:0;translate:0 30px}}
+.hero-text>*{animation:nf-in 1.3s var(--ease) both}
+.hero-text>:nth-child(2){animation-delay:.15s}.hero-text>:nth-child(3){animation-delay:.3s}.hero-text>:nth-child(4){animation-delay:.45s}
+@supports (animation-timeline:view()){
+  @keyframes nf-portal{from{clip-path:circle(6% at 50% 62%)}to{clip-path:circle(75% at 50% 50%)}}
+  @keyframes nf-title{from{opacity:0;letter-spacing:.28em;scale:1.06}}
+  @keyframes nf-left{from{opacity:0;translate:-48px 0}}
+  @keyframes nf-right{from{opacity:0;translate:48px 0}}
+  @keyframes nf-sink{to{opacity:0;scale:.86;translate:0 -6vh;filter:blur(6px)}}
+  @keyframes nf-line{from{scale:1 0}}
+  .sec{animation:nf-portal linear both;animation-timeline:view();animation-range:entry 0% cover 42%}
+  .sec h2{animation:nf-title linear both;animation-timeline:view();animation-range:entry 20% cover 45%}
+  .sec .prose,.sec-head p,.card,.list li,.quote,.cta{animation:nf-left linear both;animation-timeline:view();animation-range:entry 30% cover 50%}
+  .sec:nth-of-type(even) :is(.prose,.sec-head p,.card,.list li,.quote,.cta){animation-name:nf-right}
+  .hero .wrap{animation:nf-sink linear both;animation-timeline:view();animation-range:exit 0% exit 90%}
+  html::after{content:"";position:fixed;right:16px;top:20vh;z-index:61;width:2px;height:60vh;background:currentColor;opacity:.9;transform-origin:top;mix-blend-mode:difference;color:#fff;animation:nf-line linear both;animation-timeline:scroll(root)}
+}
+}`;
+}
 // Scroll motion with no library: the page's own scroll drives it (animation-timeline), and where that isn't
 // supported nothing is hidden. One slow move per page: the hero picture settles and drifts as you scroll.
 function motionCss(s) {
+  if (s.arch === 'nightfall') return nightfallMotion();
   const rise = s.arch === 'swiss' || s.arch === 'block' ? 'rk-clip' : 'rk-up';
   return `@media (prefers-reduced-motion:no-preference){
 @keyframes rk-up{from{opacity:0;translate:0 28px}}
