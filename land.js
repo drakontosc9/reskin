@@ -186,6 +186,21 @@ function tagAt(t) {
     if (r.bottom < 60 || r.top > innerHeight) return away();
     t = (t + dt) % TAG.all; draw();
   }
+  // the headline is also where you paste: a link pasted (or typed, then Enter) opens it in the tool at once
+  const field = tag.querySelector('.tag-paste input');
+  let pausedBefore = false;
+  field.addEventListener('focus', () => { pausedBefore = paused; paused = true; away(); });
+  field.addEventListener('blur', () => { paused = pausedBefore; field.classList.remove('bad'); field.placeholder = 'Paste your link, like mysite.com'; });
+  const open = () => {
+    const link = onlyLink(field.value);
+    if (!link) { field.classList.add('bad'); field.value = ''; field.placeholder = 'That isn’t a link. Try mysite.com'; return; }
+    $('src').value = link; state.srcName = ''; state.srcAssets = new Map(); state.srcKey = null; $('srcInfo').hidden = true;
+    field.value = ''; field.blur();
+    history.pushState(null, '', '#start'); showStart(); generate();
+  };
+  field.addEventListener('paste', () => setTimeout(open));
+  field.addEventListener('input', () => field.classList.remove('bad'));
+  field.addEventListener('keydown', e => { if (e.key === 'Enter') open(); else if (e.key === 'Escape') field.blur(); });
   pause.onclick = () => { paused = !paused; pause.textContent = paused ? 'Play the headline' : 'Pause the headline'; if (paused) away(); };
   const start = () => { if (calm.matches) { root.classList.remove('land-anim'); settle(); } else { root.classList.add('land-anim'); build(); } };
   calm.addEventListener('change', start);
