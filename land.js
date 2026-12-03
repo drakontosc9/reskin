@@ -29,6 +29,9 @@ addEventListener('popstate', showStart);   // links to #start too
   };
 }
 
+// the walkthrough: the sample site, straight into Studio, so the first thing anyone sees is Reskin working
+$('landSample').onclick = () => { history.pushState(null, '', '#start'); showStart(); $('sample').click(); generate(); };
+
 /* ---- the moving parts */
 // is a step wanted? at: how far down the page it starts, in screens (for the first screen), else null: when it comes into view
 function stepWanted(on, at, y, top, vh, atEnd) {

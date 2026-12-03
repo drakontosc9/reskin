@@ -1833,7 +1833,11 @@ function renderStudio() {
   const box = $('studioView');
   if (!state.model) { box.innerHTML = '<div class="bx-panel bx-empty">Paste your site on the Explore tab first.</div>'; return; }
   ensureProject(); projectEdits();
-  $('banner').innerHTML = '';
+  $('banner').innerHTML = store.get('reskin.guided', false) ? '' : `<div class="st-guide" role="note"><b>How it works</b><ol>
+    <li><b>Styles</b>: click one and your page tries it on.</li><li><b>Add</b>: drag a button, menu or section onto your page.</li>
+    <li>Double-click any words on your page to change them.</li><li><b>Download</b> when you like it.</li></ol>
+    <button class="ghost" id="guideOk" type="button">Got it</button></div>`;
+  if ($('guideOk')) $('guideOk').onclick = () => { store.set('reskin.guided', true); $('banner').innerHTML = ''; };
   const T = state.tgt && state.tgt.tokens;
   if (T && state.mood === 'target' && S.matched !== T.name) {
     S.matched = T.name;

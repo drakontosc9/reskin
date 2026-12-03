@@ -470,6 +470,9 @@ body.in-studio{overflow:hidden}
 body.in-studio .top{max-width:none;padding:10px 16px}
 body.in-studio .results{max-width:none;margin:0;padding:0 12px 12px}
 body.in-studio .banner:empty{display:none}
+.st-guide{display:flex;align-items:center;gap:14px 20px;flex-wrap:wrap;width:100%;padding:12px 16px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--accent);font-size:14px}
+.st-guide ol{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0;padding-left:18px;flex:1}
+.st-guide .ghost{margin-left:auto}
 .ws{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;height:calc(100vh - var(--top-h,56px) - 12px);height:calc(100dvh - var(--top-h,56px) - 12px)}
 .ws-scrim{display:none}
 .ws-side{display:flex;flex-direction:column;min-height:0;overflow:hidden}
