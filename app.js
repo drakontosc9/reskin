@@ -310,10 +310,10 @@ function batch(n, mood, fresh) {
     while (out.length < n) out.push(targetStyle(T));
     return out;
   }
-  const out = [], order = shuffle(ARCH_IDS.filter(id => !ARCH[id].pro)), used = [];
-  for (let i = 0; i < n; i++) {
-    // all styles: one expert (Pro) look, second in line, so it's seen without being the whole batch
-    const arch = mood !== 'all' ? mood : i === 1 ? pick(ARCH_IDS.filter(id => ARCH[id].pro)) : order[(i > 1 ? i - 1 : i) % order.length];
+  const out = [], order = shuffle(ARCH_IDS.filter(id => !ARCH[id].pro)), pros = shuffle(ARCH_IDS.filter(id => ARCH[id].pro)), used = [];
+  const proAt = [1, 7];   // all styles: the expert (Pro) looks at these places, so they're seen without being the whole batch
+  for (let i = 0, k = 0; i < n; i++) {
+    const p = proAt.indexOf(i), arch = mood !== 'all' ? mood : p >= 0 && pros[p] ? pros[p] : order[k++ % order.length];
     let hue; for (let t = 0; t < 8; t++) { hue = R(0, 360); if (used.slice(-3).every(u => Math.min(Math.abs(u - hue), 360 - Math.abs(u - hue)) > 45)) break; }
     used.push(hue);
     out.push(makeStyle(arch, { hue }));

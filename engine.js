@@ -2938,7 +2938,7 @@ const FONTS = {
   'IBM Plex Sans':'400;600;700','IBM Plex Mono':'400;600','Instrument Serif':'400','Bricolage Grotesque':'400;600;800',
   'Work Sans':'400;600','Libre Franklin':'400;600;800','Space Mono':'400;700','Abril Fatface':'400','Poppins':'400;600;700;800',
   'Lora':'400;600','Bebas Neue':'400','Righteous':'400','Plus Jakarta Sans':'400;600;800','Newsreader':'400;600','Rubik':'400;600;800',
-  'Jost':'300;400;500','Cinzel':'400;600;700','Bodoni Moda':'400;500','Italiana':'400','EB Garamond':'400;500','Inter Tight':'400;500;600;700','Hanken Grotesk':'400;500;600',
+  'Jost':'300;400;500','Cinzel':'400;600;700','Karla':'300;400;500','Marcellus':'400','Bodoni Moda':'400;500','Italiana':'400','EB Garamond':'400;500','Inter Tight':'400;500;600;700','Hanken Grotesk':'400;500;600',
   'Schibsted Grotesk':'400;500;600;800','Geist':'400;500;600','Familjen Grotesk':'400;500;700',
 };
 const F = (d, b, dw = 700) => ({ d, b, dw });
@@ -3051,6 +3051,45 @@ function nightfallCss(ink, paper, mark) {
 .sec:nth-of-type(even) .prose{margin-left:auto}
 footer{background:${ink};color:${paper}}`;
 }
+// Riviera (Pro): a slow, sunlit scroll. Warm ink on cream, serif capitals with their small words in lowercase italic,
+// headlines whose words come up one by one as you scroll, pictures drifting inside their frames, and a deep scene
+// every third section that opens like a window. Made for any site: no pictures, long titles and plain lists all hold up.
+ARCH.riviera = {
+  label: 'Riviera', pro: true, words: ['Riviera', 'Costiera', 'Terrazza', 'Limonaia', 'Belvedere', 'Marina'],
+  fonts: [F('Italiana', 'Karla', 400), F('Cormorant Garamond', 'Karla', 500), F('Marcellus', 'Karla', 400)],
+  make(h) {
+    const [pn, bg, ink, sea] = pal5([['Sorrento', [40, 45, 96], [16, 43, 31], [208, 82, 24]], ['Amalfi', [45, 40, 95], [200, 35, 20], [44, 78, 46]],
+      ['Terracotta', [30, 40, 95], [10, 45, 28], [80, 25, 33]], ['Noce', [35, 30, 93], [25, 30, 18], [355, 50, 38]]], h);
+    return { pn, pal: { bg: hsl(...bg), surface: hsl(bg[0], bg[1], bg[2] - 4), card: hsl(...bg), text: hsl(...ink), muted: hsl(ink[0], 18, 40), accent: hsl(...ink), accentText: hsl(...bg), mark: hsl(...sea),
+        border: hsl(ink[0], 20, 78), heroBg: hsl(...bg), heroText: hsl(...ink), navBg: hsl(...bg), ctaBg: hsl(...ink), ctaText: hsl(...bg) },
+      r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'center', hero: 'center', cards: 'plain', heads: 'stack', centerHeads: true, rules: false,
+      navCaps: true, btnCaps: true, brandCaps: true, dls: '0.04em', lh1: 1, h1: 120, heroPad: 150, secPad: 150, tall: true, bullet: '"—"', titleFx: true,
+      extraCss: rivieraCss(hsl(...bg), hsl(...ink), hsl(...sea), hsl(bg[0], bg[1], bg[2] - 4)) };
+  }
+};
+function rivieraCss(cream, ink, sea, sand) {
+  return `.hero{min-height:92svh;display:flex;align-items:center;text-align:center}
+.hero .wrap{display:block;width:100%}
+.hero h1{text-transform:uppercase;font-weight:400;font-size:calc(clamp(46px,8.4vw,128px) * var(--fit,1));line-height:1;letter-spacing:.05em;max-width:none;margin-inline:auto;text-wrap:balance}
+h1 em,h2 em{font-style:italic;text-transform:lowercase;letter-spacing:0;color:${sea}}
+.hero .hero-text>p{font-size:15px;font-weight:300;letter-spacing:.06em;max-width:34em;margin-inline:auto}
+.hero .btns{justify-content:center}
+.hero-media{margin-top:64px;overflow:hidden}
+.hero-media .img{height:min(58vh,620px);aspect-ratio:auto}
+.hero-media .img,.gallery .img,.card-img{background-size:cover;background-position:50% 0%}
+.sec{background:var(--bg);color:var(--text)}
+.sec:has(h2){min-height:86svh;display:flex;align-items:center}
+.sec>.wrap{width:100%}
+.sec h2{text-transform:uppercase;font-weight:400;font-size:clamp(34px,5vw,76px);line-height:1.04;letter-spacing:.05em;text-wrap:balance}
+.sec-head{text-align:center;margin-inline:auto}
+.sec-head p{font-weight:300;letter-spacing:.04em}
+.prose{max-width:32em;margin-inline:auto;padding:20px 24px;border:1px solid currentColor;text-transform:uppercase;letter-spacing:.12em;font-size:12.5px;line-height:1.9}
+.sec:nth-of-type(3n+2){--bg:${sand};--surface:${sand};--card:${sand}}
+.sec:nth-of-type(3n+1):not(:first-child){--bg:${ink};--surface:${ink};--card:${ink};--text:${cream};--muted:${cream};--border:${cream};--accent:${cream};--accent-text:${ink}}
+.sec:nth-of-type(3n+1):not(:first-child) h2 em{color:inherit;opacity:.75}
+.gallery{gap:28px}
+.gallery .img:nth-child(even){margin-top:12vh}`;
+}
 // styles saved from the older set: what their variations are made from now
 const OLD_ARCH = { minimal: 'swiss', corporate: 'studio', dark: 'noir', bold: 'block', playful: 'studio', elegant: 'maison', brutalist: 'swiss', retro: 'block', glass: 'studio' };
 const ARCH_IDS = Object.keys(ARCH);
@@ -3144,7 +3183,7 @@ const faqParts = list => (list || []).length ? `<div class="faq">${list.map(faqP
 const LIVE_SIZE = `<script>addEventListener('message',function(e){var d=e.data||{};if(!d.rkH||!d.id)return;document.querySelectorAll('iframe.run').forEach(function(f){if(f.contentWindow===e.source)f.style.height=Math.min(Math.max(d.rkH,40),1600)+'px'})});<\/script>`;
 const icoStyle = url => ` style="--ico:url('${esc(url)}')"`;
 // its words, as a link if it goes somewhere
-const linked = (x, text) => x.href ? `<a class="title-link" ${L(x.href)}>${esc(text)}</a>` : esc(text);
+const linked = (x, text, say = esc) => x.href ? `<a class="title-link" ${L(x.href)}>${say(text)}</a>` : say(text);
 // a short fact after a card's description ("3 units / 37 items")
 const isFact = (t, k) => k > 0 && t.length <= 40 && /\d/.test(t) && !/[.!?]$/.test(t);
 // the menu on phones: one list of links, opened by a button (Esc, or choosing a link, closes it)
@@ -3153,7 +3192,14 @@ const MENU_ON = ` onkeydown="var b=this.querySelector('.menu-btn');if(b&amp;&amp
 const fontLink = names => 'https://fonts.googleapis.com/css2?' + [...new Set(names)].map(n => `family=${n.replace(/ /g, '+')}:wght@${FONTS[n] || '400;700'}`).join('&') + '&display=swap';
 
 /* links: in previews, #anchors scroll, real URLs open in a new tab, unresolvable relative links do nothing */
-let LINKOPT = {};
+let LINKOPT = {}, TITLEFX = false;
+// a title's words, each in its own span (so they can come up one by one), the small ones in <em>: never the first or last
+const SMALLW = /^(and|&|of|the|in|to|for|with|at|by|on|or|from|your|our|into|is|a|an)$/i;
+function ttl(t) {
+  if (!TITLEFX) return esc(t);
+  const ws = String(t).trim().split(/\s+/);
+  return ws.map((w, i) => `<span class="w" style="--i:${i}">${i && i < ws.length - 1 && SMALLW.test(w) ? `<em>${esc(w)}</em>` : esc(w)}</span>`).join(' ');
+}
 function L(h) {
   h = safeHref(h);
   if (!LINKOPT.preview) return `href="${esc(h)}"`;
@@ -3209,7 +3255,7 @@ const THUMB_CSS = 'html,body{overflow:hidden!important}*{scrollbar-width:none!im
 function renderSite(m, s, opt = {}) {
   if (s.live) return liveDoc(m, s, opt);
   s = withOverrides(s);
-  LINKOPT = opt;
+  LINKOPT = opt; TITLEFX = !!s.titleFx;
   const navLinks = m.nav.map(l => `<li><a ${L(l.href)}${l.current ? ' aria-current="page"' : ''}>${esc(l.text)}</a></li>`).join('');
   const menu = navLinks ? `${MENU_BTN}<nav aria-label="Main"><ul>${navLinks}</ul></nav>` : '';
   // on: the colour of the words beside it. Light words mean a dark background, so the logo made for one
@@ -3220,7 +3266,7 @@ function renderSite(m, s, opt = {}) {
   const nav = `<header class="nav nav-${s.nav}${m.nav.length > 6 ? ' nav-many' : ''}"${MENU_ON}><div class="wrap">${brand}${menu}${cta}</div></header>`;
 
   const h = m.hero;
-  const heroText = `${h.eyebrow ? `<span class="eyebrow">${esc(h.eyebrow)}</span>` : ''}<h1>${esc(h.title)}</h1>${h.paras.slice(0, 2).map(t => `<p>${esc(t)}</p>`).join('')}${btns(h.buttons)}${(h.stats || []).length ? `<dl class="hero-stats">${h.stats.slice(0, 4).map(x => `<div><dt>${esc(x.value)}</dt>${x.label ? `<dd>${esc(x.label)}</dd>` : ''}</div>`).join('')}</dl>` : ''}`;
+  const heroText = `${h.eyebrow ? `<span class="eyebrow">${esc(h.eyebrow)}</span>` : ''}<h1>${ttl(h.title)}</h1>${h.paras.slice(0, 2).map(t => `<p>${esc(t)}</p>`).join('')}${btns(h.buttons)}${(h.stats || []).length ? `<dl class="hero-stats">${h.stats.slice(0, 4).map(x => `<div><dt>${esc(x.value)}</dt>${x.label ? `<dd>${esc(x.label)}</dd>` : ''}</div>`).join('')}</dl>` : ''}`;
   let hero;
   const heroLive = liveParts(h.live, 'hero', opt.thumb), pic = h.video && !opt.thumb ? livePart(h.video, 'hero-bg') : h.img ? img(h.img, 'img fill') : h.video && h.video.poster ? img({ src: h.video.poster, alt: '' }, 'img fill') : '';
   // a side-by-side hero with nothing to put beside the words is just words (no made-up picture)
@@ -3235,7 +3281,7 @@ function renderSite(m, s, opt = {}) {
     const intro = sec.intro.map(t => `<p>${esc(t)}</p>`).join('');
     const forms = sec.forms.map(fm => `<form class="form" onsubmit="return false">${fm.fields.map(x => `<input placeholder="${esc(x)}">`).join('')}<button class="btn" type="button">${esc(fm.submit)}</button></form>`).join('');
     const idA = sec.id && sec.id !== mainId ? ` id="${esc(sec.id)}"` : '';
-    const h2 = sec.title ? `${sec.eyebrow ? `<span class="eyebrow">${esc(sec.eyebrow)}</span>` : ''}<h2>${sec.icon ? `<span class="ico" aria-hidden="true"${icoStyle(sec.icon)}></span>` : ''}${linked(sec, sec.title)}</h2>` : '';
+    const h2 = sec.title ? `${sec.eyebrow ? `<span class="eyebrow">${esc(sec.eyebrow)}</span>` : ''}<h2>${sec.icon ? `<span class="ico" aria-hidden="true"${icoStyle(sec.icon)}></span>` : ''}${linked(sec, sec.title, ttl)}</h2>` : '';
     if (sec.kind === 'cta') return `<section class="sec"${idA}><div class="wrap"><div class="cta">${h2}${intro}${forms}${btns(sec.buttons, 'center')}</div></div></section>`;
     if (sec.kind === 'quote') {
       const q = sec.quotes.map(qq => `<figure class="quote"><blockquote>${esc(qq.text)}</blockquote>${qq.cite ? `<figcaption>— ${esc(qq.cite)}</figcaption>` : ''}</figure>`).join('');
@@ -3620,10 +3666,35 @@ function nightfallMotion() {
 }
 }`;
 }
+// Riviera's scroll: a headline's words come up one after another, pictures drift inside their frames and pairs
+// of pictures move at two speeds, text floats a little slower than the page, and every deep scene opens like a window.
+function rivieraMotion() {
+  return `@media (prefers-reduced-motion:no-preference){
+@keyframes rv-in{from{opacity:0;translate:0 24px}}
+.hero-text>:not(h1){animation:rv-in 1.4s var(--ease) .5s both}
+.hero h1 .w{animation:rv-in 1.2s var(--ease) both;animation-delay:calc(var(--i) * 90ms)}
+@supports (animation-timeline:view()){
+  @keyframes rv-word{from{opacity:.1}}
+  @keyframes rv-pan{from{background-position:50% 0%}to{background-position:50% 100%}}
+  @keyframes rv-slow{from{translate:0 6vh}to{translate:0 -6vh}}
+  @keyframes rv-fast{from{translate:0 14vh}to{translate:0 -14vh}}
+  @keyframes rv-window{from{clip-path:inset(10% 7% round 28px)}to{clip-path:inset(0 round 0)}}
+  @keyframes rv-line{from{scale:1 0}}
+  .sec h2 .w{animation:rv-word linear both;animation-timeline:view();animation-range:entry calc(10% + var(--i) * 5%) cover calc(32% + var(--i) * 5%)}
+  .hero-media .img,.gallery .img,.card-img{animation:rv-pan linear both;animation-timeline:view()}
+  .gallery .img:nth-child(odd){animation:rv-pan linear both,rv-slow linear both;animation-timeline:view(),view()}
+  .gallery .img:nth-child(even){animation:rv-pan linear both,rv-fast linear both;animation-timeline:view(),view()}
+  .sec .prose,.sec-head p,.card,.list li,.quote,.cta,.faq details{animation:rv-in linear both;animation-timeline:view();animation-range:entry 10% cover 35%}
+  .sec:nth-of-type(3n+1):not(:first-child){animation:rv-window linear both;animation-timeline:view();animation-range:entry 0% entry 70vh}
+  html::after{content:"";position:fixed;right:18px;top:24vh;z-index:61;width:1px;height:52vh;background:currentColor;color:#fff;mix-blend-mode:difference;transform-origin:top;animation:rv-line linear both;animation-timeline:scroll(root)}
+}
+}`;
+}
 // Scroll motion with no library: the page's own scroll drives it (animation-timeline), and where that isn't
 // supported nothing is hidden. One slow move per page: the hero picture settles and drifts as you scroll.
 function motionCss(s) {
   if (s.arch === 'nightfall') return nightfallMotion();
+  if (s.arch === 'riviera') return rivieraMotion();
   const rise = s.arch === 'swiss' || s.arch === 'block' ? 'rk-clip' : 'rk-up';
   return `@media (prefers-reduced-motion:no-preference){
 @keyframes rk-up{from{opacity:0;translate:0 28px}}
