@@ -80,8 +80,12 @@ function proOffer(st) {
 }
 function proInterest(st) {
   const said = store.get('reskin.proInterest', []);
-  said.push({ look: st.label, at: new Date().toISOString() });
-  store.set('reskin.proInterest', said);
+  // counted once per look in each browser; the demo site keeps the count (demo-worker/worker.mjs), elsewhere nothing answers
+  if (!said.some(x => x.look === st.label)) {
+    said.push({ look: st.label, at: new Date().toISOString() });
+    store.set('reskin.proInterest', said);
+    fetch('api/pro-interest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ look: st.label }) }).catch(() => {});
+  }
   toast('Thanks. That tells us to build more expert looks.', 3500);
 }
 function toast(msg, ms = 2200) { return pushToast({ text: msg, ms }); }

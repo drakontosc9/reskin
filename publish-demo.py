@@ -54,10 +54,14 @@ def publish(folder, commit, check):
     found = glob.glob(os.path.join(os.environ["LOCALAPPDATA"], "npm-cache/_npx/*/node_modules/wrangler/bin/wrangler.js"))
     if not found:
         sys.exit("Wrangler isn't here yet. Run this once, then try again:  npx wrangler@4.163.0 --version")
-    # its own settings, outside this project, so nothing here (like the link reader's) is picked up. No code: only files
+    # its own settings, outside this project, so nothing here (like the link reader's) is picked up. The site's files,
+    # plus demo-worker/worker.mjs: one small counter for "I'd pay for this" (/api/pro-interest), kept in its own KV store
     config = folder.parent / "wrangler.json"
     config.write_text(json.dumps({"name": NAME, "compatibility_date": "2026-11-01", "workers_dev": True, "preview_urls": False,
-                                  "assets": {"directory": folder.name}}), encoding="utf-8")
+                                  "main": str(HERE / "demo-worker" / "worker.mjs"),
+                                  "assets": {"directory": folder.name, "binding": "ASSETS", "run_worker_first": ["/api/*"]},
+                                  "kv_namespaces": [{"binding": "CLICKS", "id": "dee014cc96984f7296b7bf07035cb542"}],
+                                  "ratelimits": [{"name": "LIMIT", "namespace_id": "1002", "simple": {"limit": 20, "period": 60}}]}), encoding="utf-8")
     subprocess.run(["node", found[0], "deploy", f"--config={config}", f"--message=Demo {commit}"] + (["--dry-run"] if check else []),
                    cwd=folder.parent, check=True, env={**os.environ, "WRANGLER_SEND_METRICS": "false"})
 
