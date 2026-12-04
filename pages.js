@@ -48,7 +48,7 @@ function pageModel(p = B.project, opts = {}) {
   const id = curPageId(p), rec = pageRec(id, p), pages = pagesOf(p);
   const m = id !== HOME && rec && rec.model
     ? { ...home, title: `${rec.name}${home.brand ? ' · ' + home.brand : ''}`, hero: structuredClone(rec.model.hero), sections: structuredClone(rec.model.sections) }
-    : { ...home };
+    : { ...home, sections: home.sections.concat(structuredClone(p.homeSecs || [])) };   // sections you added from the gallery (gallery.js)
   if (pages.length < 2) return m;
   const link = pg => opts.files ? pageFile(pg) : '#rk-page-' + pg.id;
   const toHome = h => (opts.files && id !== HOME && /^#./.test(h || '') ? 'index.html' + h : h);   // your home page's own sections

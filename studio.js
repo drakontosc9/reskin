@@ -1464,9 +1464,9 @@ function __rkStudio(EDITS, MODE, IC) {
   function setSec(d) {
     SEC = d;
     if (d) {
-      sb.innerHTML = '<b></b>' + secBtn('up', IC.up, 'Move this section up', d.first) + secBtn('down', IC.down, 'Move this section down', d.last) + secBtn('hide', IC.hide, 'Hide this section');
+      sb.innerHTML = '<b></b>' + secBtn('up', IC.up, 'Move this section up', d.first) + secBtn('down', IC.down, 'Move this section down', d.last) + secBtn('hide', IC.hide, 'Hide this section') + (IC.set ? secBtn('set', IC.set + ' Settings', 'Section settings: words, colours, spacing, motion') : '');
       sb.querySelector('b').textContent = d.name;
-      sa.innerHTML = '<button type="button" data-s="add">' + (IC.plus || '+') + ' Add below</button>';
+      sa.innerHTML = '<button type="button" data-s="add" title="Add a section below this one">' + (IC.plus || '+') + ' Add section below</button>';
       var el = root(d.id); if (el && d.scroll) goTo(el);
     }
     placeSec();
@@ -1813,7 +1813,7 @@ function studioScript(p, mode, pick) {
   });
   if (mode === 'edit') S.edits = edits;   // an update to the stage needs them on their own too
   if (!edits.length && mode !== 'edit') return '';
-  const icons = mode === 'edit' ? { move: ic('move'), size: ic('unfold-vertical'), place: ic('layout-grid'), swap: ic('arrow-left-right'), remove: ic('x'), up: ic('arrow-up'), down: ic('arrow-down'), hide: ic('eye-off'), plus: ic('plus') } : {};
+  const icons = mode === 'edit' ? { move: ic('move'), size: ic('unfold-vertical'), place: ic('layout-grid'), swap: ic('arrow-left-right'), remove: ic('x'), up: ic('arrow-up'), down: ic('arrow-down'), hide: ic('eye-off'), plus: ic('plus'), ...(typeof renderInsp === 'function' ? { set: ic('sliders-horizontal') } : {}) } : {};   // Settings: only where section settings exist
   return `<script>${mode === 'edit' && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkStudio})(${jsonForScript(edits)}, ${JSON.stringify(mode)}, ${jsonForScript(icons)});<\/script>`;
 }
 // "make all my buttons look like this one"
@@ -2762,7 +2762,7 @@ function renderCode(box) {
 
 /* ---- undo and redo: every saved change to the page, newest last ---- */
 const HIST = { id: null, list: [], at: -1, busy: false, look: false };
-const HIST_KEYS = ['style', 'pages', 'pageId', 'blocks', 'edits', 'btnCss', 'btnFrom', 'hideNav', 'hideFooter'];
+const HIST_KEYS = ['style', 'pages', 'pageId', 'blocks', 'edits', 'btnCss', 'btnFrom', 'hideNav', 'hideFooter', 'homeSecs'];
 function histNote() {
   const p = B.project, look = HIST.look; HIST.look = false;
   if (!p || B.away || HIST.busy) return;
@@ -2800,7 +2800,11 @@ function secSketch(kind) {
   const r = (x, y, w, h, o = .5, rx = 1.5) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" opacity="${o}"/>`, lines = (x, y, w) => r(x, y, w, 4, .8) + r(x, y + 8, w * .8, 3, .35) + r(x, y + 14, w * .6, 3, .35);
   const art = { hero: lines(34, 8, 52) + r(48, 30, 24, 6, 1, 3), cards: [8, 45, 82].map(x => r(x, 8, 30, 28, .2, 3) + r(x + 5, 14, 14, 4, .9) + r(x + 5, 22, 20, 3)).join(''),
     list: [8, 19, 30].map(y => r(22, y, 5, 5, 1, 2.5) + r(32, y + 1, 66, 3)).join(''), quote: r(22, 10, 76, 5, .8) + r(32, 19, 56, 5, .8) + r(46, 32, 28, 3, .35), cta: r(12, 7, 96, 30, .2, 4) + r(36, 14, 48, 4, .9) + r(48, 25, 24, 6, 1, 3),
-    gallery: [8, 45, 82].map(x => r(x, 8, 30, 28, .4, 3)).join(''), text: lines(20, 10, 80), comp: r(30, 7, 60, 30, .2, 4) + r(52, 17, 16, 10, 1, 3) }[kind];
+    gallery: [8, 45, 82].map(x => r(x, 8, 30, 28, .4, 3)).join(''),
+    steps: [10, 47, 84].map((x, i) => r(x + 9, 8, 8, 8, 1, 4) + (i < 2 ? r(x + 20, 11.5, 22, 1, .35) : '') + r(x, 22, 26, 4, .8) + r(x + 3, 30, 20, 3, .35)).join(''),
+    pricing: [8, 45, 82].map((x, i) => r(x, i === 1 ? 4 : 8, 30, i === 1 ? 36 : 30, i === 1 ? .35 : .2, 3) + r(x + 5, i === 1 ? 10 : 14, 12, 3, .8) + r(x + 5, i === 1 ? 17 : 20, 18, 5, .9) + r(x + 5, i === 1 ? 31 : 30, 20, 4, 1, 2)).join(''),
+    faq: [7, 19, 31].map(y => r(16, y, 88, 8, .2, 2) + r(20, y + 2.5, 50, 3, .8) + r(96, y + 2.5, 4, 3, .6)).join(''),
+    form: r(34, 4, 52, 4, .8) + [12, 21].map(y => r(30, y, 60, 6, .2, 2)).join('') + r(30, 31, 24, 7, 1, 3), text: lines(20, 10, 80), comp: r(30, 7, 60, 30, .2, 4) + r(52, 17, 16, 10, 1, 3) }[kind];
   return `<svg class="sec-art" viewBox="0 0 120 44" fill="currentColor" aria-hidden="true">${art}</svg>`;
 }
 function secKind(b, m) {
@@ -2918,8 +2922,10 @@ function showSec() {
 function secDo(id, what) {
   const all = B.project.blocks, b = id && blockById(id), i = all.indexOf(b); if (!b) return toast('Show a section first, then add one below it');
   if (what === 'pick') { if (b.hidden) return toast(`“${b.label}” is hidden. Show it first.`); pickSec(id, true); return wsPanel(false); }
+  if (what === 'set') { if (b.hidden || typeof renderInsp !== 'function') return; pickSec(id, true); wsPanel(false); S.insp = id; return renderInsp(); }
   if (what === 'add') {
     if (b.hidden) return toast(`“${b.label}” is hidden. Show it first.`);
+    if (typeof openGallery === 'function') return openGallery({ scope: id, pos: 'after' });   // gallery.js
     S.swapFor = null; S.addAt = { scope: id, pos: 'after' };
     if (S.look !== 'edit') S.look = 'edit';
     return renderEditorWs();
