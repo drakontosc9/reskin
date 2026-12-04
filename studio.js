@@ -1831,6 +1831,7 @@ function btnCssFrom(b) {
 // your page in the middle, components on the left, questions on the right, styles in a filmstrip below
 function renderStudio() {
   const box = $('studioView');
+  if (typeof atTool === 'function' && !atTool()) return parkStudio();   // the landing page is in front: it's drawn when you get to it (land.js)
   if (!state.model) { box.innerHTML = '<div class="bx-panel bx-empty">Paste your site on the Explore tab first.</div>'; return; }
   ensureProject(); projectEdits();
   $('banner').innerHTML = store.get('reskin.guided', false) ? '' : `<div class="st-guide" role="note"><b>How it works</b><ol>
@@ -1859,6 +1860,13 @@ function renderStudio() {
   renderEditorWs();
   renderFilm();
   if (typeof wearStyle === 'function') wearStyle(B.project.style);
+}
+// Studio not on screen (another view, or the landing page in front of it): take its pages out, or they keep running
+// in the background (the stage and a dozen style thumbnails, each a whole page). Your work is saved; it's all drawn again on return.
+function parkStudio() {
+  const box = $('studioView'); if (!box || !box.firstChild) return;
+  if (CARRY.id) carryCancel();
+  box.replaceChildren(); S.live = null; S.stageKey = null; S.html = null;
 }
 const goWs = ws => { if (ws === 'component') return setView('library'); if (state.view !== 'studio') setView('studio'); else renderStudio(); };
 

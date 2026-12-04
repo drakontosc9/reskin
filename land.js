@@ -10,6 +10,9 @@ const atTool = () => location.hash === '#start';
 function showStart() {
   const was = document.documentElement.classList.contains('at-tool');
   document.documentElement.classList.toggle('at-tool', atTool());
+  // the tool's pages only run while the tool is in front (studio.js)
+  if (!atTool() && typeof parkStudio === 'function') parkStudio();
+  else if (atTool() && state.view === 'studio' && state.model && !$('wsSide') && typeof renderStudio === 'function') renderStudio();
   if (was !== atTool() && state.view === 'all') { scrollTo(0, 0); if (atTool()) $('src').focus({ preventScroll: true }); }
 }
 addEventListener('popstate', showStart);   // links to #start too
