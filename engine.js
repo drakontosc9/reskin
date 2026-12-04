@@ -2777,13 +2777,66 @@ async function filesFromDrop(dt) {
   for (const e of entries) await walk(e);
   return out;
 }
+// A saved page comes as the page plus its "<name>_files" folder (Chrome/Edge), "<name>_data" or "<name>-Dateien" (other
+// browsers): dropped together, picked as a folder, or zipped. The page is the shallowest .htm/.html that isn't inside
+// one of those folders (they can hold .htm files of their own: embedded frames), best of all one whose folder came too.
+const ASSET_DIR = /(_files|_data|-dateien|-fichiers|_archivos|-bestanden)$/i;
 function splitFiles(files) {
-  const depth = f => (f._path || f.name).split('/').length;
-  const mains = files.filter(f => CODE_EXT.test(f.name) && !/\.js$/i.test(f.name) || /\.(tsx|jsx)$/i.test(f.name)).sort((a, b) => depth(a) - depth(b));
-  const main = mains[0] || files.find(f => /\.js$/i.test(f.name) && depth(f) <= 2);
+  const pathOf = f => f._path || f.webkitRelativePath || f.name;
+  const dirs = f => pathOf(f).replace(/^\/+/, '').split('/').slice(0, -1);
+  const depth = f => dirs(f).length;
+  const stem = f => f.name.replace(/\.[^.]+$/, '').toLowerCase();
+  const folders = new Set(files.flatMap(f => dirs(f).map(d => d.toLowerCase())));
+  const inAssets = f => dirs(f).some(d => ASSET_DIR.test(d));
+  const hasFolder = f => [...folders].some(d => ASSET_DIR.test(d) && d.replace(ASSET_DIR, '') === stem(f));
+  const rank = f => (inAssets(f) ? 100 : 0) + (hasFolder(f) ? 0 : 10) + depth(f);
+  const mains = files.filter(f => CODE_EXT.test(f.name) && !/\.js$/i.test(f.name) || /\.(tsx|jsx)$/i.test(f.name)).sort((a, b) => rank(a) - rank(b));
+  const top = Math.min(...files.map(depth));
+  // only pages inside a _files folder: that's the folder on its own, not a page
+  const main = mains[0] && !inAssets(mains[0]) ? mains[0] : mains.length ? undefined : files.find(f => /\.js$/i.test(f.name) && depth(f) <= top);
   const assets = new Map();
   files.forEach(f => { if (f !== main) assets.set(f.name.toLowerCase(), f); });
   return { main, assets };
+}
+// Files from a picker or a drop, ready for splitFiles: a folder's files keep their path, and a .zip is opened.
+async function pageFiles(list) {
+  const out = [];
+  for (const f of list) {
+    if (/\.zip$/i.test(f.name) || f.type === 'application/zip' || f.type === 'application/x-zip-compressed') {
+      try { out.push(...await unzip(f)); } catch (e) { console.warn('Reskin: could not open', f.name, e); out.push(f); }
+    } else { if (!f._path && f.webkitRelativePath) f._path = '/' + f.webkitRelativePath; out.push(f); }
+  }
+  return out;
+}
+// A .zip's files, with the browser's own inflate (DecompressionStream). Stored and deflated entries; no encryption, no zip64.
+async function unzip(zip) {
+  const buf = new Uint8Array(await zip.arrayBuffer()), v = new DataView(buf.buffer);
+  let end = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  if (end < 0) throw new Error('not a zip');
+  const count = v.getUint16(end + 10, true), out = [];
+  let at = v.getUint32(end + 16, true);
+  const dec = new TextDecoder();
+  for (let n = 0; n < count && v.getUint32(at, true) === 0x02014b50; n++) {
+    const flags = v.getUint16(at + 8, true), method = v.getUint16(at + 10, true), size = v.getUint32(at + 20, true);
+    const nameLen = v.getUint16(at + 28, true), extra = v.getUint16(at + 30, true), note = v.getUint16(at + 32, true), local = v.getUint32(at + 42, true);
+    const name = dec.decode(buf.subarray(at + 46, at + 46 + nameLen));
+    at += 46 + nameLen + extra + note;
+    if (name.endsWith('/') || /(^|\/)(__MACOSX|\.DS_Store)/.test(name) || flags & 1) continue;
+    const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true), raw = buf.subarray(start, start + size);
+    let data;
+    if (method === 0) data = raw;
+    else if (method === 8) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else continue;
+    const f = new File([data], name.split('/').pop()); f._path = '/' + name; out.push(f);
+  }
+  return out;
+}
+// A folder picker (Chrome, Edge, Firefox and Safari all support webkitdirectory): calls back with the folder's files.
+function pickFolder(cb) {
+  const i = document.createElement('input'); i.type = 'file'; i.webkitdirectory = true; i.multiple = true;
+  i.onchange = () => { const fs = [...i.files]; if (fs.length) cb(fs); };
+  i.click();
 }
 const readDataUrl = f => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = () => r(null); fr.readAsDataURL(f); });
 

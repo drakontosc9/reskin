@@ -2035,7 +2035,7 @@ function templateDialog() {
   q('form').onsubmit = e => { e.preventDefault(); const v = q('#tiIn').value.trim(); if (onlyLink(v)) use(newDesign(v)); else say('Paste a link, like example.com.'); };
   q('#tiUp').onclick = () => q('#tiFile').click();
   q('#tiFile').onchange = async e => {
-    const { main, assets } = splitFiles([...e.target.files]); e.target.value = '';
+    const fs = [...e.target.files]; e.target.value = ''; const { main, assets } = splitFiles(await pageFiles(fs));
     if (main) use(newDesign(await main.text(), main.name, assets)); else say('Choose an .html, .htm, .tsx or .jsx file.');
   };
   q('#tiNo').onclick = () => d.close();

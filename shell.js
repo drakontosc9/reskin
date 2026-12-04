@@ -951,7 +951,7 @@ function pickTemplateFiles() {
   toast('Pick the saved page — and its _files folder contents too, so images load', 4000);
 }
 async function openGrab(files) {
-  const { main, assets } = splitFiles(files);
+  const { main, assets } = splitFiles(await pageFiles(files));
   if (!main || !/\.html?$/i.test(main.name)) { toast('Choose a saved page (.htm / .html)'); return; }
   busy('Opening the page…');
   let html;

@@ -191,8 +191,9 @@ function renderTargetCard() {
   $('tClear').hidden = !t;
   if (!t) {
     body.innerHTML = `<form class="t-link" id="tLinkForm"><input id="tLink" placeholder="Paste a template’s or site’s link" aria-label="Link of the design to copy" autocomplete="off" spellcheck="false" inputmode="url"><button class="ghost" type="submit">Use it</button></form>
-      <div class="drop" id="tDrop"><b>Or drop a design here</b><span>A saved page (.htm / .html with its _files folder) or a React component (.tsx / .jsx)</span><div class="exts"><span class="kind">htm</span><span class="kind">html</span><span class="kind">tsx</span><span class="kind">jsx</span></div></div>`;
-    $('tDrop').onclick = () => $('tfile').click();
+      <div class="drop" id="tDrop"><b>Or drop a design here</b><span>A saved page with its _files folder (drop both, or a .zip of them), or a React component (.tsx / .jsx)</span><div class="exts"><span class="kind">htm</span><span class="kind">html</span><span class="kind">zip</span><span class="kind">tsx</span><span class="kind">jsx</span></div><button type="button" class="ghost" id="tFolder">Choose a folder</button></div>`;
+    $('tDrop').onclick = e => { if (!e.target.closest('#tFolder')) $('tfile').click(); };
+    $('tFolder').onclick = () => pickFolder(useTargetFiles);
     $('tLinkForm').onsubmit = e => {
       e.preventDefault(); const v = $('tLink').value.trim();
       if (onlyLink(v)) useDesign(newDesign(v)); else { toast('Paste a link, like example.com'); $('tLink').focus(); }
@@ -210,7 +211,7 @@ function renderTargetCard() {
     return;
   }
   const status = t.error ? `<div class="warn err">${esc(t.error)}</div>` : '';
-  const miss = t.missing && t.missing.length ? `<div class="warn">${missingNote(t.missing)}</div>` : '';
+  const miss = t.missing && t.missing.length && !t.link ? `<div class="warn">${missingNote(t.missing)} <button type="button" class="ghost" id="tAddFolder">Add its folder</button></div>` : '';
   const from = t.guessed && !(t.missing && t.missing.length) ? `<div class="warn">Its CSS and images load from <b>${esc(t.guessed)}</b>, the address the page gives for itself. If it looks wrong, drop the page together with its folder.</div>` : '';
   const sizeKb = Math.round(t.text.length / 1024);
   const sw = t.tokens ? `<div class="sw">${swatches(t.tokens)}</div>` : '';
@@ -218,6 +219,7 @@ function renderTargetCard() {
     <div class="nm"><b>${esc(t.name)}</b><span>${t.link ? 'From its link' : sizeKb + ' KB'}${t.assets.size ? ` · ${t.assets.size} linked files` : ''}${t.tokens ? ' · design sampled ✓' : ' · will be sampled when you generate'}</span></div>${sw}</div>
     ${status}${miss}${from}<div class="tprev" id="tPrev">${t.viewHtml ? '' : '<div class="ph">Preview appears after sampling</div>'}</div>`;
   if (t.viewHtml) mountScaled($('tPrev'), t.viewHtml);
+  if ($('tAddFolder')) $('tAddFolder').onclick = () => pickFolder(addTargetAssets);
 }
 function swatches(T) {
   return [T.bg, T.surface, T.accent, T.text].filter(Boolean).map(c => `<i style="background:${Cx.css(c)}"></i>`).join('');
@@ -1184,7 +1186,7 @@ $('device').onclick = e => {
 
 /* ---- inputs: upload, paste, drag & drop ---- */
 async function useSourceFiles(files) {
-  const { main, assets } = splitFiles(files);
+  const { main, assets } = splitFiles(await pageFiles(files));
   if (!main) { toast('Drop an .html, .htm, .tsx or .jsx file'); return; }
   $('src').value = await main.text();
   state.srcName = main.name; state.srcAssets = assets; state.srcKey = null;
@@ -1195,9 +1197,25 @@ async function useSourceFiles(files) {
   info.style.cssText = 'color:var(--ink);background:#f3f7ee;border-color:#d6e6c6';
 }
 async function useTargetFiles(files) {
+  files = await pageFiles(files);
   const { main, assets } = splitFiles(files);
-  if (!main) { toast('Drop an .html, .htm, .tsx or .jsx file'); return; }
+  const t = state.tgt;
+  // just the _files folder (or its pictures and CSS), after the page: they belong to the page that's already here
+  if (!main && t && !t.link && !t.pasting && t.kind !== 'kit') return addTargetAssets(files);
+  if (!main) { toast('Drop an .html, .htm, .tsx or .jsx file, or a .zip of a saved page'); return; }
   await useDesign(newDesign(await main.text(), main.name, assets));
+}
+async function addTargetAssets(files) {
+  const t = state.tgt; if (!t) return;
+  files = await pageFiles(files);
+  files.forEach(f => t.assets.set(f.name.toLowerCase(), f));
+  const was = (t.missing || []).length;
+  Object.assign(t, { tokens: null, viewHtml: null, liveBase: null, missing: null, error: null });
+  busy('Reading the page with its files…');
+  try { await loadTarget(t); } finally { busy(null); }
+  const left = (t.missing || []).length;
+  toast(left ? `Added ${files.length} file${files.length > 1 ? 's' : ''}. ${left} of ${was} linked files are still missing.` : `Added ${files.length} file${files.length > 1 ? 's' : ''}: all its linked files load now.`, 4000);
+  if (state.model && t.tokens && state.mood === 'target') { await measureSource(); state.styles = batch(12, 'target', true); state.varOf = null; setView('studio'); }
 }
 async function useDesign(t) {
   setTarget(t);
