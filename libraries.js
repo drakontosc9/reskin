@@ -302,8 +302,9 @@ async function componentFromLibrary(url, say = () => {}) {
     return [{ ...mine, url: url.href }];
   }
   // what a search for it would find in the library's own list
-  const q = slug.replace(/[-_]+/g, ' '), hits = q && lib.items.filter(i => (i.t + ' ' + itemGroup(i)).toLowerCase().includes(q));
-  LIBS.found.set(linkKey(url.href), { lib, q: (exact.length || near.length || (hits && hits.length)) ? q : '' });
+  const finds = q => q && lib.items.some(i => (i.t + ' ' + itemGroup(i)).toLowerCase().includes(q));
+  const q = [slug.replace(/[-_]+/g, ' '), slug.replace(/[-_]+/g, ' ').replace(/s$/, '')].find(finds) || '';   // "charts" finds "Bar Chart"
+  LIBS.found.set(linkKey(url.href), { lib, q });
   return null;
 }
 
