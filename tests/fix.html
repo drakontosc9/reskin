@@ -15,7 +15,7 @@ async function page(body, w = 800) {
   document.body.appendChild(f); await new Promise(r => f.onload = r);
   const d = f.contentDocument, all = () => [...d.querySelectorAll('body *')];
   const sent = [], fx = f.contentWindow.__rkFix({ addr: el => ({ n: all().indexOf(el) }), find: a => all()[a.n], area: () => d.querySelector('section'), post: m => sent.push(m) });
-  return { f, d, fx, $: s => d.querySelector(s), scan: () => fx.scan(d.body).map(i => [i.k, i.el.id || i.el.tagName]), done: () => f.remove(), all,
+  return { f, d, fx, sent, $: s => d.querySelector(s), scan: () => fx.scan(d.body).map(i => [i.k, i.el.id || i.el.tagName]), done: () => f.remove(), all,
     use: c => c.set.forEach(s => { const el = all()[s.addr.n]; Object.entries(s.style).forEach(([k, v]) => el.style.setProperty(k, v, 'important')); }) };
 }
 async function test(name, fn) {
@@ -78,6 +78,26 @@ async function fixes(kind, html, w) {
     go('near-in'); same(parseFloat(p.f.contentWindow.getComputedStyle(el).paddingTop) > 4, true);
     go('near-y'); const gap = p.$('p').getBoundingClientRect().top - box().bottom; same(gap > 16, true);
     go('lines'); same(parseFloat(p.f.contentWindow.getComputedStyle(el).lineHeight) > 26, true);
+    p.done();
+  });
+  await test('several things picked together are fixed together', async () => {
+    const p = await page('<section><button id="a" style="width:90px;height:34px;white-space:nowrap;border:1px solid;padding:0 4px">Start with the first class</button><p>Between</p><button id="b" style="width:80px;height:34px;white-space:nowrap;border:1px solid;padding:0 4px">Book a call with us today</button></section>');
+    const before = p.d.body.innerHTML, at = id => ({ n: p.all().indexOf(p.$(id)) });
+    same(p.scan().filter(i => i[0] === 'spill').map(i => i[1]).sort(), ['a', 'b']);
+    p.fx.on({ n: 1, op: 'solve', ats: [at('#a'), at('#b')], kinds: ['off', 'cut', 'spill'] });
+    const r = JSON.parse(JSON.stringify(p.sent.pop().rkFixed));
+    same([p.d.body.innerHTML === before, r.fixes.length > 0, r.missed], [true, true, []]);
+    p.use(r.fixes[0]); same(p.scan(), []); p.done();
+  });
+  await test('Shift-click adds to what’s picked, and clicking one again takes it out', async () => {
+    const p = await page('<section><h2 id="a">One</h2><p id="b">Two</p><p id="c">Three</p></section>');
+    const click = (id, shift) => p.$(id).dispatchEvent(new p.f.contentWindow.MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: !!shift }));
+    const names = () => (p.sent.filter(m => 'rkFixSel' in m).pop().rkFixSel.group || []).map(g => g.label);
+    p.fx.on({ op: 'pick' }); click('#a', true); click('#b', true); same(names(), ['One', 'Two']);
+    click('#c'); same(names(), ['Three']);
+    p.fx.on({ op: 'pick', add: true }); click('#a'); same(names(), ['Three', 'One']);
+    p.fx.on({ op: 'pick', add: true }); click('#b'); p.fx.on({ op: 'pick', add: true }); click('#a'); same(names(), ['Three', 'Two']);
+    p.fx.on({ n: 2, op: 'drop', at: { n: p.all().indexOf(p.$('#b')) } }); same(p.sent.pop().rkFixed.sel.group.map(g => g.label), ['Three']);
     p.done();
   });
   document.title = results.some(r => r.err) ? 'Failed' : 'All passed';

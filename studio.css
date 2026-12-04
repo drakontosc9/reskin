@@ -651,3 +651,7 @@ body.sec-moving,body.sec-moving *{cursor:grabbing!important;user-select:none}
 .signin:is(.lb-dlg,.wire) .si-err{color:var(--ink)!important}
 #stRecent .st-chips{padding-top:4px}
 #stRecent:not(:empty){border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:8px}
+.fx-group{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px}
+.fx-group li{display:flex;align-items:center;gap:6px;padding:2px 2px 2px 11px;border-radius:9px}
+.fx-group li:hover{background:var(--chip)}
+.fx-group span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

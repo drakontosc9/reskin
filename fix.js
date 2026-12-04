@@ -211,6 +211,25 @@ function __rkFix(H) {
     // a problem: the fix that moves the least. Something you asked for: the first that works.
     return (/^(off|cut|spill|over|line)$/.test(k) ? good.sort(function (a, b) { return cost(a) - cost(b); }) : good).slice(0, 5);
   }
+  // several things at once: each one's fix is kept on while the next is worked out, so they're measured together.
+  // Option j is every element's j-th way (or its best). missed: what couldn't be fixed without making something worse
+  function solveAll(els, q) {
+    var per = [], done = [], held = [], missed = [], found = null;
+    els.forEach(function (el) {
+      var i = q.kinds ? near(el, q.kinds) : null, t = q.kinds ? i && i.el : el;
+      if (q.kinds && !i) return;   // not there, or a fix for one before it already took care of it
+      if (!found && i) found = plain(i);
+      if (done.indexOf(t) >= 0) return; done.push(t);
+      var f = solve(t, q.kinds ? i.k : q.k);
+      if (!f.length) { missed.push(label(el)); return; }
+      per.push(f);
+      f[0].set.forEach(function (x) { var e = H.find(x.addr); if (!e) return; held.push([e, e.getAttribute('style')]); Object.keys(x.style).forEach(function (p) { e.style.setProperty(p, x.style[p], 'important'); }); });
+    });
+    held.reverse().forEach(function (u) { if (u[1] === null) u[0].removeAttribute('style'); else u[0].setAttribute('style', u[1]); });
+    var most = Math.min(5, Math.max.apply(null, per.map(function (f) { return f.length; }).concat([0]))), fixes = [];
+    for (var j = 0; j < most; j++) fixes.push({ set: [].concat.apply([], per.map(function (f) { return (f[j] || f[0]).set; })) });
+    return { found: found, fixes: fixes, missed: missed };
+  }
   // the problem you mean: in what you picked, in something inside it, or in a box around it
   function near(el, kinds) {
     var list = scan(area(el)).filter(function (i) { return kinds.indexOf(i.k) >= 0; });
@@ -220,44 +239,68 @@ function __rkFix(H) {
   var NAMES = { A: 'Link', BUTTON: 'Button', IMG: 'Picture', UL: 'List', OL: 'List', LI: 'List item', SECTION: 'Section', ARTICLE: 'Card', NAV: 'Menu', HEADER: 'Header', FOOTER: 'Footer', P: 'Text', SPAN: 'Text', FORM: 'Form', INPUT: 'Field' };
   function label(el) { var t = txt(el); return t && t.length <= 60 ? t.slice(0, 40) : (el.getAttribute('aria-label') || el.getAttribute('alt') || NAMES[el.tagName] || (/^H\d$/.test(el.tagName) ? t.slice(0, 40) : 'Box') + (t ? ' · ' + t.slice(0, 20) + '…' : '')).slice(0, 48); }
 
-  // ---- picking an element, and answering the app
-  var SEL = null, LAST = null, PICK = false, down = [], box = null;
-  function mark(el) {
-    if (!box) { box = D.createElement('div'); box.setAttribute('data-rk-ui', ''); box.style.cssText = 'position:fixed;z-index:2147483001;pointer-events:none;border:2px solid #e5484d;border-radius:4px;background:rgba(229,72,77,.1);box-sizing:border-box;display:none'; D.body.appendChild(box); }
-    if (!el || !el.isConnected) { box.style.display = 'none'; return; }
-    var r = el.getBoundingClientRect(); box.style.display = 'block'; box.style.left = r.left - 2 + 'px'; box.style.top = r.top - 2 + 'px'; box.style.width = r.width + 4 + 'px'; box.style.height = r.height + 4 + 'px';
+  // ---- picking elements (one, or several: Shift-click, or "Add"), and answering the app
+  var GROUP = [], HOVER = null, LAST = null, PICK = false, down = [], boxes = [];
+  function draw() {
+    var els = GROUP.filter(function (e) { return e.isConnected; }), hov = HOVER && HOVER.isConnected && els.indexOf(HOVER) < 0;
+    if (hov) els = els.concat([HOVER]);
+    els.forEach(function (el, i) {
+      var b = boxes[i];
+      if (!b) { b = boxes[i] = D.createElement('div'); b.setAttribute('data-rk-ui', ''); b.style.cssText = 'position:fixed;z-index:2147483001;pointer-events:none;border:2px solid #e5484d;border-radius:4px;background:rgba(229,72,77,.1);box-sizing:border-box;display:none'; }
+      if (!b.isConnected) D.body.appendChild(b);
+      var r = el.getBoundingClientRect(); b.style.display = 'block'; b.style.borderStyle = hov && el === HOVER ? 'dashed' : 'solid';
+      b.style.left = r.left - 2 + 'px'; b.style.top = r.top - 2 + 'px'; b.style.width = r.width + 4 + 'px'; b.style.height = r.height + 4 + 'px';
+    });
+    for (var i = els.length; i < boxes.length; i++) boxes[i].style.display = 'none';
   }
-  addEventListener('scroll', function () { if (SEL) mark(SEL); }, { passive: true, capture: true }); addEventListener('resize', function () { if (SEL) mark(SEL); });
+  function mark(el) { HOVER = el; draw(); }
+  addEventListener('scroll', function () { if (GROUP.length || HOVER) draw(); }, { passive: true, capture: true }); addEventListener('resize', function () { if (GROUP.length || HOVER) draw(); });
   function real(el) { for (; el && el.nodeType === 1 && el !== D.body && el !== D.documentElement; el = el.parentElement) { if (el.hasAttribute('data-rk-ui')) return null; if (el.namespaceURI === 'http://www.w3.org/1999/xhtml' && !SKIP.test(el.tagName) && !el.closest('.rk-e') && H.addr(el)) return el; } return null; }
-  function about(el) {
-    if (!el) return null;
-    var list = scan(area(el)).filter(function (i) { return i.el === el || el.contains(i.el); }).slice(0, 4).map(plain);
-    var up = el.parentElement && real(el.parentElement);
-    return { addr: H.addr(el), label: label(el), issues: list, up: !!up && up !== el, down: down.length > 0 || !!first(el), w: innerWidth };
+  function about() {
+    var g = GROUP = GROUP.filter(function (e) { return e.isConnected; }); if (!g.length) return null;
+    var el = g[0], list = [], scans = [];
+    g.forEach(function (x) {
+      var a = area(x), s = scans.filter(function (o) { return o[0] === a; })[0]; if (!s) scans.push(s = [a, scan(a)]);
+      s[1].forEach(function (i) { if ((i.el === x || x.contains(i.el)) && !list.some(function (o) { return o.el === i.el && o.k === i.k; })) list.push(i); });
+    });
+    var up = el.parentElement && real(el.parentElement), one = g.length === 1;
+    return { addr: H.addr(el), label: one ? label(el) : g.length + ' elements', issues: list.slice(0, one ? 4 : 6).map(plain), up: one && !!up && up !== el, down: one && (down.length > 0 || !!first(el)), w: innerWidth,
+      group: g.map(function (x) { return { addr: H.addr(x), label: label(x) }; }) };
   }
   function first(el) { return Array.prototype.filter.call(el.children, function (k) { return seen(k) && real(k) === k; })[0] || null; }
   function plain(i) { return { k: i.k, px: i.px, say: i.say, addr: H.addr(i.el), label: label(i.el) }; }
-  function choose(el) { SEL = el; mark(el); return about(el); }
-  function stop() { PICK = false; D.documentElement.style.removeProperty('cursor'); }
+  function choose(el) { GROUP = el ? [el] : []; HOVER = null; draw(); return about(); }
+  function stop() { PICK = false; HOVER = null; D.documentElement.style.removeProperty('cursor'); draw(); }
   addEventListener('contextmenu', function (e) { LAST = real(e.target); }, true);
   addEventListener('mousemove', function (e) { if (PICK) { var el = real(e.target); mark(el); if (el) H.post({ rkFixHover: true }); } }, true);
   D.addEventListener('mouseleave', function () { if (PICK) mark(null); });
   ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'dblclick'].forEach(function (t) { addEventListener(t, function (e) { if (PICK && real(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); });
   addEventListener('click', function (e) {
     if (!PICK) return; var el = real(e.target); if (!el) return;
-    e.preventDefault(); e.stopImmediatePropagation(); stop(); down = [];
-    H.post({ rkFixSel: choose(el) });
+    e.preventDefault(); e.stopImmediatePropagation(); down = [];
+    var keys = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (PICK === 'add' || keys) {   // in or out of the group; with Shift you can go on picking
+      var at = GROUP.indexOf(el);
+      if (at < 0) GROUP.push(el); else if (GROUP.length > 1) GROUP.splice(at, 1);
+      if (PICK !== 'add') { HOVER = null; draw(); var a = about(); a.more = true; return H.post({ rkFixSel: a }); }
+    } else GROUP = [el];
+    stop(); H.post({ rkFixSel: about() });
   }, true);
-  addEventListener('keydown', function (e) { if (e.key === 'Escape' && (PICK || SEL)) { stop(); SEL = null; mark(null); H.post({ rkFixSel: null }); } }, true);
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && (PICK || GROUP.length)) { stop(); GROUP = []; draw(); H.post({ rkFixSel: null }); } }, true);
   function on(q) {
-    var el = q.at ? H.find(q.at) : SEL, r = { n: q.n };
-    if (q.op === 'pick') { PICK = true; SEL = null; mark(null); D.documentElement.style.setProperty('cursor', 'crosshair', 'important'); return; }
-    if (q.op === 'clear') { stop(); SEL = null; mark(null); return; }
+    var el = q.at ? H.find(q.at) : GROUP[0], r = { n: q.n };
+    if (q.op === 'pick') { PICK = q.add ? 'add' : true; if (!q.add) GROUP = []; HOVER = null; draw(); D.documentElement.style.setProperty('cursor', 'crosshair', 'important'); return; }
+    if (PICK) stop();
+    if (q.op === 'clear') { GROUP = []; draw(); return; }
+    if (q.op === 'group') r.sel = about();
+    else if (q.op === 'drop') { var at = GROUP.indexOf(el); if (at >= 0 && GROUP.length > 1) GROUP.splice(at, 1); draw(); r.sel = about(); }
     if (q.op === 'last') { down = []; r.sel = choose(LAST && LAST.isConnected ? LAST : null); }
-    else if (q.op === 'show') { r.sel = choose(el); if (el && q.scroll) { var b = el.getBoundingClientRect(); scrollTo({ top: Math.max(0, b.top + scrollY - (innerHeight - b.height) / 2), behavior: 'instant' }); mark(el); } }
+    else if (q.op === 'show') { r.sel = choose(el); if (el && q.scroll) { var b = el.getBoundingClientRect(); scrollTo({ top: Math.max(0, b.top + scrollY - (innerHeight - b.height) / 2), behavior: 'instant' }); draw(); } }
     else if (q.op === 'up') { var u = el && el.parentElement && real(el.parentElement); if (u) down.push(el); r.sel = choose(u || el); }
     else if (q.op === 'down') { var d = down.pop(); r.sel = choose(d && d.isConnected ? d : (el && first(el)) || el); }
-    else if (q.op === 'solve') {   // q.kinds: problems to look for around it · q.k: something you asked for
+    else if (q.op === 'solve' && q.ats) {   // several at once
+      var m = solveAll(q.ats.map(H.find).filter(Boolean), q); r.found = m.found; r.fixes = m.fixes; r.missed = m.missed;
+    } else if (q.op === 'solve') {   // q.kinds: problems to look for around it · q.k: something you asked for
       var i = el && q.kinds ? near(el, q.kinds) : null, t = q.kinds ? i && i.el : el;
       r.found = i ? plain(i) : null; r.fixes = t ? solve(t, q.kinds ? i.k : q.k) : [];
     } else if (q.op === 'scan') {
@@ -268,8 +311,8 @@ function __rkFix(H) {
     H.post({ rkFixed: r });
   }
   // your page was updated in place: find what was picked again (the same element is a new one now)
-  var keep = null;
-  return { on: on, quiet: function () { if (PICK) mark(null); }, scan: scan, solve: solve, near: near, before: function () { keep = SEL ? H.addr(SEL) : null; }, after: function (find) { SEL = keep ? find(keep) : null; down = []; LAST = null; }, mark: function () { mark(SEL); } };
+  var keep = [];
+  return { on: on, quiet: function () { if (PICK) mark(null); }, scan: scan, solve: solve, solveAll: solveAll, near: near, before: function () { keep = GROUP.map(H.addr); }, after: function (find) { GROUP = keep.map(function (a) { return a && find(a); }).filter(Boolean); down = []; LAST = null; }, mark: draw };
 }
 
 if (typeof S !== 'undefined') {
@@ -290,6 +333,7 @@ addEventListener('message', e => {
   if (d.rkFixed && FIX.wait.has(d.rkFixed.n)) FIX.wait.get(d.rkFixed.n)(d.rkFixed);
   if ('rkFixSel' in d && f && e.source === f.contentWindow && $('fixer')) {
     if (!d.rkFixSel) return fixClose();
+    if (d.rkFixSel.more || d.rkFixSel.group && d.rkFixSel.group.length > 1) { FIX.id = d.id || null; return fixStart(d.rkFixSel); }   // a group: it's already marked where it is
     stPost({ rkFix: { op: 'clear' } }); FIX.id = d.id || null;
     fixAsk('show', { at: d.rkFixSel.addr }).then(r => fixStart(r && r.sel || d.rkFixSel));
   }
@@ -343,8 +387,18 @@ function fixPick() {
   FIX.list = null; FIX.id = null; FIX.title = 'Select an element'; wsPanel(false);
   if (S.look !== 'edit') setLook('edit');
   stPost({ rkFix: { op: 'pick' } });
-  fixBox('<p>Click anything on your page, or inside a component on it.</p>');
+  fixBox('<p>Click anything on your page, or inside a component on it. Hold Shift to select more than one.</p>');
 }
+// add more to what's selected (or take one out), in the same place: your page, or the same component
+function fixAdd() {
+  FIX.title = 'Select more';
+  stPost({ rkFix: { op: 'pick', add: true, id: FIX.id || undefined } });
+  fixBox(`<p>Click another element to add it. Click a selected one to take it out.</p>${fixBtn('data-done', 'Done', 'fx-link')}`, b => {
+    b.querySelector('[data-done]').onclick = async () => { const r = await fixAsk('group'); if (r && r.sel) fixStart(r.sel); else fixPick(); };
+  });
+}
+const fixGroup = sel => sel.group || [{ addr: sel.addr, label: sel.label }];
+const fixAt = sel => { const g = fixGroup(sel); return g.length > 1 ? { ats: g.map(x => x.addr) } : { at: sel.addr }; };
 // what was just right-clicked (id: in a component)
 async function fixLast(id) {
   FIX.id = id || null; FIX.list = null; FIX.title = 'Something isn’t right'; fixBox('<p>Looking at it…</p>');
@@ -353,22 +407,26 @@ async function fixLast(id) {
 }
 function fixStart(sel) {
   FIX.sel = sel; FIX.title = 'Something isn’t right';
-  const max = FIX.id ? 0 : fixMax(sel.w);
-  fixBox(`<div class="fx-el"><span title="${esc(sel.label)}">${esc(sel.label)}</span>${fixBtn(`data-go="up"${sel.up ? '' : ' disabled'} title="Select the box around it"`, 'Bigger')}${fixBtn(`data-go="down"${sel.down ? '' : ' disabled'} title="Select what’s inside it"`, 'Smaller')}${fixBtn('data-go="pick"', 'Other')}</div>
+  const max = FIX.id ? 0 : fixMax(sel.w), g = fixGroup(sel), many = g.length > 1, add = fixBtn('data-go="add" title="Select more elements to fix together (or Shift-click them)"', 'Add');
+  fixBox(`${many ? `<div class="fx-el"><span>${g.length} elements</span>${add}${fixBtn('data-go="pick"', 'Start over')}</div>
+    <ul class="fx-group">${g.map((x, n) => `<li><span title="${esc(x.label)}">${esc(x.label)}</span><button type="button" class="ws-mini" data-drop="${n}" title="Take it out" aria-label="Take ${esc(x.label)} out">${ic('x')}</button></li>`).join('')}</ul>`
+    : `<div class="fx-el"><span title="${esc(sel.label)}">${esc(sel.label)}</span>${fixBtn(`data-go="up"${sel.up ? '' : ' disabled'} title="Select the box around it"`, 'Bigger')}${fixBtn(`data-go="down"${sel.down ? '' : ' disabled'} title="Select what’s inside it"`, 'Smaller')}${add}${fixBtn('data-go="pick"', 'Other')}</div>`}
     ${sel.issues.length ? `<p class="fx-q">I noticed:</p>${sel.issues.map((i, n) => `<div class="fx-issue"><span>${i.label === sel.label ? 'It' : `“${esc(i.label.slice(0, 30))}”`} ${esc(i.say)}.</span>${fixBtn(`data-issue="${n}"`, 'Fix it', 'primary')}</div>`).join('')}` : ''}
-    <p class="fx-q">${sel.issues.length ? 'Or is it something else?' : 'What’s wrong with it?'}</p>
+    <p class="fx-q">${sel.issues.length ? 'Or is it something else?' : many ? 'What’s wrong with them?' : 'What’s wrong with it?'}</p>
     <div class="fx-opts">${FIX_ASKS.map((a, n) => fixBtn(`data-ask="${n}"`, esc(a.label))).join('')}</div>
     ${max ? `<p class="fx-note">You’re looking at a small screen, so this only changes your page${fixWhere(max)}.</p>` : ''}`, b => {
     b.querySelectorAll('[data-go]').forEach(x => x.onclick = async () => {
       if (x.dataset.go === 'pick') return fixPick();
+      if (x.dataset.go === 'add') return fixAdd();
       const r = await fixAsk(x.dataset.go, x.dataset.go === 'up' ? { at: sel.addr } : {}); if (r && r.sel) fixStart(r.sel);
     });
+    b.querySelectorAll('[data-drop]').forEach(x => x.onclick = async () => { const r = await fixAsk('drop', { at: g[+x.dataset.drop].addr }); if (r && r.sel) fixStart(r.sel); });
     b.querySelectorAll('[data-issue]').forEach(x => x.onclick = () => { const i = sel.issues[+x.dataset.issue]; fixTry({ at: i.addr, kinds: [i.k] }); });
     b.querySelectorAll('[data-ask]').forEach(x => x.onclick = () => {
-      const a = FIX_ASKS[+x.dataset.ask]; if (a.kinds) return fixTry({ at: sel.addr, kinds: a.kinds });
+      const a = FIX_ASKS[+x.dataset.ask]; if (a.kinds) return fixTry({ ...fixAt(sel), kinds: a.kinds });
       fixBox(`<p class="fx-q">${a.ask}</p><div class="fx-opts">${a.opts.map(o => fixBtn(`data-k="${o[0]}"`, o[1])).join('')}</div>${fixBtn('data-back', 'Back', 'fx-link')}`, c => {
         c.querySelector('[data-back]').onclick = () => fixStart(sel);
-        c.querySelectorAll('[data-k]').forEach(y => y.onclick = () => fixTry({ at: sel.addr, k: y.dataset.k }));
+        c.querySelectorAll('[data-k]').forEach(y => y.onclick = () => fixTry({ ...fixAt(sel), k: y.dataset.k }));
       });
     });
   });
@@ -387,7 +445,7 @@ async function fixTry(q, snap) {   // snap: how it was before the first of sever
       FIX.sel = u.sel; fixTry({ ...q, at: u.sel.addr });
     }));
   }
-  Object.assign(FIX, { fixes: r.fixes, i: 0, q, snap: snap || snapshotPage(), step: snapshotPage(), max: FIX.id ? 0 : fixMax(sel.w) });
+  Object.assign(FIX, { fixes: r.fixes, missed: r.missed || [], i: 0, q, snap: snap || snapshotPage(), step: snapshotPage(), max: FIX.id ? 0 : fixMax(sel.w) });
   fixShow(true);
 }
 // show a fix on the page and ask
@@ -396,7 +454,7 @@ function fixShow(first) {
   if (!first) fixRestore(FIX.step);
   fixApply(FIX.fixes[FIX.i].set, id, FIX.max); saveProject(); renderStudioPreview();
   const more = FIX.i < FIX.fixes.length - 1, again = FIX.q.k && !/^(read|row|left|center|right)$/.test(FIX.q.k);
-  fixBox(`<p><b>${FIX.q.kinds ? 'Fixed. I measured it, and nothing near it got worse.' : 'Done. Nothing near it got worse.'}</b>${fixWhere(FIX.max) ? ` It only changes your page${fixWhere(FIX.max)}.` : ''}</p><p class="fx-q">Does it look better?</p>
+  fixBox(`<p><b>${FIX.q.kinds ? 'Fixed. I measured it, and nothing near it got worse.' : 'Done. Nothing near it got worse.'}</b>${fixWhere(FIX.max) ? ` It only changes your page${fixWhere(FIX.max)}.` : ''}</p>${FIX.missed.length ? `<p class="fx-note">I couldn’t fix ${FIX.missed.map(m => `“${esc(m.slice(0, 30))}”`).join(', ')} without making something near it worse, so I left ${FIX.missed.length === 1 ? 'it' : 'them'} as ${FIX.missed.length === 1 ? 'it was' : 'they were'}.</p>` : ''}<p class="fx-q">Does it look better?</p>
     <div class="fx-opts">${fixBtn('data-a="yes"', 'Yes, keep it', 'primary')}${again ? fixBtn('data-a="more"', 'A bit more') : ''}${more ? fixBtn('data-a="next"', 'Try another way') : ''}${fixBtn('data-a="no"', 'No, put it back')}</div>`, b => b.querySelectorAll('[data-a]').forEach(x => x.onclick = async () => {
     const a = x.dataset.a;
     if (a === 'next') { FIX.i++; return fixShow(false); }
