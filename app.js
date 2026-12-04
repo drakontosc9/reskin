@@ -687,8 +687,12 @@ async function siteText(url) {
   const P = proxyBase();
   if (!P && location.protocol === 'file:') throw new Error('To import by link, run “python serve.py” or set the link proxy address below');
   let r;
-  try { r = await fetch((P ? P + '/?url=' : '/proxy?url=') + encodeURIComponent(url), { signal: AbortSignal.timeout(30000) }); }
-  catch { throw new Error(P ? 'Couldn’t reach the link proxy — check its address below' : 'Couldn’t reach serve.py'); }
+  for (let again = 0; ; again++) {   // "too many at once" (the site's, or the proxy's own): once more, a moment later
+    try { r = await fetch((P ? P + '/?url=' : '/proxy?url=') + encodeURIComponent(url), { signal: AbortSignal.timeout(30000) }); }
+    catch { throw new Error(P ? 'Couldn’t reach the link proxy — check its address below' : 'Couldn’t reach serve.py'); }
+    if (r.status !== 429 || again) break;
+    await new Promise(ok => setTimeout(ok, 2500));
+  }
   const t = await r.text();
   if (!r.ok) throw new Error(!P && r.status === 404 && !/answered/.test(t) ? 'Link import needs a proxy: run “python serve.py”, or set the Cloudflare proxy address below' : t);
   return t;
@@ -835,8 +839,10 @@ async function importByLink(raw) {
     const seg = url.pathname.split('/').filter(Boolean), last = (seg[seg.length - 1] || '').replace(/\.json$/, '');
     const tries = /\/r\/[^/]+(\.json)?$/.test(url.pathname) ? [url.href] : last ? [`${url.origin}/r/${last}.json`, `${url.origin}/r/${last}`] : [];
     for (const t of tries) { try { const got = await fromRegistry(t, url); if (got) return got; } catch {} }
+    // its library knows where its code really is, and what it's called there
+    if (typeof componentFromLibrary === 'function') { const got = await componentFromLibrary(url, typeof libStatus === 'function' ? libStatus : undefined).finally(() => typeof libStatus === 'function' && libStatus('')); if (got) return got; }
   }
-  throw new Error('Links from uiverse.io, mui.com, 21st.dev, shadcn-style registries or raw GitHub files are supported — for anything else, paste the code');
+  throw new Error('Reskin couldn’t find one component at that link. Links from uiverse.io, mui.com, 21st.dev, raw GitHub files and component libraries (any shadcn registry, or a library with its code on GitHub) work. For anything else, paste the code');
 }
 // A shadcn-style registry item (/r/<name>.json): its code, the packages it needs, and its theme variables
 async function fromRegistry(jsonUrl, page) {
@@ -994,7 +1000,7 @@ function renderComps() {
   const shown = comps.list.filter(c => comps.filter === 'All' || c.collection === comps.filter);
   box.innerHTML = `
     <div class="cadd" id="cAdd">
-      <input id="cLink" placeholder="Paste a component’s link, a whole library’s link or an install command — uiverse.io/…, 21st.dev/…, npx shadcn add …">
+      <input id="cLink" placeholder="Paste a component’s link, a whole library’s link or an install command — uiverse.io/…, 21st.dev/…, any shadcn-style library, npx shadcn add …">
       <select id="cColl" title="Save into collection">${colls.map(n => `<option ${n === (comps.filter !== 'All' ? comps.filter : 'My kit') ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">+ New collection…</option></select>
       <button class="primary" id="cAddLink">${comps.busy ? '<span class="spin"></span>Fetching…' : 'Add'}</button>
       <button class="ghost" id="cPasteBtn">Paste code</button>

@@ -16,7 +16,7 @@ const LIB_HOMES = {
   'simplecomponents.vercel.app': { name: 'Simple Components', repo: 'AsimAliMurtaza/simple-components-ui', ref: 'main', dir: '' },
 };
 const LIB_CODE = 'https://reskin.invalid/code/';   // code found on a site, under a name in its library's cache: never fetched
-const LIBS = { list: [], open: null, studio: '', q: '', g: '', show: 40, got: new Map(), done: new Map(), busy: false };
+const LIBS = { list: [], open: null, studio: '', q: '', g: '', show: 40, got: new Map(), done: new Map(), found: new Map(), busy: false };
 const libById = id => LIBS.list.find(l => l.id === id);
 const libCache = id => 'reskin-library-' + id;
 
@@ -90,13 +90,32 @@ function pickItems(list) {
     return { n: i.name, t: typeof i.title === 'string' && /[A-Z ]/.test(i.title) ? i.title.slice(0, 60) : titleCase(short), g: Array.isArray(i.categories) && typeof i.categories[0] === 'string' ? titleCase(i.categories[0]) : '', ...(demo ? { d: demo.name } : {}) };
   });
 }
+// a link to one component's page (…/components/liquid-glass) → which of its library's items it means.
+// exact: the one with that name (or title). near: its versions (accordion-01, accordion-02…), when there's no exact one.
+function pageItems(items, path) {
+  const slug = (decodeURIComponent(String(path || '')).split(/[?#]/)[0].split('/').filter(Boolean).pop() || '').replace(/\.(json|html?|tsx?|jsx?)$/i, '').toLowerCase();
+  const p = plainName(slug); if (p.length < 2) return { slug: '', exact: [], near: [] };
+  const stem = i => { const seg = String(i.n).toLowerCase().replace(/\.\w+$/, '').split('/'), last = seg.pop(); return last === 'index' ? seg.pop() || last : last; };
+  const exact = items.filter(i => plainName(stem(i)) === p || plainName(i.t) === p);
+  const near = exact.length ? [] : items.filter(i => { const s = stem(i); return s.startsWith(slug + '-') || s.startsWith(slug + '_') || new RegExp('^' + p + '\\d+$').test(plainName(s)); });
+  return { slug, exact, near };
+}
+// the word a site goes by in shadcn's list of registries: emailcn.run → emailcn, ui.trophy.so → trophy, audio-ui.xyz → audioui
+function siteWord(host) {
+  const parts = String(host).toLowerCase().replace(/^www\./, '').split('.').slice(0, -1).filter(w => !/^(ui|app|docs|components?|www)$/.test(w));
+  return plainName(parts[0] || '');
+}
+// a registry in that list that goes by the same name (when the site's own address isn't in it, or can't be read)
+const sameName = (r, word) => { const n = plainName(String(r.name || '').replace(/^@/, '')); return word.length > 3 && (n === word || n === word + 'ui' || word === n + 'ui'); };
 
 /* ------------------------------------------------------------------ finding a library */
 async function libText(url, lib) {
   if (!/^https:\/\//.test(url)) throw new Error('Only https links can be used');
   let box = null; if (lib && window.caches) try { box = await caches.open(libCache(lib)); const hit = await box.match(url); if (hit) return await hit.text(); } catch { box = null; }
   if (url.startsWith(LIB_CODE)) { const lb = libById(lib), c = lb && lb._codes && lb._codes.get(url); if (c != null) return c; throw new Error('Its code isn’t saved here any more. Use Update on the library'); }
-  let r = null; try { r = await fetch(url, { signal: AbortSignal.timeout(15000), credentials: 'omit' }); } catch {}
+  const get = () => fetch(url, { signal: AbortSignal.timeout(15000), credentials: 'omit' }).catch(() => null);
+  let r = await get();
+  if (r && r.status === 429) { await new Promise(ok => setTimeout(ok, 2500)); r = await get(); }   // too many at once: once more, a moment later
   let t;
   if (r) { if (!r.ok) throw new Error(`${new URL(url).hostname} answered ${r.status}`); t = await r.text(); }
   else t = await siteText(url);   // the browser isn't allowed to: Reskin's reader is
@@ -209,9 +228,10 @@ async function findLibrary(link, say = () => {}) {
   if (known) { say('Reading its list of components…'); const lib = known.base ? await registryLib(known.base, home, known.name) : await repoLib(known.repo, home, known); if (lib) return lib; throw new Error(`Couldn’t read ${known.name}’s files right now. Try again in a few minutes.`); }
   say('Looking for its list of components…');
   // the list and the components can be in different places: use the place its first component is really at
+  let locked = '';   // it has a list, but its components need an account
   const works = async (lib, more = []) => {
     for (const base of [lib.base, ...more, home.origin + '/r/{name}.json', home.origin + '/registry/{name}.json']) {
-      const d = await tryJson(base.replace('{name}', lib.items[0].n).replace('{style}', 'new-york-v4'));
+      let d = null; try { d = JSON.parse(await libText(base.replace('{name}', lib.items[0].n).replace('{style}', 'new-york-v4'))); } catch (e) { if (/answered 40[123]\b/.test(e.message)) locked = lib.name; }
       if (d && Array.isArray(d.files) && d.files.some(f => f && f.content)) return { ...lib, base };
     }
     return null;
@@ -220,6 +240,12 @@ async function findLibrary(link, say = () => {}) {
   let dir = []; try { dir = await registryDirectory(); } catch {}
   const reg = dir.find(r => /^https:\/\//.test(r.url) && (sameSite(r.homepage, home) || sameSite(r.url, home)));
   if (reg) { const lib = await registryLib(reg.url, home, titleCase(reg.name.slice(1))), ok = lib && await works(lib, [reg.url]); if (ok) return ok; }
+  // listed under its name at another address (it moved, or this one is down): that one, if it really has code
+  const word = siteWord(host), alias = !reg && dir.find(r => /^https:\/\//.test(r.url) && sameName(r, word));
+  if (alias) {
+    let at; try { at = new URL(alias.homepage || alias.url); } catch { at = new URL(alias.url); }
+    const lib = await registryLib(alias.url, at, titleCase(alias.name.slice(1))), ok = lib && await works(lib, [alias.url]); if (ok) return ok;
+  }
   // its own repository, if it says where that is: on the page, in llms.txt, or in the page's own script
   say('Looking for its code on GitHub…');
   const page = await tryText(home.href), notes = await tryText(home.origin + '/llms.txt');
@@ -249,8 +275,36 @@ async function findLibrary(link, say = () => {}) {
     if (codes.length) { const lib = { id: libId(home.hostname), name: called || titleCase(host.split('.')[0]), home: home.href, kind: 'site', items: [] }; return withCodes(lib, codeItems2(codes, home)); }
   }
   if (repoSays) throw repoSays;
+  if (locked) throw new Error(`${locked} lists its components, but their code needs a paid account or a sign-in. Copy the code from its site and paste it here instead.`);
   if (!/^\s*<!doctype html/i.test(notes) && /\.svelte\b/.test(notes)) throw new Error('That library is made with Svelte. Reskin can use React and HTML components.');
   throw new Error(`Reskin couldn’t find ${host}’s components. ${page ? 'Their code isn’t on its pages or on GitHub, or you need to sign in to see it.' : 'It can’t be read right now.'} You can save the ones you like with the browser extension.`);
+}
+
+/* ------------------------------------------------------------------ a link to one component on a library's site */
+const linkKey = s => { try { return new URL(String(s).trim().replace(/^(?!https?:)/, 'https://')).href; } catch { return String(s); } };
+const linkLibs = new Map();   // host → the library found for it while Reskin is open (or why there isn't one)
+// The component a link is to, found through its library: wherever that library keeps its code, and whatever it calls it.
+// When the link isn't to one component (a list, a kind, several versions), what was found is kept for addLibrary, which
+// then opens that library searched for it.
+async function componentFromLibrary(url, say = () => {}) {
+  const host = url.hostname.replace(/^www\./, '');
+  if (host === 'github.com' || !url.pathname.replace(/\/+$/, '')) return null;   // a whole library: addLibrary's
+  let lib = LIBS.list.find(l => sameSite(l.home, url));
+  if (!lib) {
+    if (!linkLibs.has(host)) linkLibs.set(host, findLibrary(url.origin, say).catch(e => findLibrary(url.href, say).catch(() => { throw e; })));
+    try { lib = await linkLibs.get(host); } catch (e) { linkLibs.delete(host); LIBS.found.set(linkKey(url.href), { err: e }); return null; }
+  }
+  const { slug, exact, near } = pageItems(lib.items, url.pathname);
+  if (exact.length === 1) {
+    let c; try { c = await libLoad(lib, exact[0]); } catch (e) { LIBS.found.set(linkKey(url.href), { lib, q: slug.replace(/[-_]+/g, ' ') }); throw e; }
+    const { _pp, ...data } = c, mine = structuredClone(data);   // _pp holds a function
+    if (!libById(lib.id)) delete mine.from;   // its library isn't one of yours
+    return [{ ...mine, url: url.href }];
+  }
+  // what a search for it would find in the library's own list
+  const q = slug.replace(/[-_]+/g, ' '), hits = q && lib.items.filter(i => (i.t + ' ' + itemGroup(i)).toLowerCase().includes(q));
+  LIBS.found.set(linkKey(url.href), { lib, q: (exact.length || near.length || (hits && hits.length)) ? q : '' });
+  return null;
 }
 
 /* ------------------------------------------------------------------ one component: its code and everything it needs */
@@ -381,7 +435,15 @@ function keepLibrary(lib) {
 async function addLibrary(link, find = findLibrary) {
   if (LIBS.busy) { toast('Still looking through the last library'); return null; }
   LIBS.busy = true;
-  try { return keepLibrary(await find(link, libStatus)); } finally { LIBS.busy = false; libStatus(''); }
+  // a component's link that turned out to be a list, a kind or several versions: its library, searched for it
+  const pre = find === findLibrary && LIBS.found.get(linkKey(link)); LIBS.found.delete(linkKey(link));
+  try {
+    if (pre && pre.err) throw pre.err;
+    if (pre && libById(pre.lib.id)) { Object.assign(LIBS, { open: pre.lib.id, studio: pre.lib.id, q: pre.q, g: '', show: 40 }); return pre.lib; }
+    const lib = keepLibrary(pre ? pre.lib : await find(link, libStatus));
+    if (pre && pre.q) LIBS.q = pre.q;
+    return lib;
+  } finally { LIBS.busy = false; libStatus(''); }
 }
 function removeLibrary(id) {
   const lib = libById(id), at = LIBS.list.indexOf(lib); if (!lib) return;

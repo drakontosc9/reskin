@@ -2089,7 +2089,7 @@ function renderEditorWs() {
   const railKey = JSON.stringify(comps.list, (k, v) => k[0] === '_' || k === 'tokens' ? undefined : v), freshRail = $('wsAdd')._key !== railKey;
   if (freshRail) $('wsAdd').innerHTML = `
         <form class="st-add" id="stAdd">
-          <input id="stAddIn" placeholder="Paste a component’s or library’s link, code or an install command — uiverse, 21st.dev, React Bits, MUI…" autocomplete="off">
+          <input id="stAddIn" placeholder="Paste a component’s or library’s link, code or an install command — uiverse, 21st.dev, Magic UI, Aceternity, any shadcn-style library…" autocomplete="off">
           <div class="bx-row"><button class="primary" id="stAddGo" type="submit">Add</button><button class="ghost" type="button" id="stAddFile">Upload a file</button></div>
           <p class="st-muted">Or drop a file — or drag a component’s link from another tab — straight onto your page.</p>
           ${adoptBox('stAdopt')}

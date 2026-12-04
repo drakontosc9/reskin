@@ -3,8 +3,8 @@ const test = require('node:test'), assert = require('node:assert'), fs = require
 const src = fs.readFileSync(path.join(__dirname, '..', 'libraries.js'), 'utf8').replace(/\r\n/g, '\n');
 const at = src.indexOf('const plainName'), end = src.indexOf('/* ------------------------------------------------------------------ finding a library');
 const ctx = vm.createContext({ titleCase: s => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim() });
-vm.runInContext(src.slice(at, end) + ';globalThis.x = { repoFits, pickFiles, repoImport, pickItems, showsMain };', ctx);
-const plain = v => JSON.parse(JSON.stringify(v)), { repoFits, pickFiles, repoImport, pickItems, showsMain } = ctx.x;
+vm.runInContext(src.slice(at, end) + ';globalThis.x = { repoFits, pickFiles, repoImport, pickItems, showsMain, pageItems, siteWord, sameName };', ctx);
+const plain = v => JSON.parse(JSON.stringify(v)), { repoFits, pickFiles, repoImport, pickItems, showsMain, pageItems, siteWord, sameName } = ctx.x;
 
 test('only the site’s own repository counts', () => {
   assert.ok(repoFits('abderrahimghazali/kaze', 'kazeui.vercel.app'));
@@ -53,4 +53,36 @@ test('a whole block is what’s shown, not a piece of it', () => {
   assert.equal(showsMain('export function Row() { return 1 }\nexport const Page = () => <Row />'), 'Page');
   assert.equal(showsMain('export function Button({ children }) { return <b>{children}</b> }'), '', 'it needs settings');
   assert.equal(showsMain('export function A() {}\nexport default A'), '');
+});
+
+test('a component’s link finds that component in its library, whatever the library calls it', () => {
+  const reg = [{ n: 'liquid-glass', t: 'Liquid Glass' }, { n: 'glass-card', t: 'Glass Card' }, { n: 'acme-button', t: 'Button' }];
+  assert.deepEqual(plain(pageItems(reg, '/components/liquid-glass').exact).map(i => i.n), ['liquid-glass']);
+  assert.deepEqual(plain(pageItems(reg, '/docs/components/button/').exact).map(i => i.n), ['acme-button'], 'by its title when its name has a prefix');
+  assert.deepEqual(plain(pageItems(reg, '/r/liquid-glass.json').exact).map(i => i.n), ['liquid-glass']);
+  const repo = [{ n: 'src/components/ui/ActivityFeed.tsx', t: 'Activity Feed' }, { n: 'registry/marquee/index.tsx', t: 'Marquee' }];
+  assert.equal(pageItems(repo, '/docs/components/activity-feed').exact.length, 1, 'a file named another way');
+  assert.equal(pageItems(repo, '/components/marquee').exact.length, 1, 'a folder with an index file');
+});
+
+test('a link to a component with versions, or to a list, finds no one component', () => {
+  const reg = ['accordion-01', 'accordion-02', 'accordion-12', 'accordionist', 'tabs-01'].map(n => ({ n, t: n }));
+  const got = pageItems(reg, '/docs/components/accordion');
+  assert.equal(got.exact.length, 0);
+  assert.deepEqual(plain(got.near).map(i => i.n), ['accordion-01', 'accordion-02', 'accordion-12']);
+  assert.equal(got.slug, 'accordion');
+  assert.deepEqual(plain(pageItems(reg, '/components/motion')), { slug: 'motion', exact: [], near: [] });
+  assert.equal(pageItems(reg, '/').slug, '', 'a home page means the whole library');
+});
+
+test('a site is found in shadcn’s list by its name when its address isn’t there', () => {
+  assert.equal(siteWord('www.emailcn.run'), 'emailcn');
+  assert.equal(siteWord('audio-ui.xyz'), 'audioui');
+  assert.equal(siteWord('ui.trophy.so'), 'trophy');
+  assert.equal(siteWord('klarden.vercel.app'), 'klarden');
+  assert.ok(sameName({ name: '@emailcn' }, 'emailcn'));
+  assert.ok(sameName({ name: '@audio-ui' }, 'audioui'));
+  assert.ok(sameName({ name: '@trophy-ui' }, 'trophy'));
+  assert.ok(!sameName({ name: '@emailcn-pro' }, 'emailcn'));
+  assert.ok(!sameName({ name: '@ui' }, 'ui'), 'too short a name says nothing');
 });
