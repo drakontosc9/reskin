@@ -728,7 +728,7 @@ function __probe(ID, AUTO, MAX) {
       if (code.length < 4e6) code += (sc.src || '') + '\n' + t.slice(0, 2e6);
     });
     // libraries announce themselves as globals once loaded (bundled sites hide their names in file names)
-    var G = window, glob = [['GSAP', G.gsap || G.TweenMax], ['ScrollTrigger', G.ScrollTrigger], ['Lenis smooth scroll', G.Lenis || G.lenis || document.documentElement.classList.contains('lenis')], ['three.js', G.THREE], ['Lottie', G.lottie || G.bodymovin], ['Swiper', G.Swiper], ['AOS', G.AOS], ['Locomotive Scroll', G.LocomotiveScroll || document.querySelector('[data-scroll-container]')], ['Barba page transitions', G.barba], ['Webflow interactions', G.Webflow || document.documentElement.hasAttribute('data-wf-page')]];
+    var G = window, glob = [['GSAP', G.gsap || G.TweenMax], ['ScrollTrigger', G.ScrollTrigger], ['Lenis smooth scroll', G.Lenis || G.lenis || document.documentElement.classList.contains('lenis')], ['three.js', G.THREE || G.__THREE__], ['Lottie', G.lottie || G.bodymovin], ['Swiper', G.Swiper], ['AOS', G.AOS], ['Locomotive Scroll', G.LocomotiveScroll || document.querySelector('[data-scroll-container]')], ['Barba page transitions', G.barba], ['Webflow interactions', G.Webflow || document.documentElement.hasAttribute('data-wf-page')]];
     var libs = [];
     [['GSAP', /gsap|TweenMax|ScrollTrigger/], ['Framer Motion', /framer-motion|whileInView|AnimatePresence|useMotionValue/], ['Lenis smooth scroll', /lenis/i], ['AOS', /AOS\.init|data-aos/],
      ['three.js', /THREE\.|WebGLRenderer/], ['Lottie', /lottie|bodymovin/i], ['Typed.js', /new Typed\(/], ['Splitting / SplitText', /Splitting\(|SplitText/], ['Swiper', /swiper/i], ['anime.js', /anime\(\{/]]
@@ -741,7 +741,11 @@ function __probe(ID, AUTO, MAX) {
     if (getComputedStyle(document.documentElement).scrollBehavior === 'smooth' || libs.indexOf('Lenis smooth scroll') >= 0) items.push({ kind: 'smooth', title: 'Scrolling glides', how: libs.indexOf('Lenis smooth scroll') >= 0 ? 'Lenis smooth-scroll library' : 'CSS scroll-behavior: smooth', tech: 'css' });
     var ease = Object.keys(eases).sort(function (a, b) { return eases[b] - eases[a]; })[0] || null;
     durs.sort(function (a, b) { return a - b; });
-    return { items: items, libs: libs, ease: ease, dur: durs.length ? Math.round(durs[durs.length >> 1]) : null, hover: hover.lift ? 'lift' : hover.grow ? 'grow' : hover.glow ? 'glow' : hover.color ? 'color' : null };
+    // its WebGL, as watched from its first script (webfx.js): kinds of effect and how it draws, never its code
+    var gl = null; try { gl = window.__rkGL ? window.__rkGL() : null; } catch (e) {}
+    if (gl && gl.shaders && !items.some(function (x) { return x.kind === 'canvas'; })) items.push({ kind: 'canvas', title: 'A live 3D or shader scene is drawn', how: 'WebGL' + (gl.engine ? ' (' + gl.engine + ')' : ''), tech: 'js' });
+    items.forEach(function (x) { if (x.kind === 'canvas' && gl && gl.shaders) x.how += ', ' + gl.shaders + ' shaders' + (gl.passes ? ', ' + gl.passes + ' render passes' : ''); });
+    return { gl: gl, items: items, libs: libs, ease: ease, dur: durs.length ? Math.round(durs[durs.length >> 1]) : null, hover: hover.lift ? 'lift' : hover.grow ? 'grow' : hover.glow ? 'glow' : hover.color ? 'color' : null };
   }
   function post(p) { if (sent) return; sent = true; p.__reskin = ID; try { parent.postMessage(p, '*'); } catch (e) {} }
   window.__reskinFail = function (msg) { post({ error: String(msg) }); };
