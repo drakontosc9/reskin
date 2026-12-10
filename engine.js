@@ -3899,7 +3899,7 @@ ${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(
 </style>${opt.extraHead || ''}
 </head>
 <body>
-${body}${!opt.blocks && !opt.thumb && /<iframe class="run"/.test(body) ? LIVE_SIZE : ''}${s.fxJs && !opt.thumb ? `<script>${s.fxJs}<\/script>` : ''}${moves && lvl >= 3 && !opt.still ? `<script>(${MOTION_JS})(${lvl}, ${!!((ARCH[s.arch] || {}).keep || {}).gallery})<\/script>` : ''}${opt.extraBody || ''}
+${body}${!opt.blocks && !opt.thumb && /<iframe class="run"/.test(body) ? LIVE_SIZE : ''}${s.fxJs && !opt.thumb && !opt.preview ? `<script>${s.fxJs}<\/script>` : ''}${moves && lvl >= 3 && !opt.still ? `<script>(${MOTION_JS})(${lvl}, ${!!((ARCH[s.arch] || {}).keep || {}).gallery})<\/script>` : ''}${opt.extraBody || ''}
 </body>
 </html>`;
 }
