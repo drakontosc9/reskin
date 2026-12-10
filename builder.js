@@ -287,7 +287,7 @@ function composeDoc({ edit = false, rules = true, preview = false, studio = null
     return { id: b.id, attrs, html: `<iframe class="rk-comp" data-rk="${esc(b.id)}" title="${esc(c.name)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" loading="lazy" srcdoc="${esc(doc)}" style="display:block;width:100%;height:420px;border:0;background:transparent"></iframe>` };
   });
   return renderSite(m, style, {
-    preview, base: state.base, blocks, hideNav: p.hideNav, hideFooter: p.hideFooter,
+    preview, base: state.base, blocks, hideNav: p.hideNav, hideFooter: p.hideFooter, motion: typeof motionFor === 'function' ? motionFor(p) : 2, still: mode === 'edit',
     extraBody: `<script>(${__rkRuntime})(${edit}, ${rules});<\/script>` + (typeof studioScript === 'function' ? studioScript(p, mode, pick) : '') + (typeof pageLinkScript === 'function' ? pageLinkScript(p, preview) : '') + (mode === 'edit' && typeof partStageScript === 'function' ? partStageScript() : ''),
   });
 }

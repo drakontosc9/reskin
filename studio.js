@@ -1937,13 +1937,15 @@ function renderFilm() {
       <button class="ghost" id="filmLike" title="Variations of the style on your page">More like this</button>
       <button class="ghost" id="filmShuffle" title="A fresh batch">⟳ Shuffle</button>
       <button class="ghost" id="filmSave">${saveLabel(isSaved(p.style), true)}</button></div>
+    ${motionPicker(p)}
     ${state.varOf ? `<p class="found" style="margin:0 0 8px">More like “${esc(state.varOf.name)}”</p>` : ''}
     <div class="film-strip" id="filmStrip"></div>`;
+  wireMotion(p);
   const strip = $('filmStrip');
   list.forEach(st => {
     const el = document.createElement('div');
     el.className = 'film-item' + (st.id === p.style.id ? ' on' : '') + (st.live ? ' live' : ''); el.dataset.id = st.id; el.tabIndex = 0;
-    el.innerHTML = `<div class="film-th"><button class="film-zoom" title="Full preview" aria-label="Full preview">${ic('square-arrow-up-right')}</button></div><b>${st.pro ? PRO_TAG : ''}${esc(st.name)}</b><small>${st.live ? ic('sparkles') + ' animated · preview only' : st.pro ? 'Expert look · scroll story' : esc(st.label)}</small>`;
+    el.innerHTML = `<div class="film-th"><button class="film-zoom" title="Full preview" aria-label="Full preview">${ic('square-arrow-up-right')}</button></div><b>${st.pro ? PRO_TAG : ''}${esc(st.name)}</b><small>${st.live ? ic('sparkles') + ' animated · preview only' : st.pro ? 'Expert look · story at level 3' : esc(st.label)}</small>`;
     const f = document.createElement('iframe'); f.setAttribute('sandbox', sandboxFor(st)); f.setAttribute('tabindex', '-1'); f.setAttribute('loading', 'lazy'); f.title = st.name;
     f.srcdoc = renderSite(viewModel(), st, { preview: true, thumb: true, base: state.base });
     const th = el.querySelector('.film-th'), fit = () => { if (th.clientWidth) f.style.transform = `scale(${th.clientWidth / 1280})`; };
@@ -1956,7 +1958,7 @@ function renderFilm() {
       if (typeof wearStyle === 'function') wearStyle(st);
       renderStudioPreview();
       const t = document.querySelector('.st-tool h3'); if (t) t.firstChild.textContent = p.name + ' ';
-      if (st.pro) proOffer(st);
+      if (st.pro && motionFor(p) < 3) proOffer(st);
     };
     el.onclick = e => { if (e.target.closest('.film-zoom')) { openModal(st); return; } use(); };
     el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); use(); } };
@@ -1968,6 +1970,32 @@ function renderFilm() {
   if ($('filmMotion')) $('filmMotion').onclick = () => showMotion();
   $('filmShuffle').onclick = () => { state.varOf = null; state.styles = batch(12, state.mood, true); renderFilm(); };
   $('filmSave').onclick = () => { toggleSave(p.style); $('filmSave').innerHTML = saveLabel(isSaved(p.style), true); };
+}
+
+/* ---- How much your page moves: a slider with four notches (engine.js MOTION_LEVELS). 1 and 2 are free; 3 and 4 are
+   Pro and locked until there's a way to pay (app.js proOpen). The APG slider is the native range input. ---- */
+function motionPicker(p) {
+  const now = motionFor(p), say = n => `${n} · ${MOTION_LEVELS[n].name}${MOTION_LEVELS[n].pro && !proOpen() ? ' (Pro, locked)' : ''}`;
+  return `<div class="mo" role="group" aria-labelledby="moL">
+    <div class="mo-top"><label id="moL" for="moR">Motion</label><small id="moSay">${esc(MOTION_LEVELS[now].say)}</small></div>
+    <input type="range" id="moR" min="1" max="4" step="1" value="${now}" list="moTicks" aria-valuetext="${esc(say(now))}" aria-describedby="moSay">
+    <datalist id="moTicks">${[1, 2, 3, 4].map(n => `<option value="${n}"></option>`).join('')}</datalist>
+    <div class="mo-n" aria-hidden="true">${[1, 2, 3, 4].map(n => `<button type="button" tabindex="-1" data-l="${n}" class="${n === now ? 'on' : ''}${MOTION_LEVELS[n].pro && !proOpen() ? ' locked' : ''}">${MOTION_LEVELS[n].name}</button>`).join('')}<span class="mo-pro">${proOpen() ? '' : ic('lock') + ' '}Pro</span></div>
+  </div>`;
+}
+function wireMotion(p) {
+  const r = $('moR'); if (!r) return;
+  const set = n => {
+    n = motionLevel(n);
+    if (MOTION_LEVELS[n].pro && !proOpen()) { r.value = motionFor(p); proOffer(null, n); return; }   // locked: it stays where it was
+    if (n === motionFor(p)) return;
+    p.motion = n; saveProject(); S.live = null; renderFilm(); renderStudioPreview();   // a fresh stage: the motion is in its <html> and scripts
+    $('moR') && $('moR').focus();
+    if (MOTION_LEVELS[n].pro) proOffer(null, n);
+  };
+  r.onchange = () => set(r.value);
+  r.oninput = () => { const n = +r.value; if (MOTION_LEVELS[n].pro && !proOpen()) { r.value = motionFor(p); proOffer(null, n); } };
+  document.querySelectorAll('.mo-n [data-l]').forEach(b => b.onclick = () => set(+b.dataset.l));
 }
 
 /* ---- "Restyle my whole site to match what I add" ----

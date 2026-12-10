@@ -74,11 +74,17 @@ function undoLabels() {
     b.textContent = later ? `Undo (+${later} later)` : 'Undo';
     b.title = later ? `Also takes back the ${later} change${later > 1 ? 's' : ''} made after this one` : ''; });
 }
-// Expert looks (Pro): free to try in the preview. "I'd pay for this" is how we learn whether people want them.
+// Pro is how much the page moves: motion levels 3 and 4 (engine.js, MOTION_LEVELS). Every look's layout, type, buttons
+// and parts are free, expert looks included. "I'd pay for this" is how we learn whether people want Pro.
 const PRO_TAG = '<span class="pro-tag">Pro</span>';
-function proOffer(st) {
-  pushToast({ key: 'pro', text: `${st.label} is an expert look, part of Pro. Try it free while Pro is in preview: scroll your page to see it.`, ms: 10000,
-    more: [{ label: 'I’d pay for this', run: () => proInterest(st) }] });
+// until there's a way to pay, levels 3 and 4 are locked. ?pro=1 in the address unlocks them in this browser (for testing), ?pro=0 locks them again
+{ const q = new URLSearchParams(location.search).get('pro'); if (q === '1' || q === '0') store.set('reskin.proUnlocked', q === '1'); }
+const proOpen = () => !!store.get('reskin.proUnlocked', false);
+const motionFor = p => Math.min(motionLevel(p && p.motion), proOpen() ? 4 : 2);
+function proOffer(st, lvl) {
+  const text = lvl ? (proOpen() ? `${MOTION_LEVELS[lvl].name} motion is part of Pro. Slideshows and the live light play in Browse.` : `${MOTION_LEVELS[lvl].name} motion is part of Pro, coming soon. Levels 1 and 2 are free.`)
+    : `${st.label}'s layout, type and parts are free. Its full scroll story is Cinematic motion (level 3), part of Pro.`;
+  pushToast({ key: 'pro', text, ms: 10000, more: [{ label: 'I’d pay for this', run: () => proInterest(st || { label: 'Motion ' + MOTION_LEVELS[lvl].name }) }] });
 }
 function proInterest(st) {
   const said = store.get('reskin.proInterest', []);

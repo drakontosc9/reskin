@@ -684,3 +684,18 @@ body.sec-moving,body.sec-moving *{cursor:grabbing!important;user-select:none}
 .gal-none{margin:28px 0;color:var(--muted);text-align:center}
 .gal-f{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 22px;border-top:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){.gal-card{transition:none}.gal-card:hover{transform:none}}
+/* the motion slider (Styles panel) */
+.mo{display:grid;gap:6px;margin:4px 0 12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.mo-top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.mo-top label{font-weight:600;font-size:14px}
+.mo-top small{color:var(--muted);font-size:12.5px}
+.mo input[type=range]{width:100%;accent-color:var(--ink);margin:2px 0 0}
+.mo input[type=range]:focus-visible{outline:2px solid var(--ink);outline-offset:4px;border-radius:4px}
+.mo-n{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.mo-n button{display:flex;align-items:center;justify-content:center;gap:3px;border:0;background:none;color:var(--muted);font-size:11.5px;line-height:1.2;padding:4px 0;cursor:pointer;border-radius:6px;min-width:0}
+.mo-n button:first-child{justify-content:flex-start}.mo-n button:nth-child(4){justify-content:flex-end}
+.mo-n button.on{color:var(--ink);font-weight:600}
+.mo-n button.locked{opacity:.7}
+.mo-n button:hover{color:var(--ink)}
+.mo-n .mo-pro{grid-column:3/5;display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:3px;margin-top:-1px}
+.mo-n .ic{width:11px;height:11px}

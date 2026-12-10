@@ -3361,7 +3361,7 @@ function dossierMotion() {
 // Aperture: a cinematic dark scroll. Blue-black, warm light that follows the cursor, a vignette and grain, a headline that
 // comes into focus, the opening picture as a letterboxed frame with corner marks, and pictures run past as a film strip.
 ARCH.aperture = {
-  label: 'Aperture', pro: true, words: ['Aperture', 'Exposure', 'Afterglow', 'Lumen', 'Focus', 'Long take'],
+  label: 'Aperture', pro: true, keep: { gallery: 1 }, words: ['Aperture', 'Exposure', 'Afterglow', 'Lumen', 'Focus', 'Long take'],
   fonts: [F('Funnel Display', 'Funnel Sans', 500), F('Familjen Grotesk', 'Funnel Sans', 500), F('Funnel Display', 'Hanken Grotesk', 400)],
   make(h) {
     const [pn, mark] = pal5([['Tungsten', [34, 92, 64]], ['Sodium', [18, 94, 60]], ['Cyan', [190, 72, 62]], ['Moon', [220, 40, 82]]], h);
@@ -3422,10 +3422,8 @@ h1,h2,h3{font-weight:500}
 .quote blockquote{font-weight:300;font-size:clamp(30px,4.4vw,64px);line-height:1.12;letter-spacing:-.03em;text-shadow:0 0 60px color-mix(in srgb,${m} 30%,transparent)}
 .quote figcaption{color:${m}}
 .sec:has(.gallery){overflow:clip}
-.gallery{display:flex;gap:12px;width:max-content;max-width:none;padding:30px 12px;background:repeating-linear-gradient(90deg,transparent 0 12px,color-mix(in srgb,${text} 55%,transparent) 12px 24px) 0 9px/100% 10px no-repeat,repeating-linear-gradient(90deg,transparent 0 12px,color-mix(in srgb,${text} 55%,transparent) 12px 24px) 0 calc(100% - 9px)/100% 10px no-repeat,#000;border-radius:4px}
+.gallery{display:flex;gap:12px;width:auto;overflow-x:auto;max-width:none;padding:30px 12px;background:repeating-linear-gradient(90deg,transparent 0 12px,color-mix(in srgb,${text} 55%,transparent) 12px 24px) 0 9px/100% 10px no-repeat,repeating-linear-gradient(90deg,transparent 0 12px,color-mix(in srgb,${text} 55%,transparent) 12px 24px) 0 calc(100% - 9px)/100% 10px no-repeat,#000;border-radius:4px}
 .gallery .img{flex:0 0 auto;width:min(44vw,520px);aspect-ratio:3/2;border-radius:2px;filter:saturate(.85)}
-@supports not (animation-timeline:view()){.gallery{width:auto;overflow-x:auto}}
-@media (prefers-reduced-motion:reduce){.gallery{width:auto;overflow-x:auto}}
 .cta{position:relative;overflow:hidden;background:radial-gradient(60% 90% at 50% 110%,color-mix(in srgb,${m} 32%,transparent),transparent 70%),color-mix(in srgb,${text} 3%,${bg});border:1px solid color-mix(in srgb,${text} 11%,transparent);border-radius:8px}
 .cta h2{font-size:clamp(40px,6vw,96px);letter-spacing:-.05em}
 .cta .btn{background:${text};color:${bg};border-color:${text}}
@@ -3447,7 +3445,7 @@ function apertureMotion() {
   @keyframes ap-drift{to{scale:.94;opacity:.2;filter:blur(6px)}}
   .sec h2{animation:ap-focus linear both;animation-timeline:view();animation-range:entry 10% cover 40%}
   .sec-head p,.prose,.card,.list li,.faq details,.quote,.cta{animation:ap-up linear both;animation-timeline:view();animation-range:entry 10% entry 70%}
-  .gallery{animation:ap-reel linear both;animation-timeline:view()}
+  .gallery{width:max-content;overflow:visible;animation:ap-reel linear both;animation-timeline:view()}
   .hero>.wrap>.hero-text{animation:ap-drift linear both;animation-timeline:view();animation-range:exit 0% exit 100%}
 }
 }`;
@@ -3457,7 +3455,7 @@ function apertureMotion() {
 // full-bleed picture, magazine spreads on a 12-column grid, rows that show their picture on hover, an asymmetric
 // picture mosaic, a giant wordmark at the foot, and the menu as a numbered index pinned to the bottom of the screen.
 ARCH.index = {
-  label: 'Index', pro: true, words: ['Index', 'Catalogue', 'Archive', 'Register', 'Selected', 'Contents'],
+  label: 'Index', pro: true, keep: { cards: 1, gallery: 1 }, words: ['Index', 'Catalogue', 'Archive', 'Register', 'Selected', 'Contents'],
   fonts: [F('Host Grotesk', 'Host Grotesk', 500), F('Familjen Grotesk', 'Familjen Grotesk', 500), F('Schibsted Grotesk', 'Schibsted Grotesk', 500)],
   make(h) {
     const [pn, bg, text, mark] = pal5([['Paper', [0, 0, 98], [0, 0, 6], [8, 88, 50]], ['Bone', [45, 22, 93], [30, 10, 8], [222, 72, 46]],
@@ -3569,7 +3567,7 @@ function indexMotion() {
 // opened with roman numerals, prose with a drop cap, cards as cloth-bound covers that swing open on hover, lists as
 // a contents page with dotted leaders, quotes as pull quotes and the call to act as a bookplate.
 ARCH.press = {
-  label: 'Press', pro: true, words: ['Press', 'Imprint', 'Folio', 'Edition', 'Colophon', 'Shelf'],
+  label: 'Press', pro: true, keep: { cards: 1 }, words: ['Press', 'Imprint', 'Folio', 'Edition', 'Colophon', 'Shelf'],
   fonts: [F('Newsreader', 'Hanken Grotesk', 400), F('EB Garamond', 'Hanken Grotesk', 500), F('Fraunces', 'Hanken Grotesk', 400)],
   make(h) {
     const [pn, covers] = pal5([['Library', [[355, 52, 30], [155, 34, 24], [222, 44, 25], [40, 72, 46], [186, 38, 28]]],
@@ -3834,6 +3832,7 @@ function renderSite(m, s, opt = {}) {
   if (s.live) return liveDoc(m, s, opt);
   s = withOverrides(s);
   LINKOPT = opt; TITLEFX = !!s.titleFx;
+  const lvl = motionLevel(opt.motion ?? s.motion ?? 2), moves = s.v2 && !opt.thumb;
   const navLinks = m.nav.map(l => `<li><a ${L(l.href)}${l.current ? ' aria-current="page"' : ''}>${esc(l.text)}</a></li>`).join('');
   const menu = navLinks ? `${MENU_BTN}<nav aria-label="Main"><ul>${navLinks}</ul></nav>` : '';
   // on: the colour of the words beside it. Light words mean a dark background, so the logo made for one
@@ -3889,18 +3888,18 @@ function renderSite(m, s, opt = {}) {
     : `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="${fontLink([s.font.d, s.font.b])}" rel="stylesheet">`;
 
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${moves ? ` data-motion="${lvl}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(m.title || m.brand)}</title>
 ${opt.base ? `<base href="${esc(opt.base)}">` : ''}${fonts}
 <style>
-${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(s) : ''}${opt.preview ? '' : '\n' + CARD_CLICK}${opt.thumb ? '\n' + THUMB_CSS : s.v2 ? '\n' + motionCss(s) : ''}
+${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(s) : ''}${opt.preview ? '' : '\n' + CARD_CLICK}${opt.thumb ? '\n' + THUMB_CSS : s.v2 ? '\n' + motionCss(s, lvl) + (lvl >= 4 ? '\n' + FX_CSS : '') : ''}
 </style>${opt.extraHead || ''}
 </head>
 <body>
-${body}${!opt.blocks && !opt.thumb && /<iframe class="run"/.test(body) ? LIVE_SIZE : ''}${s.fxJs && !opt.thumb && !opt.preview ? `<script>${s.fxJs}<\/script>` : ''}${opt.extraBody || ''}
+${body}${!opt.blocks && !opt.thumb && /<iframe class="run"/.test(body) ? LIVE_SIZE : ''}${s.fxJs && !opt.thumb ? `<script>${s.fxJs}<\/script>` : ''}${moves && lvl >= 3 && !opt.still ? `<script>(${MOTION_JS})(${lvl}, ${!!((ARCH[s.arch] || {}).keep || {}).gallery})<\/script>` : ''}${opt.extraBody || ''}
 </body>
 </html>`;
 }
@@ -4270,10 +4269,119 @@ function rivieraMotion() {
 }
 // Scroll motion with no library: the page's own scroll drives it (animation-timeline), and where that isn't
 // supported nothing is hidden. One slow move per page: the hero picture settles and drifts as you scroll.
-function motionCss(s) {
-  if (s.arch === 'nightfall') return nightfallMotion();
-  if (s.arch === 'riviera') return rivieraMotion();
-  if (LOOK_MOTION[s.arch]) return LOOK_MOTION[s.arch]();
+/* ---- How much the page moves: one setting, four notches (Studio's Styles panel).
+   1 Calm: things fade in once, nothing moves as you scroll. 2 Smooth: gentle reveals as you scroll (every look).
+   3 Cinematic (Pro): the look's own scroll story, picture sets as slideshows, cards as a bento grid.
+   4 Immersive (Pro): all of that, and a live shader light behind the opening that follows the pointer.
+   A look's layout, type, buttons and parts are free at every level; only levels 3 and 4 are Pro. ---- */
+const MOTION_LEVELS = [null,
+  { name: 'Calm', say: 'Things fade in once. Nothing moves as you scroll.' },
+  { name: 'Smooth', say: 'Gentle reveals as you scroll.' },
+  { name: 'Cinematic', pro: true, say: 'The look’s own scroll story, slideshows and bento grids.' },
+  { name: 'Immersive', pro: true, say: 'All of that, plus a live light behind the opening that follows the pointer.' }];
+const motionLevel = n => Math.max(1, Math.min(4, Math.round(+n || 2)));
+function calmMotion() {
+  return `@media (prefers-reduced-motion:no-preference){
+@keyframes rk-calm{from{opacity:0}}
+.hero-text,.hero-media,.hero-visual{animation:rk-calm .9s ease-out both}
+.hero-media,.hero-visual{animation-delay:.2s}
+}`;
+}
+// level 3 and up: what's added to every look (its own story, or for the six hand-made looks a fuller one)
+function cinemaCss(s, own) {
+  const keep = (ARCH[s.arch] || {}).keep || {};
+  const story = own ? '' : `@supports (animation-timeline:view()){
+  @keyframes rk-big{from{scale:.86;opacity:.15}}
+  @keyframes rk-par{from{translate:0 9vh}to{translate:0 -9vh}}
+  @keyframes rk-open{from{clip-path:inset(12% 10% round 18px)}to{clip-path:inset(0 round 0)}}
+  .sec h2{transform-origin:0 100%;animation:rk-big linear both;animation-timeline:view();animation-range:entry 0% cover 40%}
+  .sec-head.center h2,.cta h2{transform-origin:50% 100%}
+  .gallery .img:nth-child(even),.card-img{animation:rk-par linear both;animation-timeline:view()}
+  .hero-media{animation:rk-open linear both;animation-timeline:view();animation-range:exit -40% exit 30%}
+}`;
+  const bento = keep.cards ? '' : `@media (min-width:821px){
+.cards:has(>.card:nth-child(3)){display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-flow:dense;gap:16px}
+.cards:has(>.card:nth-child(3))>.card{grid-column:span 2;margin:0}
+.cards:has(>.card:nth-child(3))>.card:nth-child(5n+1){grid-column:span 4;grid-row:span 2}
+.cards:has(>.card:nth-child(3))>.card:nth-child(5n+4),.cards:has(>.card:nth-child(3))>.card:nth-child(5n){grid-column:span 3}
+.cards:has(>.card:nth-child(3))>.card:nth-child(5n+1) h3{font-size:clamp(26px,2.6vw,38px)}
+.cards:has(>.card:nth-child(3))>.card:nth-child(5n+1) .card-img{aspect-ratio:16/9}
+}`;
+  const car = keep.gallery ? '' : `.gallery.rk-car{display:flex;grid-template-columns:none;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;gap:16px;padding-bottom:6px;scrollbar-width:none}
+.gallery.rk-car::-webkit-scrollbar{display:none}
+.gallery.rk-car .img{flex:0 0 min(72%,760px);aspect-ratio:16/10;margin:0;scroll-snap-align:center;rotate:none}
+.rk-car-ctl{display:flex;gap:8px;align-items:center;margin-top:16px}
+.rk-car-ctl button{width:44px;height:44px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;font:600 16px/1 system-ui;cursor:pointer;opacity:.8}
+.rk-car-ctl button:hover{opacity:1}
+.rk-car-ctl button:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.rk-car-ctl output{margin-left:8px;font-size:13px;opacity:.7}`;
+  return `${story ? `@media (prefers-reduced-motion:no-preference){${story}}` : ''}\n${bento}\n${car}`;
+}
+function motionCss(s, lvl = 2) {
+  if (lvl <= 1) return calmMotion();
+  const own = s.arch === 'nightfall' ? nightfallMotion : s.arch === 'riviera' ? rivieraMotion : LOOK_MOTION[s.arch];
+  return (lvl >= 3 && own ? own() : smoothMotion(s)) + (lvl >= 3 ? '\n' + cinemaCss(s, !!own) : '');
+}
+// level 3 and up: picture sets become slideshows (the APG carousel: buttons, a pause, no autoplay while you're in it)
+// level 4: a live shader light behind the opening, in the look's own colours, that leans toward the pointer
+const MOTION_JS = function (lvl, keepGallery) {
+  var still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  document.querySelectorAll('.gallery').forEach(function (g, gi) {
+    var slides = g.querySelectorAll(':scope>.img'); if (keepGallery || slides.length < 3) return;
+    g.classList.add('rk-car'); g.setAttribute('role', 'group'); g.setAttribute('aria-roledescription', 'carousel'); g.setAttribute('aria-label', 'Pictures'); g.id = g.id || 'rk-car-' + gi;
+    slides.forEach(function (s, i) { s.setAttribute('aria-roledescription', 'slide'); s.setAttribute('aria-label', (i + 1) + ' of ' + slides.length); });
+    var ctl = document.createElement('div'); ctl.className = 'rk-car-ctl';
+    ctl.innerHTML = '<button type="button" data-d="-1" aria-label="Previous picture" aria-controls="' + g.id + '">←</button><button type="button" data-p aria-label="Pause slideshow" aria-controls="' + g.id + '">❚❚</button><button type="button" data-d="1" aria-label="Next picture" aria-controls="' + g.id + '">→</button><output aria-live="polite"></output>';
+    g.after(ctl);
+    var at = 0, out = ctl.querySelector('output'), pb = ctl.querySelector('[data-p]'), paused = still, inside = false, t;
+    function go(i) { at = (i + slides.length) % slides.length; g.scrollTo({ left: slides[at].offsetLeft - (g.clientWidth - slides[at].clientWidth) / 2, behavior: still ? 'auto' : 'smooth' }); out.textContent = (at + 1) + ' / ' + slides.length; }
+    function tick() { clearTimeout(t); if (!paused && !inside) t = setTimeout(function () { go(at + 1); tick(); }, 4500); }
+    function setPaused(p) { paused = p; pb.textContent = p ? '▶' : '❚❚'; pb.setAttribute('aria-label', p ? 'Play slideshow' : 'Pause slideshow'); tick(); }
+    ctl.querySelectorAll('[data-d]').forEach(function (b) { b.onclick = function () { go(at + +b.dataset.d); }; });
+    pb.onclick = function () { setPaused(!paused); };
+    [g, ctl].forEach(function (el) { el.addEventListener('mouseenter', function () { inside = true; tick(); }); el.addEventListener('mouseleave', function () { inside = false; tick(); }); el.addEventListener('focusin', function () { inside = true; tick(); }); el.addEventListener('focusout', function () { inside = false; tick(); }); });
+    setPaused(paused); out.textContent = '1 / ' + slides.length;
+  });
+  if (lvl < 4) return;
+  var hero = document.querySelector('.hero'); if (!hero) return;
+  var cv = document.createElement('canvas'); cv.className = 'rk-fx'; cv.setAttribute('aria-hidden', 'true');
+  var gl = cv.getContext('webgl', { premultipliedAlpha: false, antialias: false }); if (!gl) return;
+  hero.prepend(cv);
+  var css = getComputedStyle(document.documentElement), probe = document.createElement('canvas').getContext('2d');
+  function rgb(v, d) { probe.fillStyle = d; probe.fillStyle = (v || '').trim() || d; var h = probe.fillStyle, m; if (h[0] === '#') return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16) / 255; }); m = h.match(/[\d.]+/g); return m ? m.slice(0, 3).map(function (x) { return x / 255; }) : [0, 0, 0]; }
+  var bg = rgb(css.getPropertyValue('--bg'), '#111'), mk = rgb(css.getPropertyValue('--mark') || css.getPropertyValue('--accent'), '#f60'), tx = rgb(css.getPropertyValue('--text'), '#eee');
+  var dark = .2126 * bg[0] + .7152 * bg[1] + .0722 * bg[2] < .45;
+  var vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+  var fs = 'precision mediump float;uniform vec2 r,m;uniform float t;uniform vec3 a,b,c;uniform float dk;' +
+    'float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}' +
+    'float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}' +
+    'float fb(vec2 p){float v=0.,s=.5;for(int i=0;i<5;i++){v+=s*n(p);p=p*2.03+vec2(1.7,9.2);s*=.5;}return v;}' +
+    'void main(){vec2 u=gl_FragCoord.xy/r;vec2 q=u*vec2(r.x/r.y,1.)*2.2;float tt=t*.045;' +
+    'vec2 w=vec2(fb(q+tt),fb(q+vec2(5.2,1.3)-tt));float f=fb(q+3.*w+vec2(tt*.7,-tt));' +
+    'float g=smoothstep(.55,0.,distance(u,m))*.55;' +
+    'vec3 col=mix(a,b,smoothstep(.35,.95,f)*.9+g);col=mix(col,c,smoothstep(.8,1.05,f+g*.4)*.18);' +
+    'float alpha=dk>.5?.8:.4;gl_FragColor=vec4(col,alpha*(.55+.45*smoothstep(0.,.7,f+g)));}';
+  function sh(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }
+  var pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { cv.remove(); return; }
+  gl.useProgram(pr);
+  var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  var lp = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
+  var U = function (k) { return gl.getUniformLocation(pr, k); };
+  gl.uniform3fv(U('a'), bg); gl.uniform3fv(U('b'), mk); gl.uniform3fv(U('c'), tx); gl.uniform1f(U('dk'), dark ? 1 : 0);
+  var mx = .7, my = .6, tmx = .7, tmy = .6, on = true, raf = 0, t0 = performance.now();
+  function size() { var d = Math.min(devicePixelRatio || 1, 1.5), w = hero.clientWidth, h = hero.clientHeight; cv.width = Math.max(1, w * d * .6); cv.height = Math.max(1, h * d * .6); gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(U('r'), cv.width, cv.height); }
+  function draw(now) { mx += (tmx - mx) * .06; my += (tmy - my) * .06; gl.uniform2f(U('m'), mx, my); gl.uniform1f(U('t'), still ? 20 : (now - t0) / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3); if (on && !still) raf = requestAnimationFrame(draw); }
+  size(); addEventListener('resize', function () { size(); if (still) draw(0); });
+  hero.addEventListener('pointermove', function (e) { var b = hero.getBoundingClientRect(); tmx = (e.clientX - b.left) / b.width; tmy = 1 - (e.clientY - b.top) / b.height; }, { passive: true });
+  new IntersectionObserver(function (es) { on = es[0].isIntersecting; cancelAnimationFrame(raf); if (on || still) raf = requestAnimationFrame(draw); }).observe(hero);
+  draw(t0);
+};
+const FX_CSS = `.hero{isolation:isolate}.rk-fx{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+.hero>.wrap,.hero .hero-text{position:relative;z-index:2}`;
+
+// level 2 for every look: gentle reveals as you scroll
+function smoothMotion(s) {
   const rise = s.arch === 'swiss' || s.arch === 'block' ? 'rk-clip' : 'rk-up';
   return `@media (prefers-reduced-motion:no-preference){
 @keyframes rk-up{from{opacity:0;translate:0 28px}}
