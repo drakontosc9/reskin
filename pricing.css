@@ -1,0 +1,39 @@
+/* Reskin — the Pricing tab (pricing.js) */
+.pricing{max-width:1180px;margin:40px auto 0;padding:0 28px 80px}
+.pr-head{max-width:40em;margin-bottom:28px}
+.pr-head h1{font:400 52px/1.05 var(--font-d);margin:0 0 10px;letter-spacing:-.01em}
+.pr-head p{color:var(--muted);margin:0;font-size:16px}
+.pr-plans{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:16px;align-items:start}
+.pr-plan{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:12px}
+.pr-plan h2{margin:0;font-size:18px;font-weight:600}
+.pr-kit{border-color:var(--ink);box-shadow:0 1px 0 var(--ink)}
+.pr-price{margin:0;display:flex;align-items:baseline;gap:6px}
+.pr-price b{font:400 40px/1 var(--font-d)}
+.pr-price span{color:var(--muted)}
+.pr-sub{margin:0;color:var(--muted)}
+.pr-sub code,.pr-plan code{font:13px 'JetBrains Mono',monospace;background:var(--well);padding:1px 5px;border-radius:4px}
+.pr-plan ul{list-style:none;margin:4px 0;padding:0;display:grid;gap:8px}
+.pr-plan li{display:flex;gap:8px;align-items:flex-start}
+.pr-plan li svg{width:18px;height:18px;flex:none;margin-top:2px;color:var(--accent)}
+.pr-btn{display:inline-flex;align-items:center;justify-content:center;height:42px;padding:0 18px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--panel);font:600 14px var(--font-b);text-decoration:none;cursor:pointer;margin-top:auto}
+.pr-btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.pr-btn:hover{border-color:var(--ink)}
+.pr-btn:focus-visible,.pr-opt input:focus-visible,.pr-on input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pr-opts{border:0;margin:0;padding:0;display:grid;gap:8px}
+.pr-opts legend{font-weight:600;margin-bottom:6px;padding:0}
+.pr-opt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);cursor:pointer}
+.pr-opt:has(input:checked){border-color:var(--ink)}
+.pr-opt input{margin-top:4px;accent-color:var(--accent)}
+.pr-opt > span{display:grid;gap:2px}
+.pr-opt b small{font-weight:500;color:var(--muted);margin-left:6px}
+.pr-opt small{color:var(--muted);font-size:12.5px}
+.pr-note{margin:0;font-size:12.5px;color:var(--muted);border-left:2px solid var(--accent);padding-left:10px}
+.pr-on{display:flex;gap:8px;align-items:center;font-weight:600}
+.pr-on input{accent-color:var(--accent);width:16px;height:16px}
+.pr-on small{font-weight:400;color:var(--muted);margin-left:4px}
+.pr-acts{display:flex;flex-wrap:wrap;gap:8px}
+.pr-acts .pr-btn{margin-top:0}
+.pr-peek{margin:0;max-height:420px;overflow:auto;background:var(--well);border-radius:10px;padding:14px;font:12.5px/1.55 'JetBrains Mono',monospace;white-space:pre-wrap}
+.pr-fine{color:var(--muted);font-size:13px;margin:20px 0 0}
+@media (max-width:980px){.pr-plans{grid-template-columns:1fr 1fr}.pr-kit{grid-column:1/-1}}
+@media (max-width:640px){.pricing{padding:0 16px 60px;margin-top:24px}.pr-plans{grid-template-columns:1fr}.pr-head h1{font-size:40px}}
