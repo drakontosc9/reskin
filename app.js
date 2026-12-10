@@ -1011,7 +1011,7 @@ function renderComps() {
   shown.forEach(c => {
     const t = document.createElement('div'); t.className = 'ctile';
     t.innerHTML = `<div class="cthumb"><span class="src">${esc(c.source)}</span></div>
-      <div class="cmeta"><b title="${esc(c.name)}">${esc(c.name)}</b>${c.note ? `<span class="note">${esc(c.note)}</span>` : ''}
+      <div class="cmeta"><b title="${esc(c.name)}">${esc(c.name)}</b>${c.note ? `<span class="note">${esc(c.note)}</span>` : ''}${'licence' in c ? licenceHtml(c.licence) : ''}
         <div class="row"><select data-move>${colls.map(n => `<option ${n === c.collection ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">+ New…</option></select>
         <button class="ghost" data-use>Use as design</button><button class="icon" data-del title="Remove from Library" aria-label="Remove ${esc(c.name)} from Library">${ic('x')}</button></div></div>`;
     const f = document.createElement('iframe');

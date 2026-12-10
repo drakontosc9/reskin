@@ -29,7 +29,10 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 | `demo.html`, `demo.js`, `demo-inner.html` | a made-up shop to try the extension's picker on (`part.js`); nothing is saved |
 | `extension.html`, `reskin-extension.zip` | the extension's download page, and the download |
 | `ideas.html` | Great ideas (linked in the footer): sites to get UI from, and how to bring it in |
-| `info.css` | the styles `extension.html` and `ideas.html` share |
+| `privacy.html`, `terms.html`, `refund.html`, `licences.html` | the legal pages (linked in the footer). Placeholders the owner must fill in are marked `<mark class="todo">` |
+| `LICENSE` | Reskin's own code: all rights reserved (fonts and imported components keep their own licences) |
+| `fonts/` | self-hosted Inter, Instrument Serif and JetBrains Mono (woff2), `fonts.css`, and each font's OFL licence |
+| `info.css` | the styles `extension.html`, `ideas.html` and the legal pages share |
 | `extension/` | the extension's source. After changing it, `part.js` or `config.js`, run `python extension/pack.py` |
 | `part.js` | copies a part of a page, and the picker to click one (used by `grab.js` and the extension) |
 | `storage.js` | where your work is kept (IndexedDB); reads it, then starts the rest |
@@ -42,7 +45,7 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 | `serve.py` | local server + link-import proxy |
 | `land.js`, `land.css` | Reskin's landing page (the tool itself is at `#start`) |
 | `cloud.js`, `config.js` | optional Supabase accounts and sync |
-| `supabase/schema.sql` | database tables + security rules for Supabase |
+| `supabase/schema.sql` | database tables + security rules for Supabase, and `delete_my_account()` (also in `supabase/migrations/`: run it on an existing project, or the **Delete my account** button shows an error) |
 
 ## Accounts and cloud saving (Supabase, optional)
 

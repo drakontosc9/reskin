@@ -91,6 +91,27 @@ function pickItems(list) {
   });
 }
 
+/* ------------------------------------------------------------------ licences (no network: tests/libraries.test.js) */
+// GitHub can't tell some licences apart from the file alone: these are known by hand. Keys are lower case owner/name.
+const LICENCE_KNOWN = { 'davidhdev/react-bits': 'MIT + Commons Clause' };
+// GitHub's spdx_id → what to show ('' when it's unknown or custom: NOASSERTION, OTHER, none)
+function licenceName(repo, spdx) {
+  const known = LICENCE_KNOWN[String(repo || '').toLowerCase()]; if (known) return known;
+  const id = String(spdx || '').trim();
+  return !id || /^(NOASSERTION|OTHER)$/i.test(id) ? '' : id;
+}
+// the line under a library or component: what to say, and whether to say "Check before selling" (unknown, or doesn't allow selling)
+function licenceNote(licence) {
+  const l = String(licence || '').trim(), warn = !l || /commons clause|non-?commercial|\bnc\b|proprietary|all rights reserved/i.test(l);
+  return { text: (l ? 'Licence: ' + l : 'Licence unknown') + (warn ? ' · Check before selling' : ''), warn };
+}
+const licenceHtml = licence => { const n = licenceNote(licence); return `<span class="lic${n.warn ? ' warn' : ''}">${esc(n.text)}</span>`; };
+// best-effort: a failure just leaves it unknown
+async function repoLicence(repo) {
+  const d = await tryJson(`https://api.github.com/repos/${repo}`);
+  return licenceName(repo, d && d.license && d.license.spdx_id);
+}
+
 /* ------------------------------------------------------------------ finding a library */
 async function libText(url, lib) {
   if (!/^https:\/\//.test(url)) throw new Error('Only https links can be used');
@@ -143,7 +164,7 @@ async function repoLib(repo, home, o = {}) {
   // the files components can use: everything but the site's own pages
   const files = got.paths.filter(p => /\.(tsx?|jsx?|css|html)$/.test(p) && !/(^|\/)(node_modules|tests?|\.[\w-]+)\//.test(p) && !/\.d\.ts$/.test(p));
   const css = files.filter(p => /(^|\/)(globals?|index|theme|themes|tokens|styles?)\.css$/.test(p)).slice(0, 3);
-  return { id: libId(o.name ? home.hostname : repo), name: o.name || titleCase(repo.split('/')[1]), home: home.href, kind: 'repo', repo, ref: got.ref, css, items, ...(items.some(i => /\.(tsx|jsx)$/.test(i.n)) ? { files } : {}) };
+  return { id: libId(o.name ? home.hostname : repo), name: o.name || titleCase(repo.split('/')[1]), home: home.href, kind: 'repo', repo, licence: await repoLicence(repo), ref: got.ref, css, items, ...(items.some(i => /\.(tsx|jsx)$/.test(i.n)) ? { files } : {}) };
 }
 // The site's own repository, found by searching GitHub: only one that gives this site as its website counts
 async function repoByHomepage(host) {
@@ -313,7 +334,7 @@ function libLoad(lib, item) {
   if (!LIBS.got.has(key)) LIBS.got.set(key, (async () => {
     const f = await libFiles(lib, item), script = p => !/\.css$/.test(p.name), first = f.parts.find(p => p.main && script(p)) || f.parts.find(script) || f.parts[0];
     if (!first) throw new Error('Its code couldn’t be read');
-    const base = { name: item.t, source: lib.name, url: lib.home, collection: lib.name, from: key };
+    const base = { name: item.t, source: lib.name, url: lib.home, licence: lib.licence || '', collection: lib.name, from: key };   // url + licence: where it's from and what it allows
     if (/\.html$/.test(item.n)) return Object.assign(base, { kind: 'html', code: htmlItem(first.code) });
     // the one that's shown can be called the same as one it needs ("alert" shows "alert"): then it gets a name of its own
     const stem = s => s.replace(/\.\w+$/, '').toLowerCase();
@@ -442,7 +463,7 @@ function paintLib(box, lib, inStudio) {
   const groups = [...new Set(lib.items.map(itemGroup))].sort((a, b) => a.localeCompare(b)); if (!groups.includes(LIBS.g)) LIBS.g = '';
   const repo = lib.repo ? `<a href="https://github.com/${esc(lib.repo)}" target="_blank" rel="noopener">Its code and licence</a>` : '';
   box.innerHTML = `<div class="lb-h">${inStudio ? '' : `<h3>${esc(lib.name)}</h3>`}
-      <p class="found"><a href="${esc(lib.home)}" target="_blank" rel="noopener">${esc(new URL(lib.home).hostname)}</a>${repo ? ' · ' + repo : ''} <span data-lib-kept="${esc(lib.id)}">${keptText(lib)}</span></p>
+      <p class="found"><a href="${esc(lib.home)}" target="_blank" rel="noopener">${esc(new URL(lib.home).hostname)}</a>${repo ? ' · ' + repo : ''} · ${licenceHtml(lib.licence)} <span data-lib-kept="${esc(lib.id)}">${keptText(lib)}</span></p>
       <div class="lb-find"><input type="search" class="lb-q" placeholder="Search ${lib.items.length} components" aria-label="Search ${esc(lib.name)}" value="${esc(LIBS.q)}">
         ${groups.length > 1 ? `<select class="lb-g" aria-label="Kind of component"><option value="">All kinds</option>${groups.map(g => `<option ${g === LIBS.g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>` : ''}
         ${inStudio ? '' : `<button class="ghost lb-up" type="button">${ic('refresh-cw')} Update</button><button class="ghost lb-rm" type="button">Remove</button>`}</div>

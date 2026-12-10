@@ -654,7 +654,7 @@ function renderCompView() {
   box.innerHTML = `<div class="cv">
     <div class="bx-panel cv-list"><div class="bx-h"><h3>Your components</h3></div>${comps.list.map(x => `<button class="cv-item ${x.id === c.id ? 'on' : ''}" data-c="${x.id}"><span>${esc(x.name)}</span><small>${esc(x.source)}</small></button>`).join('')}</div>
     <div class="cv-main">
-      <div class="bx-panel"><div class="bx-h"><h3>${esc(c.name)} <small>· ${esc(c.source)}${c.collection ? ' · ' + esc(c.collection) : ''}</small></h3>
+      <div class="bx-panel"><div class="bx-h"><h3>${esc(c.name)} <small>· ${esc(c.source)}${c.collection ? ' · ' + esc(c.collection) : ''}</small>${'licence' in c ? ' ' + licenceHtml(c.licence) : ''}</h3>
         <div class="bx-row"><div class="seg" id="cvDev"><button data-d="desktop" class="${B.compDevice === 'desktop' ? 'on' : ''}">Desktop</button><button data-d="mobile" class="${B.compDevice === 'mobile' ? 'on' : ''}">Mobile</button></div>
         <button class="ghost ${INS.on ? 'on' : ''}" id="cvInspect" aria-pressed="${INS.on}" style="height:34px;padding:0 14px;font-size:13px" title="Click any part of it and change it — Reskin rewrites its code">${ic('search')} Inspect &amp; edit</button>
         <button class="ghost" id="cvSave" style="height:34px;padding:0 14px;font-size:13px" title="Changes are saved as you make them; this makes sure">Save</button>
