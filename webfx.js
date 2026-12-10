@@ -11,11 +11,13 @@
  */
 
 const FX_COMMON = `precision highp float;
-uniform vec2 uRes, uPtr, uVel; uniform float uTime, uScroll, uAmt, uDark, uLayer; uniform vec3 uC0, uC1, uC2;
+uniform vec2 uRes, uPtr, uVel; uniform float uTime, uScroll, uAmt, uDark, uLayer, uDpr; uniform vec3 uC0, uC1, uC2; uniform vec4 uTxt;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + 1.), u.x), u.y); }
 float fbm(vec2 p) { float v = 0., a = .5; mat2 r = mat2(.8, -.6, .6, .8); for (int i = 0; i < 5; i++) { v += a * vnoise(p); p = r * p * 2.03 + .17; a *= .5; } return v; }
+// the hero's words (uTxt: their box in canvas pixels): the layer steps back behind them, so they stay easy to read
+float txtMask(vec2 q) { if (uTxt.z <= uTxt.x) return 1.; vec2 d = max(uTxt.xy - q, q - uTxt.zw); return mix(.25, 1., smoothstep(-4. * uDpr, 36. * uDpr, max(d.x, d.y))); }
 `;
 
 const FX = {
@@ -37,21 +39,22 @@ void main() {
   float sheen = smoothstep(.62, .7, g) * (1. - smoothstep(.7, .86, g));
   col += sheen * .12 * (uDark > .5 ? uC2 : vec3(1.));
   col += (hash(gl_FragCoord.xy + uTime) - .5) / 128.;   // no banding
-  if (uLayer > .5) gl_FragColor = vec4(col, g * uAmt);   // over the page: only the folds, the page shows between them
-  else gl_FragColor = vec4(mix(uC0, col, uAmt), 1.);
+  float k = uAmt * txtMask(gl_FragCoord.xy);
+  if (uLayer > .5) gl_FragColor = vec4(col, g * k);   // over the page: only the folds, the page shows between them
+  else gl_FragColor = vec4(mix(uC0, col, k), 1.);
 }` },
 
   // A cluster of glossy blobs that melt into each other, lit like studio glass; one follows the pointer
   orbs: {
     label: 'Glass blobs', blurb: 'Glossy 3D shapes that melt together and follow the pointer.', amt: 1, res: .6, alpha: true,
     fs: FX_COMMON + `
-float T; vec3 M;
+float T, CX, SP; vec3 M;
 float smin(float a, float b, float k) { float h = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, h) - k * h * (1. - h); }
 float map(vec3 p) {
   float asp = uRes.x / uRes.y, d = length(p - M) - .38;
   for (int i = 0; i < 4; i++) {
     float f = float(i);
-    vec3 c = vec3(.42 * asp + sin(T * .55 + f * 1.9) * .55 * asp, sin(T * .43 + f * 2.7) * .75, cos(T * .31 + f * 1.3) * .5);
+    vec3 c = vec3(CX + sin(T * .55 + f * 1.9) * SP, sin(T * .43 + f * 2.7) * .5, cos(T * .31 + f * 1.3) * .5);
     d = smin(d, length(p - c) - (.34 + .1 * sin(f * 3.1)), .55);
   }
   return d;
@@ -61,16 +64,20 @@ void main() {
   T = uTime; float asp = uRes.x / uRes.y;
   vec2 p = (gl_FragCoord.xy - .5 * uRes) / uRes.y * 2.;
   M = vec3((uPtr / uRes - .5) * 2. * vec2(asp, 1.) * 1.25, .3);
+  // the cluster floats in the room right of the words when there's room for it (1.6: screen to the z = 0 plane)
+  float edge = uTxt.z > uTxt.x ? (uTxt.z / uRes.x * 2. - 1.) * asp : -asp;
+  if (edge < asp * .45) { CX = 1.6 * (edge + asp) * .5; SP = 1.6 * (asp - edge) * .5 * .3; } else { CX = .42 * asp; SP = .55 * asp; }
   vec3 ro = vec3(0, 0, 4), rd = normalize(vec3(p, -2.5));
   float t = 0., dm = 1e3;
   for (int i = 0; i < 60; i++) { float d = map(ro + rd * t); dm = min(dm, d); if (d < .001 || t > 8.) break; t += d; }
-  if (t > 8.) { float g = exp(-dm * 7.) * .22 * uAmt; gl_FragColor = vec4(uC1, g); return; }   // a soft glow around the shapes
+  float tm = txtMask(gl_FragCoord.xy);
+  if (t > 8.) { float g = exp(-dm * 7.) * .22 * uAmt * tm; gl_FragColor = vec4(uC1, g); return; }   // a soft glow around the shapes
   vec3 pos = ro + rd * t, n = nrm(pos), r = reflect(rd, n), l = normalize(vec3(.6, .8, .5));
   float dif = max(dot(n, l), 0.), fres = pow(1. - max(dot(n, -rd), 0.), 3.);
   float box = smoothstep(.55, .85, r.y) + .6 * smoothstep(.75, .95, r.x) + .3 * smoothstep(.8, .98, -r.x);   // studio softboxes, reflected
   vec3 base = mix(uC1, uC2, .5 + .5 * n.y);
   vec3 col = base * (.32 + .6 * dif) + box * .75 + fres * mix(uC2, vec3(1.), .4) * .9 + pow(max(dot(r, l), 0.), 40.) * .8;
-  gl_FragColor = vec4(col, uAmt);
+  gl_FragColor = vec4(col, uAmt * tm);
 }` },
 
   // Ink that pours from the pointer and drifts away on a slow current, like a fluid
@@ -96,13 +103,13 @@ void main() {
   vec2 uv = gl_FragCoord.xy / uRes, e = 1. / uSim;
   float v = (texture2D(uInk, uv).r * 2. + texture2D(uInk, uv + vec2(e.x, 0)).r + texture2D(uInk, uv - vec2(e.x, 0)).r + texture2D(uInk, uv + vec2(0, e.y)).r + texture2D(uInk, uv - vec2(0, e.y)).r) / 6.;
   vec3 col = mix(uC1, uC2, smoothstep(.35, 1., v));
-  gl_FragColor = vec4(col, smoothstep(0., .55, v) * uAmt);
+  gl_FragColor = vec4(col, smoothstep(0., .55, v) * uAmt * txtMask(gl_FragCoord.xy));
 }` },
 
   // A field of soft points drifting on a current; they make way for the pointer
   field: {
     label: 'Particle field', blurb: 'Thousands of soft points drifting in depth, parting around the pointer.', amt: .75, res: 1, alpha: true, points: true,
-    vs: FX_COMMON.replace('precision highp float;', 'precision highp float; attribute vec2 aP; varying vec3 vC; varying float vA; uniform float uDpr;') + `
+    vs: FX_COMMON.replace('precision highp float;', 'precision highp float; attribute vec2 aP; varying vec3 vC; varying float vA;') + `
 void main() {
   float asp = uRes.x / uRes.y, z = hash(aP * 17.3), t = uTime * .05;
   vec2 pos = (aP * 2. - 1.) * 1.08 + (vec2(fbm(aP * 2.6 + t), fbm(aP * 2.6 + 7.1 - t)) - .5) * .5;
@@ -114,7 +121,7 @@ void main() {
   gl_PointSize = (1.6 + 4.2 * z * z) * uDpr * (1. + k);
   vC = mix(uC1, uC2, z * uDark); vA = (.35 + .65 * z) * uAmt * (uDark > .5 ? 1. : .6);   // ink dots on paper read stronger than light on dark
 }`,
-    fs: 'precision highp float; varying vec3 vC; varying float vA; void main() { float d = length(gl_PointCoord - .5); gl_FragColor = vec4(vC, smoothstep(.5, .15, d) * vA); }' },
+    fs: 'precision highp float; uniform vec4 uTxt; uniform float uDpr; varying vec3 vC; varying float vA;\n' + FX_COMMON.slice(FX_COMMON.indexOf('float txtMask')).replace('`', '') + 'void main() { float d = length(gl_PointCoord - .5); gl_FragColor = vec4(vC, smoothstep(.5, .15, d) * vA * txtMask(gl_FragCoord.xy)); }' },
 };
 const FX_IDS = Object.keys(FX);
 
@@ -181,6 +188,18 @@ function __rkFx(C) {
     return { t: t, f: f };
   }
   // the pointer, in the canvas's own pixels; when nobody is pointing, a slow ghost keeps the effect alive
+  var TXT = [0, 0, 0, 0];
+  // the box around the hero's words, headline to buttons (a range measures the words themselves, not their full-width blocks)
+  function measureText() {
+    TXT = [0, 0, 0, 0]; if (!host) return;
+    var hb = host.getBoundingClientRect(), x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    host.querySelectorAll('h1,h2,p,.eyebrow,.btn,.btns a,dl').forEach(function (el) {
+      var q; if (/^(A|BUTTON)$/.test(el.tagName) || el.classList.contains('btn')) q = el.getBoundingClientRect(); else { var rg = document.createRange(); rg.selectNodeContents(el); q = rg.getBoundingClientRect(); }
+      if (!q.width || !q.height || q.bottom < hb.top || q.top > hb.bottom) return;
+      x0 = Math.min(x0, q.left); y0 = Math.min(y0, q.top); x1 = Math.max(x1, q.right); y1 = Math.max(y1, q.bottom);
+    });
+    if (x1 > x0) TXT = [(x0 - hb.left) * scale, H - (y1 - hb.top) * scale, (x1 - hb.left) * scale, H - (y0 - hb.top) * scale];
+  }
   var px = -1, py = -1, lastMove = -1e9, P = [0, 0], V = [0, 0], L = [0, 0], scale = 1, W = 0, H = 0, t0 = performance.now(), frame = 0;
   addEventListener('pointermove', function (e) { px = e.clientX; py = e.clientY; lastMove = performance.now(); }, { passive: true });
   function size() {
@@ -199,7 +218,7 @@ function __rkFx(C) {
     gl.uniform2f(p.u('uPtr'), P[0], P[1]); gl.uniform2f(p.u('uVel'), V[0], V[1]); gl.uniform2f(p.u('uLast'), L[0], L[1]);
     gl.uniform1f(p.u('uScroll'), host ? Math.max(0, -r.top) / Math.max(innerHeight, 1) : scrollY / Math.max(innerHeight, 1));
     gl.uniform3fv(p.u('uC0'), col.c0); gl.uniform3fv(p.u('uC1'), col.c1); gl.uniform3fv(p.u('uC2'), col.c2); gl.uniform1f(p.u('uDark'), col.dark);
-    gl.uniform1f(p.u('uDpr'), scale); gl.uniform1f(p.u('uLayer'), host ? 0 : 1); gl.uniform2f(p.u('uSim'), simW, simH);
+    gl.uniform4f(p.u('uTxt'), TXT[0], TXT[1], TXT[2], TXT[3]); gl.uniform1f(p.u('uDpr'), scale); gl.uniform1f(p.u('uLayer'), host ? 0 : 1); gl.uniform2f(p.u('uSim'), simW, simH);
   }
   function draw() {
     if (stop) return;
@@ -207,6 +226,7 @@ function __rkFx(C) {
     frame++;
     if (frame % 30 === 1) { if (!cv.isConnected || (C.place !== 'page' && findHost() !== host)) attach(); else readColours(); }
     var r = size(); if (document.hidden || r.bottom < 0 || r.top > innerHeight) return;
+    if (frame % 30 === 1 || frame < 4) measureText();
     var t = (performance.now() - t0) / 1000, idle = performance.now() - lastMove > 2500 || px < 0;
     var tx = idle ? r.width * (.5 + .34 * Math.sin(t * .31)) : px - (r.left || 0), ty = idle ? r.height * (.5 + .3 * Math.sin(t * .47 + 1)) : py - (r.top || 0);
     tx *= scale; ty = H - ty * scale;
