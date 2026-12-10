@@ -369,6 +369,8 @@ async function setView(v) {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   if (v === 'components' || v === 'component') { $('results').hidden = false; renderGrid(); $('results').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (!state.model) {
+    // nothing pasted yet: Explore is just the box to paste into, and the other tabs send you there
+    if (!$('src').value.trim()) { $('results').hidden = true; if (v !== 'all') { setView('all'); shakeSrc(); toast('Link to your site or drop in its HTML first'); } return; }
     try { busy('Reading your site…'); if (!await loadSource()) return; } catch (e) { toast(e.message, 4000); return; } finally { busy(null); }
   }
   $('results').hidden = false;   // the site may have been read elsewhere (e.g. opening a project), so always show the workspace
@@ -1252,7 +1254,6 @@ $('tPick').onclick = () => $('tfile').click();
 $('tfile').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) useTargetFiles(fs); };
 $('tPaste').onclick = () => { setTarget({ name: 'pasted design', text: '', kind: 'html', assets: new Map(), tokens: null, pasting: true }); $('tSrc').focus(); };
 $('tClear').onclick = () => { setTarget(null); if (state.mood === 'target') { state.mood = 'all'; renderChips(); } };
-$('sample').onclick = () => { $('src').value = SAMPLE; state.srcName = ''; state.srcAssets = new Map(); state.srcKey = null; $('srcInfo').hidden = true; };
 $('clear').onclick = () => { $('src').value = ''; state.srcName = ''; state.srcAssets = new Map(); state.srcKey = null; $('srcInfo').hidden = true; $('src').focus(); };
 $('src').addEventListener('input', () => { state.srcKey = null; });
 $('gen').onclick = generate;
@@ -1268,7 +1269,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (!VIEWS[state.view] || e.target.closest && e.target.closest('.intro'))) generate();
 });
 
-$('src').value = SAMPLE;
+$('src').value = '';
 renderTargetCard();
 renderChips();
 updateSavedCount();

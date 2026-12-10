@@ -141,14 +141,14 @@ async function openProject(p) {
   if (state.view === 'studio' || state.view === 'build') renderBuild();
   return true;
 }
-// closes the open project: back to the sample page, the way Reskin starts
+// closes the open project: back to an empty box, the way Reskin starts
 async function closeProject() {
   keepChoices();
   B.project = null; B.sel = null; B.wizard = null;
   store.set('reskin.currentProject', null);
-  $('src').value = SAMPLE; $('base').value = '';
+  $('src').value = ''; $('base').value = '';
   Object.assign(state, { model: null, srcKey: null, srcName: '', srcAssets: new Map(), palette: null, heroType: 'auto', extraImgs: [], advStyle: null });
-  try { await loadSource(); } finally { busy(null); }
+  setView('all');
 }
 
 /* ---- every project you keep ---- */

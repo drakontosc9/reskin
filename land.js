@@ -34,7 +34,7 @@ addEventListener('popstate', showStart);   // links to #start too
 }
 
 // the walkthrough: the sample site, straight into Studio, so the first thing anyone sees is Reskin working
-$('landSample').onclick = () => { history.pushState(null, '', '#start'); showStart(); $('sample').click(); generate(); };
+$('landSample').onclick = () => { history.pushState(null, '', '#start'); showStart(); $('src').value = SAMPLE; state.srcName = ''; state.srcAssets = new Map(); state.srcKey = null; $('srcInfo').hidden = true; generate(); };
 
 /* ---- the moving parts */
 // is a step wanted? at: how far down the page it starts, in screens (for the first screen), else null: when it comes into view
