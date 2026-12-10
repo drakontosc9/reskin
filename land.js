@@ -17,10 +17,11 @@ function showStart() {
 }
 addEventListener('popstate', showStart);   // links to #start too
 {
-  // Explore (from its tab, a menu of your own, or anywhere else) is the tool; the logo is the landing page
+  // Every tab (Explore, Studio, Library, from the header, a menu of your own or anywhere else) is the tool; the logo is
+  // the landing page. Studio stays empty while the landing page is in front, so a tab has to bring the tool forward.
   const base = setView;
   setView = async function (v) {
-    if (v === 'all' && !atTool()) { history.pushState(null, '', '#start'); showStart(); }
+    if (!atTool()) { history.pushState(null, '', '#start'); showStart(); }
     return base.apply(this, arguments);
   };
   $('home').onclick = e => {
