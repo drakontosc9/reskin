@@ -52,12 +52,14 @@ function pushToast(o) {
   const box = toastBox(), plain = !o.undo && !(o.more && o.more.length);
   // the same plain message again: one message that counts
   const same = plain && TOASTS.items.find(i => i.plain && i.text === o.text);
+  // a message about the same thing (o.key) replaces the one before it, so trying looks one after another shows one notice
+  if (o.key) TOASTS.items.filter(i => i.key === o.key).forEach(toastGone);
   if (same) { same.n++; same.el.querySelector('.tst-n').textContent = '×' + same.n; same.ms = o.ms || 2200; toastTimer(same); return same; }
   const el = document.createElement('div'); el.className = 'tst' + (plain ? '' : ' tst-act');
   if (o.loud) el.setAttribute('aria-live', 'assertive');
   const more = (o.more || []).filter(x => x && x.run);
   el.innerHTML = `<span class="tst-t">${esc(o.text)}</span><span class="tst-n"></span>${more.map((x, i) => `<button type="button" class="tst-more" data-i="${i}">${esc(x.short || x.label)}</button>`).join('')}${o.undo ? '<button type="button" class="tst-undo">Undo</button>' : ''}`;
-  const it = { el, text: o.text, plain, n: 1, ms: o.ms || (plain ? 2200 : 8000) };
+  const it = { el, text: o.text, plain, key: o.key, n: 1, ms: o.ms || (plain ? 2200 : 8000) };
   // an older Undo also takes back what came after it: it says so, and the newer Undo messages go with it
   if (o.undo) { it.undo = true; el.querySelector('.tst-undo').onclick = () => { TOASTS.items.slice(TOASTS.items.indexOf(it)).filter(i => i.undo).forEach(toastGone); o.undo(); }; }
   el.querySelectorAll('.tst-more').forEach(b => b.onclick = () => { toastGone(it); more[+b.dataset.i].run(); });
@@ -75,7 +77,7 @@ function undoLabels() {
 // Expert looks (Pro): free to try in the preview. "I'd pay for this" is how we learn whether people want them.
 const PRO_TAG = '<span class="pro-tag">Pro</span>';
 function proOffer(st) {
-  pushToast({ text: `${st.label} is an expert look, part of Pro. Try it free while Pro is in preview: scroll your page to see it.`, ms: 10000,
+  pushToast({ key: 'pro', text: `${st.label} is an expert look, part of Pro. Try it free while Pro is in preview: scroll your page to see it.`, ms: 10000,
     more: [{ label: 'I’d pay for this', run: () => proInterest(st) }] });
 }
 function proInterest(st) {
