@@ -3837,6 +3837,8 @@ function renderSite(m, s, opt = {}) {
   s = withOverrides(s);
   LINKOPT = opt; TITLEFX = !!s.titleFx;
   const lvl = motionLevel(opt.motion ?? s.motion ?? 2), moves = s.v2 && !opt.thumb;
+  // level 4 with a live effect (webfx.js: picked, or matched from an imported design) wears that layer in the opening instead of the glass
+  const fxOn = moves && lvl >= 4 && !opt.still && !!(s.fx && typeof fxTag === 'function' && fxTag(s.fx));
   const navLinks = m.nav.map(l => `<li><a ${L(l.href)}${l.current ? ' aria-current="page"' : ''}>${esc(l.text)}</a></li>`).join('');
   const menu = navLinks ? `${MENU_BTN}<nav aria-label="Main"><ul>${navLinks}</ul></nav>` : '';
   // on: the colour of the words beside it. Light words mean a dark background, so the logo made for one
@@ -3892,7 +3894,7 @@ function renderSite(m, s, opt = {}) {
     : `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="${fontLink([s.font.d, s.font.b])}" rel="stylesheet">`;
 
   return `<!doctype html>
-<html lang="en"${moves ? ` data-motion="${lvl}"` : ''}>
+<html lang="en"${moves ? ` data-motion="${lvl}"` : ''}${fxOn ? ` data-fx="${esc(s.fx.kind)}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -3903,7 +3905,7 @@ ${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(
 </style>${opt.extraHead || ''}
 </head>
 <body>
-${body}${!opt.blocks && !opt.thumb && /<iframe class="run"/.test(body) ? LIVE_SIZE : ''}${s.fxJs && !opt.thumb && !opt.preview ? `<script>${s.fxJs}<\/script>` : ''}${moves && lvl >= 3 && !opt.still ? `<script>(${MOTION_JS})(${lvl}, ${!!((ARCH[s.arch] || {}).keep || {}).gallery})<\/script>` : ''}${opt.extraBody || ''}
+${body}${!opt.blocks && !opt.thumb && /<iframe class="run"/.test(body) ? LIVE_SIZE : ''}${s.fxJs && !opt.thumb && !opt.preview ? `<script>${s.fxJs}<\/script>` : ''}${fxOn ? fxTag(s.fx) : ''}${moves && lvl >= 3 && !opt.still ? `<script>(${MOTION_JS})(${lvl}, ${!!((ARCH[s.arch] || {}).keep || {}).gallery})<\/script>` : ''}${opt.extraBody || ''}
 </body>
 </html>`;
 }
@@ -4413,7 +4415,7 @@ const MOTION_JS = function (lvl, keepGallery) {
     }, { passive: true });
     document.documentElement.addEventListener('pointerleave', function () { ring.classList.remove('on'); btns.forEach(function (o) { o.tx = o.ty = 0; }); wake(); });
   }
-  if (!hero) return;
+  if (!hero || document.documentElement.dataset.fx) return;   // a live effect (webfx.js) is in the opening instead
   // the centrepiece: a raymarched cluster of glass-like metaballs, in the page's own colours
   var cv = document.createElement('canvas'); cv.className = 'rk-fx'; cv.setAttribute('aria-hidden', 'true');
   var gl = cv.getContext('webgl', { premultipliedAlpha: false, antialias: false, alpha: true }); if (!gl) return;

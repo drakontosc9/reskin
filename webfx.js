@@ -336,16 +336,7 @@ function fxForDesign(T) {
 
 /* ---- in the app ---- */
 const fxSig = s => s && s.fx ? s.fx.kind + '|' + s.fx.place + '|' + s.fx.amt : '';
-if (typeof renderSite === 'function') {
-  // every page that wears a style with an effect gets the layer (thumbnails stay still: a dozen at once would be a lot)
-  const rs = renderSite;
-  renderSite = function (m, s, opt = {}) {
-    const html = rs.apply(this, arguments);
-    if (!s || !s.fx || s.live || opt.thumb) return html;
-    const i = html.lastIndexOf('</body>'), tag = fxTag(s.fx);
-    return i >= 0 ? html.slice(0, i) + tag + html.slice(i) : html + tag;
-  };
-}
+// renderSite (engine.js) adds the layer at motion level 4 (Immersive), in place of the glass cluster, and marks <html data-fx>
 if (typeof withProbe === 'function') {
   // reading a design: watch its WebGL from the first script on
   const wp = withProbe;
@@ -402,7 +393,7 @@ function openFx() {
       <div class="fx-grid">${FX_IDS.map(k => `<div class="fx-card${cur && cur.kind === k ? ' on' : ''}${sug && sug.kind === k ? ' sug' : ''}" data-k="${k}"><div class="fx-th"></div><b>${esc(FX[k].label)}${sug && sug.kind === k ? ' <small>suggested</small>' : ''}</b><span>${esc(FX[k].blurb)}</span>
         <button class="${cur && cur.kind === k ? 'ghost' : 'primary'}" type="button" data-use="${k}">${cur && cur.kind === k ? 'On your page' : 'Put on my page'}</button></div>`).join('')}</div>
       ${cur ? `<button class="ghost" type="button" id="fxOff">Take the effect off</button>` : ''}
-      <p class="found fx-note">Each layer is a few kilobytes of Reskin’s own WebGL, saved inside your downloaded page. It pauses when it’s off-screen, stays still for people who ask for less motion, and shows a plain wash where WebGL isn’t available.</p>
+      <p class="found fx-note">A live effect is part of Immersive motion (level 4): it takes the place of the glass in your page’s opening, and plays in Browse. Each layer is a few kilobytes of Reskin’s own WebGL, saved inside your downloaded page. It pauses when it’s off-screen, stays still for people who ask for less motion, and shows a plain wash where WebGL isn’t available.</p>
     </div></div>`;
   let pl = place;
   const paint = () => g.querySelectorAll('.fx-card').forEach(c => {
@@ -417,7 +408,10 @@ function openFx() {
     const k = b.dataset.use;
     setFx({ kind: k, place: pl, amt: FX[k].amt, ...(sug && sug.kind === k ? { from: sug.from } : {}) });
     close();
-    proOfferFx(FX[k].label);
+    // a live effect is level 4 motion (Immersive, Pro): it shows in Browse once the page is at level 4
+    if (!proOpen()) proOffer(null, 4);
+    else if (motionFor(B.project) < 4) { B.project.motion = 4; saveProject(); S.live = null; renderFilm(); renderStudioPreview(); toast(`${FX[k].label} is on: motion is now Immersive (4). It plays in Browse.`, 5000); }
+    else toast(`${FX[k].label} is on. It plays in Browse.`, 4000);
   });
   if ($('fxOff')) $('fxOff').onclick = () => { setFx(null); close(); toast('The live effect is off'); };
 }
@@ -426,10 +420,6 @@ function setFx(fx) {
   const st = { ...p.style }; if (fx) st.fx = fx; else delete st.fx;
   p.style = st; saveProject();
   S.live = null; S.html = null; renderStudioPreview();   // the stage opens again, so the layer starts fresh
-}
-function proOfferFx(label) {
-  pushToast({ text: `${label} is a live effect, part of Pro. Try it free while Pro is in preview: move your pointer over your page.`, ms: 10000,
-    more: [{ label: 'I’d pay for this', run: () => proInterest({ label: 'Live effect: ' + label }) }] });
 }
 // the Styles panel gets the button, and so does "How it moves" when the design draws with WebGL
 if (typeof renderFilm === 'function') {
