@@ -4,9 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Reskin — see your site in new styles</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="fonts/fonts.css">
 <script>
   // night mode: your choice (saved), else your device's setting — set before the page paints, so it never flashes light
   try { var t = JSON.parse(localStorage.getItem('reskin.theme')); } catch (e) { t = null; }
@@ -90,6 +88,7 @@
   .spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   .hint{font-size:12.5px;color:var(--muted);margin:12px 0 0;text-align:center}
+  .hint a{color:inherit;text-underline-offset:3px}
   .ext-line{margin:28px 0 40px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
   .ext-line b{color:var(--ink);font-weight:600}.ext-line a{color:var(--ink);text-underline-offset:3px;white-space:nowrap}
   .foot{max-width:1440px;margin:0 auto;padding:0 28px}
@@ -280,11 +279,11 @@
     .modal{padding:0}.mbar{border-radius:0}.mstage{border-radius:0}
   }
 </style>
-<link rel="stylesheet" href="builder.css?v=20261210a">
-<link rel="stylesheet" href="studio.css?v=20261210a">
-<link rel="stylesheet" href="inspect.css?v=20261210a">
-<link rel="stylesheet" href="pages.css?v=20261210a">
-<link rel="stylesheet" href="land.css?v=20261210a">
+<link rel="stylesheet" href="builder.css?v=20261210b">
+<link rel="stylesheet" href="studio.css?v=20261210b">
+<link rel="stylesheet" href="inspect.css?v=20261210b">
+<link rel="stylesheet" href="pages.css?v=20261210b">
+<link rel="stylesheet" href="land.css?v=20261210b">
 </head>
 <body>
 <header class="top">
@@ -336,7 +335,7 @@
     <input id="base" placeholder="Your site's link, so its images, videos and interactive parts load (optional) — e.g. https://mysite.com/">
     <button class="primary accent" id="gen">Generate styles <span>→</span></button>
   </div>
-  <p class="hint">Your work stays in this browser, and pages run in a locked sandbox. When you paste a link, Reskin’s reader fetches that page for you. Ctrl + Enter to generate.</p>
+  <p class="hint">Your work stays in this browser, and pages run in a locked sandbox. When you paste a link, Reskin’s reader fetches that page for you. Ctrl + Enter to generate. Only reskin sites you own or have <a href="terms.html">permission</a> to change.</p>
   <p class="ext-line"><b>New: the browser extension.</b> Click a component on any site and it’s in your Library. <a href="extension.html">Get the extension</a> <small>(early version: you install it by hand)</small></p>
 </section>
 
@@ -411,7 +410,7 @@
   <div class="more" id="moreWrap"><button class="primary" id="more">Generate more styles</button></div>
 </section>
 
-<footer class="foot"><nav aria-label="More from Reskin"><a href="ideas.html">Great ideas</a><a href="extension.html">Browser extension</a></nav></footer>
+<footer class="foot"><nav aria-label="More from Reskin"><a href="ideas.html">Great ideas</a><a href="extension.html">Browser extension</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="refund.html">Refunds</a><a href="licences.html">Licences</a></nav></footer>
 
 <div class="modal" id="modal" hidden>
   <div class="mbar">
@@ -431,7 +430,7 @@
 <!-- Asset version: bump ?v= on every deploy, so a fresh page never runs scripts the browser cached from the last one
      (GitHub Pages lets browsers keep files for 10 minutes). #toast stays for scripts cached before the message stack. -->
 <div id="toast" hidden></div>
-<script src="storage.js?v=20261210a"></script>
-<script>startReskin('20261210a', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'part', 'grab', 'fix', 'pages', 'gallery', 'wire', 'sitecode', 'libraries', 'appbar', 'land', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
+<script src="storage.js?v=20261210b"></script>
+<script>startReskin('20261210b', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'inspect', 'part', 'grab', 'fix', 'pages', 'gallery', 'wire', 'sitecode', 'libraries', 'appbar', 'land', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
 </body>
 </html>

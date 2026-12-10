@@ -6,15 +6,13 @@
 <title>Browser extension — Reskin</title>
 <meta name="description" content="Click a component on any site and it’s saved to your Reskin Library. Download the extension and add it to Chrome, Edge, Brave or Firefox.">
 <link rel="icon" href="extension/icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="fonts/fonts.css">
 <script>
   // the same night mode as index.html
   try { var t = JSON.parse(localStorage.getItem('reskin.theme')); } catch (e) { t = null; }
   document.documentElement.dataset.theme = t === 'dark' || t === 'light' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 </script>
-<link rel="stylesheet" href="info.css?v=20261130e">
+<link rel="stylesheet" href="info.css?v=20261210b">
 <style>
   .hero{display:grid;grid-template-columns:1.15fr 1fr;gap:56px;align-items:center;padding:56px 0 72px}
   .get{display:inline-flex;align-items:center;height:50px;padding:0 26px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:600;text-decoration:none}
@@ -101,7 +99,7 @@
     </ul>
   </section>
 </main>
-<footer><nav aria-label="More from Reskin"><a href="ideas.html">Great ideas</a><a href="extension.html" aria-current="page">Browser extension</a></nav></footer>
+<footer><nav aria-label="More from Reskin"><a href="ideas.html">Great ideas</a><a href="extension.html" aria-current="page">Browser extension</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="refund.html">Refunds</a><a href="licences.html">Licences</a></nav></footer>
 <script>
   document.querySelectorAll('.copy').forEach(b => b.onclick = async () => {
     const addr = b.previousElementSibling, said = b.nextElementSibling;
