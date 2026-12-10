@@ -4272,13 +4272,13 @@ function rivieraMotion() {
 /* ---- How much the page moves: one setting, four notches (Studio's Styles panel).
    1 Calm: things fade in once, nothing moves as you scroll. 2 Smooth: gentle reveals as you scroll (every look).
    3 Cinematic (Pro): the look's own scroll story, picture sets as slideshows, cards as a bento grid.
-   4 Immersive (Pro): all of that, and a live shader light behind the opening that follows the pointer.
+   4 Immersive (Pro): all of that, and a glossy WebGL glass cluster in the opening that follows the pointer, word-by-word headlines, magnetic buttons and picture wipes.
    A look's layout, type, buttons and parts are free at every level; only levels 3 and 4 are Pro. ---- */
 const MOTION_LEVELS = [null,
   { name: 'Calm', say: 'Things fade in once. Nothing moves as you scroll.' },
   { name: 'Smooth', say: 'Gentle reveals as you scroll.' },
   { name: 'Cinematic', pro: true, say: 'The look’s own scroll story, slideshows and bento grids.' },
-  { name: 'Immersive', pro: true, say: 'All of that, plus a live light behind the opening that follows the pointer.' }];
+  { name: 'Immersive', pro: true, say: 'All of that, plus a glossy glass-like cluster floating in the opening that follows the pointer and melts away as you scroll, headlines that rise word by word, buttons that lean toward the cursor, and pictures that wipe into view.' }];
 const motionLevel = n => Math.max(1, Math.min(4, Math.round(+n || 2)));
 function calmMotion() {
   return `@media (prefers-reduced-motion:no-preference){
@@ -4323,7 +4323,7 @@ function motionCss(s, lvl = 2) {
   return (lvl >= 3 && own ? own() : smoothMotion(s)) + (lvl >= 3 ? '\n' + cinemaCss(s, !!own) : '');
 }
 // level 3 and up: picture sets become slideshows (the APG carousel: buttons, a pause, no autoplay while you're in it)
-// level 4: a live shader light behind the opening, in the look's own colours, that leans toward the pointer
+// level 4: a raymarched glass-metaball cluster in the opening (the look's own colours), word-masked headline, magnetic buttons, a cursor ring, picture wipes
 const MOTION_JS = function (lvl, keepGallery) {
   var still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   document.querySelectorAll('.gallery').forEach(function (g, gi) {
@@ -4343,25 +4343,122 @@ const MOTION_JS = function (lvl, keepGallery) {
     setPaused(paused); out.textContent = '1 / ' + slides.length;
   });
   if (lvl < 4) return;
-  var hero = document.querySelector('.hero'); if (!hero) return;
+  var fine = matchMedia('(pointer:fine)').matches, hov = matchMedia('(hover:hover)').matches;
+  var hero = document.querySelector('.hero');
+  // headline: words rise out of a mask, one after another. The h1 keeps its name; the pieces are hidden from readers.
+  var h1 = hero && hero.querySelector('h1');
+  if (h1 && !still && !h1.querySelector('.rk-w')) {
+    var cs1 = getComputedStyle(h1), an = cs1.animationName, ok = /^(none|rk-up|rk-clip)$/.test(an);
+    try { if (getComputedStyle(h1, '::first-line').color !== cs1.color) ok = false; } catch (e) {}
+    if (ok) {
+      var n = 0, label = h1.textContent.replace(/\s+/g, ' ').trim();
+      (function walk(el) {
+        Array.prototype.slice.call(el.childNodes).forEach(function (nd) {
+          if (nd.nodeType === 3) {
+            var f = document.createDocumentFragment();
+            nd.nodeValue.split(/(\s+)/).forEach(function (w) {
+              if (!w) return;
+              if (/^\s+$/.test(w)) { f.appendChild(document.createTextNode(' ')); return; }
+              var o = document.createElement('span'), i = document.createElement('span');
+              o.className = 'rk-w'; o.setAttribute('aria-hidden', 'true'); i.style.animationDelay = (.08 + n++ * .07) + 's'; i.textContent = w; o.appendChild(i); f.appendChild(o);
+            });
+            el.replaceChild(f, nd);
+          } else if (nd.nodeType === 1 && nd.tagName !== 'BR') walk(nd);
+        });
+      })(h1);
+      h1.setAttribute('aria-label', label); h1.classList.add('rk-split');
+    }
+  }
+  // image reveals: a wipe and a settle as each picture comes into view (scroll timeline, where the browser has one)
+  if (!still && window.ViewTimeline && window.CSS && CSS.supports('animation-timeline:view()')) {
+    document.querySelectorAll('.card-img,.gallery .img,.hero-media').forEach(function (el) {
+      try {
+        var busy = el.getAnimations().some(function (a) { return a.effect && a.effect.getKeyframes().some(function (k) { return 'clipPath' in k; }); });
+        if (busy) return;
+        el.animate([{ clipPath: 'inset(0 0 100% 0)', scale: '1.1' }, { clipPath: 'inset(0 0 0% 0)', scale: '1' }], { fill: 'both', easing: 'linear', timeline: new ViewTimeline({ subject: el }), rangeStart: 'entry 0%', rangeEnd: 'entry 60%' });
+      } catch (e) {}
+    });
+  }
+  // pointer: primary buttons lean toward it; a soft ring trails it (fine pointers only; the real cursor stays)
+  if (fine && hov && !still) {
+    var btns = Array.prototype.slice.call(document.querySelectorAll('.hero .btn,.cta .btn')).map(function (b) { return { el: b, x: 0, y: 0, tx: 0, ty: 0 }; });
+    var ring = document.createElement('div'); ring.className = 'rk-ring'; ring.setAttribute('aria-hidden', 'true'); document.body.appendChild(ring);
+    var px = -99, py = -99, rx = -99, ry = -99, rs = 1, trs = 1, busyL = false, seen = false;
+    function loop() {
+      var moving = false;
+      rx += (px - rx) * .18; ry += (py - ry) * .18; rs += (trs - rs) * .15;
+      ring.style.transform = 'translate3d(' + (rx - 17) + 'px,' + (ry - 17) + 'px,0) scale(' + rs.toFixed(3) + ')';
+      if (Math.abs(px - rx) + Math.abs(py - ry) > .3 || Math.abs(trs - rs) > .003) moving = true;
+      btns.forEach(function (o) {
+        o.x += (o.tx - o.x) * .16; o.y += (o.ty - o.y) * .16;
+        if (Math.abs(o.tx - o.x) + Math.abs(o.ty - o.y) > .02) moving = true;
+        o.el.style.translate = o.x.toFixed(2) + 'px ' + o.y.toFixed(2) + 'px';
+      });
+      if (moving) requestAnimationFrame(loop); else busyL = false;
+    }
+    function wake() { if (!busyL) { busyL = true; requestAnimationFrame(loop); } }
+    addEventListener('pointermove', function (e) {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      px = e.clientX; py = e.clientY; if (!seen) { seen = true; rx = px; ry = py; ring.classList.add('on'); }
+      trs = e.target.closest && e.target.closest('a,button,summary,input,textarea,select,[role=button]') ? 1.7 : 1;
+      btns.forEach(function (o) {
+        var b = o.el.getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2), d = Math.sqrt(dx * dx + dy * dy), reach = Math.max(b.width, b.height) * .9 + 40;
+        if (d < reach) { o.tx = Math.max(-9, Math.min(9, dx * .22)); o.ty = Math.max(-7, Math.min(7, dy * .28)); } else { o.tx = o.ty = 0; }
+      });
+      wake();
+    }, { passive: true });
+    document.documentElement.addEventListener('pointerleave', function () { ring.classList.remove('on'); btns.forEach(function (o) { o.tx = o.ty = 0; }); wake(); });
+  }
+  if (!hero) return;
+  // the centrepiece: a raymarched cluster of glass-like metaballs, in the page's own colours
   var cv = document.createElement('canvas'); cv.className = 'rk-fx'; cv.setAttribute('aria-hidden', 'true');
-  var gl = cv.getContext('webgl', { premultipliedAlpha: false, antialias: false }); if (!gl) return;
+  var gl = cv.getContext('webgl', { premultipliedAlpha: false, antialias: false, alpha: true }); if (!gl) return;
   hero.prepend(cv);
   var css = getComputedStyle(document.documentElement), probe = document.createElement('canvas').getContext('2d');
   function rgb(v, d) { probe.fillStyle = d; probe.fillStyle = (v || '').trim() || d; var h = probe.fillStyle, m; if (h[0] === '#') return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16) / 255; }); m = h.match(/[\d.]+/g); return m ? m.slice(0, 3).map(function (x) { return x / 255; }) : [0, 0, 0]; }
   var bg = rgb(css.getPropertyValue('--bg'), '#111'), mk = rgb(css.getPropertyValue('--mark') || css.getPropertyValue('--accent'), '#f60'), tx = rgb(css.getPropertyValue('--text'), '#eee');
   var dark = .2126 * bg[0] + .7152 * bg[1] + .0722 * bg[2] < .45;
   var vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
-  var fs = 'precision mediump float;uniform vec2 r,m;uniform float t;uniform vec3 a,b,c;uniform float dk;' +
-    'float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}' +
-    'float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}' +
-    'float fb(vec2 p){float v=0.,s=.5;for(int i=0;i<5;i++){v+=s*n(p);p=p*2.03+vec2(1.7,9.2);s*=.5;}return v;}' +
-    'void main(){vec2 u=gl_FragCoord.xy/r;vec2 q=u*vec2(r.x/r.y,1.)*2.2;float tt=t*.045;' +
-    'vec2 w=vec2(fb(q+tt),fb(q+vec2(5.2,1.3)-tt));float f=fb(q+3.*w+vec2(tt*.7,-tt));' +
-    'float g=smoothstep(.55,0.,distance(u,m))*.55;' +
-    'vec3 col=mix(a,b,smoothstep(.35,.95,f)*.9+g);col=mix(col,c,smoothstep(.8,1.05,f+g*.4)*.18);' +
-    'float alpha=dk>.5?.8:.4;gl_FragColor=vec4(col,alpha*(.55+.45*smoothstep(0.,.7,f+g)));}';
-  function sh(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }
+  var fs = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n' +
+    'uniform vec2 r,m,o;uniform float t,s,dk,z,rf;uniform vec3 a,b,c;' +
+    'mat2 R(float q){float k=cos(q),l=sin(q);return mat2(k,-l,l,k);}' +
+    'float sm(float x,float y,float k){float h=clamp(.5+.5*(y-x)/k,0.,1.);return mix(y,x,h)-k*h*(1.-h);}' +
+    'float mp(vec3 p){' +
+    'float e=1.-s*.85;p.y+=s*1.3;p.xz*=R(t*.12+s*2.4+m.x*.5);p.yz*=R(m.y*.35-s*.8);' +
+    'float d=length(p)-.78*e;' +
+    'for(int i=0;i<5;i++){float f=float(i);' +
+    'vec3 q=vec3(sin(t*.31+f*1.9)*.85,cos(t*.27+f*2.4)*.7,sin(t*.23+f*3.3+1.)*.7);' +
+    'if(i==1)q+=vec3(m.x,m.y,0.)*.7;' +
+    'float rr=(.55-f*.04)*e;d=sm(d,length(p-q)-rr,.55);}' +
+    'return d;}' +
+    'vec3 nr(vec3 p){vec2 e=vec2(.0015,-.0015);return normalize(e.xyy*mp(p+e.xyy)+e.yyx*mp(p+e.yyx)+e.yxy*mp(p+e.yxy)+e.xxx*mp(p+e.xxx));}' +
+    'vec3 ce;vec3 grad(vec3 v,float w){float g=v.y*.55+v.x*.35+w;vec3 k=mix(a,b,smoothstep(-.9,.45,g));k=mix(k,ce,smoothstep(.3,1.2,g)*.55);return k;}' +
+    'void main(){vec2 u=(gl_FragCoord.xy-o)/rf;vec3 ro=vec3(0.,0.,5.),rd=normalize(vec3(u*z,-2.2));' +
+    'float tt=0.,md=9.,hit=0.;vec3 p=ro,pn=ro;' +
+    'float bq=dot(ro,rd),bc=dot(ro,ro)-6.2,hh=bq*bq-bc;' +
+    'if(hh>0.){hh=sqrt(hh);tt=max(-bq-hh,0.);float te=-bq+hh;' +
+    'for(int i=0;i<44;i++){p=ro+rd*tt;float d=mp(p);if(d<md){md=d;pn=p;}if(d<.002){hit=1.;break;}tt+=d*.92;if(tt>te)break;}}' +
+    'float pf=5.*z/(2.2*rf)*1.3;' +
+    'ce=dk>.5?c:mix(b,vec3(1.),.7);vec3 col=vec3(0.);float al=0.;vec3 hl=dk>.5?mix(c,vec3(1.),.35):vec3(1.);' +
+    'float cov=hit>.5?1.:1.-smoothstep(0.,pf,md);' +
+    'if(cov>0.){if(hit<.5)p=pn;vec3 n=nr(p);vec3 v=-rd;float nv=clamp(dot(n,v),0.,1.);float fr=pow(1.-nv,2.6);' +
+    'vec3 L=normalize(vec3(-.5,.8,.6));' +
+    'float th=clamp(mp(p-n*.5)/-.5,0.,1.);' +
+    'vec3 r1=refract(rd,n,.84),r2=refract(rd,n,.76),r3=refract(rd,n,.68);' +
+    'vec3 body=vec3(grad(r1*1.7,0.).r,grad(r2*1.7,.06).g,grad(r3*1.7,.12).b);' +
+    'body=mix(body,dk>.5?mix(b,a,.5)*.6:b*.7,th*.5);' +
+    'float df=dot(n,L)*.5+.5;body*=.62+.6*df;' +
+    'vec3 rv=reflect(rd,n);' +
+    'float bx=smoothstep(.22,.0,abs(rv.y-.5))*(.6+.4*rv.x)+smoothstep(.12,.0,abs(rv.x+.55))*.55+smoothstep(.5,1.,rv.y)*.3;' +
+    'float sp=pow(max(dot(rv,L),0.),90.);' +
+    'vec3 env=mix(b,hl,.5)*(.25+.75*smoothstep(-.5,.9,n.y));' +
+    'col=body+fr*env*(dk>.5?.9:.7)+hl*(bx*.55*(.35+fr)+sp*1.1);' +
+    'col+=pow(max(dot(n,-L),0.),2.)*mix(b,ce,.25)*(fr*.7+.1);' +
+    'al=cov*(1.-smoothstep(.55,.98,s));}' +
+    'else{col=b;al=exp(-md*5.5)*.42*(1.-smoothstep(.5,1.,s))*(dk>.5?.55:.4);}' +
+    'col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/160.;' +
+    'gl_FragColor=vec4(col,al);}';
+  function sh(type, src) { var x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; }
   var pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr);
   if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { cv.remove(); return; }
   gl.useProgram(pr);
@@ -4369,16 +4466,42 @@ const MOTION_JS = function (lvl, keepGallery) {
   var lp = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
   var U = function (k) { return gl.getUniformLocation(pr, k); };
   gl.uniform3fv(U('a'), bg); gl.uniform3fv(U('b'), mk); gl.uniform3fv(U('c'), tx); gl.uniform1f(U('dk'), dark ? 1 : 0);
-  var mx = .7, my = .6, tmx = .7, tmy = .6, on = true, raf = 0, t0 = performance.now();
-  function size() { var d = Math.min(devicePixelRatio || 1, 1.5), w = hero.clientWidth, h = hero.clientHeight; cv.width = Math.max(1, w * d * .6); cv.height = Math.max(1, h * d * .6); gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(U('r'), cv.width, cv.height); }
-  function draw(now) { mx += (tmx - mx) * .06; my += (tmy - my) * .06; gl.uniform2f(U('m'), mx, my); gl.uniform1f(U('t'), still ? 20 : (now - t0) / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3); if (on && !still) raf = requestAnimationFrame(draw); }
+  var mx = 0, my = 0, vx = 0, vy = 0, tmx = 0, tmy = 0, sc = 0, on = true, raf = 0, t0 = performance.now();
+  function size() {
+    var d = Math.min(devicePixelRatio || 1, 1.5), w = hero.clientWidth, h = hero.clientHeight, wide = w / innerHeight > 1.1;
+    var k = Math.min(1, Math.sqrt(1.1e6 / (w * h * d * d))) * d; cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k)); gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(U('r'), cv.width, cv.height);
+    var tr = 0, hb = hero.getBoundingClientRect();
+    var tb = 0; hero.querySelectorAll('.btn').forEach(function (el) { tb = Math.max(tb, el.getBoundingClientRect().bottom - hb.top); });
+    hero.querySelectorAll('h1,p').forEach(function (el) { var rg = document.createRange(); rg.selectNodeContents(el); var q = rg.getBoundingClientRect(); if (q.width) tr = Math.max(tr, (q.right - hb.left) / w); });
+    var far = wide && tr > .6, rh = Math.min(h, innerHeight), cx = w * (wide ? (far ? .835 : .72) : .5), cy = wide ? Math.min(h / 2, innerHeight * .52) : Math.max(h * .45, Math.min(tb + rh * .12, h - rh * .21, innerHeight * .9));
+    gl.uniform2f(U('o'), cx * k, cv.height - cy * k); gl.uniform1f(U('rf'), rh * k); gl.uniform1f(U('z'), wide ? (far ? 3.2 : 2.7) : 4.3);
+  }
+  function draw(now) {
+    if (!still) {
+      var hb = hero.getBoundingClientRect(), tg = Math.max(0, Math.min(1, -hb.top / Math.max(1, Math.min(hb.height, innerHeight) * .9)));
+      sc += (tg - sc) * .1;
+      vx += (tmx - mx) * .012; vy += (tmy - my) * .012; vx *= .86; vy *= .86; mx += vx; my += vy;
+    }
+    gl.uniform2f(U('m'), mx, my); gl.uniform1f(U('s'), sc); gl.uniform1f(U('t'), still ? 14 : (now - t0) / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (on && !still) raf = requestAnimationFrame(draw);
+  }
   size(); addEventListener('resize', function () { size(); if (still) draw(0); });
-  hero.addEventListener('pointermove', function (e) { var b = hero.getBoundingClientRect(); tmx = (e.clientX - b.left) / b.width; tmy = 1 - (e.clientY - b.top) / b.height; }, { passive: true });
+  if (!still) hero.addEventListener('pointermove', function (e) { var b = hero.getBoundingClientRect(); tmx = Math.max(-1, Math.min(1, ((e.clientX - b.left) / b.width * 2 - 1) * 1.1)); tmy = Math.max(-1, Math.min(1, -((e.clientY - b.top) / b.height * 2 - 1) * 1.1)); }, { passive: true });
   new IntersectionObserver(function (es) { on = es[0].isIntersecting; cancelAnimationFrame(raf); if (on || still) raf = requestAnimationFrame(draw); }).observe(hero);
   draw(t0);
 };
 const FX_CSS = `.hero{isolation:isolate}.rk-fx{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
-.hero>.wrap,.hero .hero-text{position:relative;z-index:2}`;
+.hero>.wrap,.hero .hero-text{position:relative;z-index:2}
+.rk-w{display:inline-block;overflow:hidden;vertical-align:top;padding:.12em .04em .16em;margin:-.12em -.04em -.16em}
+.rk-w>span{display:inline-block}
+.rk-ring{position:fixed;left:0;top:0;width:34px;height:34px;border-radius:50%;border:1.5px solid #fff;mix-blend-mode:difference;pointer-events:none;z-index:2147483000;opacity:0;transition:opacity .3s}
+.rk-ring.on{opacity:.8}
+@media (prefers-reduced-motion:no-preference){
+@keyframes rk-wup{from{transform:translateY(112%) rotate(4deg)}to{transform:none}}
+.hero h1.rk-split{animation:none}
+.rk-w>span{animation:rk-wup 1.05s cubic-bezier(.16,.84,.24,1) both;transform-origin:0 100%}
+}
+@media (prefers-reduced-motion:reduce){.rk-ring{display:none}}`;
 
 // level 2 for every look: gentle reveals as you scroll
 function smoothMotion(s) {
