@@ -26,6 +26,15 @@ function newestById(a, b) {
   return [...m.values()];
 }
 
+/* Everything this browser keeps for whoever is using it, as one file they can keep. Pure, so it can be tested. */
+function buildExport(work, who, now = new Date()) {
+  const list = k => (Array.isArray(work[k]) ? work[k] : []);
+  const projects = list('projects'), components = list('components'), styles = list('styles');
+  return { app: 'Reskin', format: 1, exportedAt: now.toISOString(), account: who || null,
+    counts: { projects: projects.length, components: components.length, styles: styles.length }, projects, components, styles };
+}
+const exportName = (now = new Date()) => `reskin-export-${now.toISOString().slice(0, 10)}.json`;
+
 /* Work made while signed out stays apart from every account until its owner says to add it. */
 async function signedOutWork() {
   const w = await store.peek('');
@@ -54,18 +63,94 @@ const Cloud = (() => {
   const dirty = new Map();   // pages waiting to be sent
   let known = new Map(comps.list.map(c => [c.id, editedAt(c)]));
   // what's on this page belongs to store.owner: never send it as anyone else
-  const mine = uid => !!(sb && user && user.id === uid && store.owner === uid);
+  let gone = false;   // the account has been deleted: nothing more goes to it
+  const mine = uid => !gone && !!(sb && user && user.id === uid && store.owner === uid);
+
+  function exportData() {
+    const data = buildExport({ projects: store.get('reskin.projects', []), components: store.get('reskin.components', []), styles: store.get('reskin.saved', []) }, user && user.email);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    a.download = exportName(); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`Saved ${data.counts.projects} projects, ${data.counts.components} components and ${data.counts.styles} styles to a file`, 4000);
+  }
+  // this browser's copy of the open account's work (or the signed-out work)
+  async function clearLocal() {
+    for (const k of OWNED) { store.get(k, null); store.set(k, LISTS.has(k) ? [] : (k.endsWith('Pages') || k === 'reskin.synced' || k === 'reskin.deleted') ? {} : null); }
+    await store.flush();
+  }
+  // "Your data": export (always) and delete account (signed in). In-page, like the sign-in sheet.
+  function yourData() {
+    let d = document.getElementById('yourdata');
+    if (!d) {
+      d = document.createElement('dialog'); d.id = 'yourdata'; d.className = 'signin'; d.setAttribute('aria-labelledby', 'ydTitle');
+      document.body.appendChild(d);
+      d.addEventListener('click', e => { if (e.target === d) d.close(); });
+    }
+    const n = { p: store.get('reskin.projects', []).length, c: store.get('reskin.components', []).length };
+    d.innerHTML = `
+      <button type="button" class="si-x icon" aria-label="Close">✕</button>
+      <div class="si-step" data-step="main">
+        <h2 id="ydTitle">Your data</h2>
+        <p class="si-sub">${user ? 'Your work is kept in this browser and in your account.' : 'Your work is kept in this browser only.'} See the <a href="privacy.html">privacy page</a> for the details.</p>
+        <div class="si-row"><button type="button" class="primary yd-export">Export my data</button>${user ? '<button type="button" class="ghost si-danger yd-del">Delete my account…</button>' : ''}</div>
+        <p class="si-fine" style="text-align:left">Export saves your projects, components and saved styles as one file.</p>
+      </div>
+      <div class="si-step" data-step="confirm" hidden>
+        <h2>Delete your account?</h2>
+        <p class="si-sub">This permanently deletes your account and everything synced to it. It can’t be undone. This browser has ${n.p} project${n.p === 1 ? '' : 's'} and ${n.c} component${n.c === 1 ? '' : 's'}.</p>
+        <label class="si-check"><input type="checkbox" class="yd-local" checked> Also remove this browser’s copy of that work</label>
+        <p class="si-err yd-err" role="alert" hidden></p>
+        <div class="si-row"><button type="button" class="ghost yd-back">Keep my account</button><button type="button" class="ghost yd-save">Export first</button><button type="button" class="primary si-danger-fill yd-go">Delete forever</button></div>
+      </div>
+      <div class="si-step" data-step="done" hidden>
+        <h2>Your account is deleted</h2>
+        <p class="si-sub yd-doneText">Everything synced to your account has been removed.</p>
+        <div class="si-row"><button type="button" class="primary yd-done">Done</button></div>
+      </div>`;
+    const q = sel => d.querySelector(sel), show = step => d.querySelectorAll('.si-step').forEach(s => { s.hidden = s.dataset.step !== step; });
+    q('.si-x').onclick = () => d.close();
+    q('.yd-export').onclick = exportData;
+    if (user) {
+      q('.yd-del').onclick = () => show('confirm');
+      q('.yd-back').onclick = () => show('main');
+      q('.yd-save').onclick = exportData;
+      q('.yd-go').onclick = async () => {
+        const go = q('.yd-go'), err = q('.yd-err'), wipe = q('.yd-local').checked; go.disabled = true; go.textContent = 'Deleting…'; err.hidden = true;
+        clearTimeout(timer); clearTimeout(compTimer); dirty.clear();
+        const { error } = await sb.rpc('delete_my_account');
+        if (error) {
+          go.disabled = false; go.textContent = 'Delete forever';
+          const missing = error.code === 'PGRST202' || /could not find the function|does not exist/i.test(error.message || '');
+          err.textContent = missing ? 'Deleting isn’t set up on this Reskin yet (its delete_my_account function is missing), so nothing was deleted. Please write to us and we’ll do it for you.' : `Couldn’t delete your account: ${error.message}. Nothing was deleted.`;
+          err.hidden = false; return;
+        }
+        gone = true;
+        if (wipe) { try { await clearLocal(); } catch {} }
+        q('.yd-doneText').textContent = wipe ? 'Everything synced to your account and this browser’s copy of it has been removed.' : 'Everything synced to your account has been removed. A copy of your work is still in this browser.';
+        show('done'); q('.yd-done').focus();
+        const out = () => sb.auth.signOut({ scope: 'local' }).catch(() => {});   // the account is gone, so only this browser needs to forget it
+        q('.yd-done').onclick = () => d.close();
+        d.addEventListener('close', out, { once: true });
+      };
+    }
+    if (!d.open) d.showModal();
+    q('.yd-export').focus();
+  }
 
   function widget() {
     let w = document.getElementById('acct');
     if (!w) { w = document.createElement('div'); w.id = 'acct'; w.className = 'acct'; document.querySelector('.top').appendChild(w); }
     if (!enabled) {
-      w.innerHTML = `<span class="dot"></span><span title="Add your Supabase details to config.js to sign in and save across devices">Saved in this browser</span>`;
+      w.innerHTML = `<span class="dot"></span><span title="Add your Supabase details to config.js to sign in and save across devices">Saved in this browser</span><button class="ghost" id="acctData">Your data</button>`;
+      document.getElementById('acctData').onclick = yourData;
     } else if (!user) {
-      w.innerHTML = `<span class="dot"></span><button class="ghost" id="acctIn">Sign in to save</button>`;
+      w.innerHTML = `<span class="dot"></span><button class="ghost" id="acctIn">Sign in to save</button><button class="ghost" id="acctData">Your data</button>`;
+      document.getElementById('acctData').onclick = yourData;
       document.getElementById('acctIn').onclick = () => signIn();
     } else {
-      w.innerHTML = `<span class="dot on"></span><span title="Your projects and components sync to your account">${esc(user.email || 'Signed in')}</span><button class="ghost" id="acctOut">Sign out</button>`;
+      w.innerHTML = `<span class="dot on"></span><span title="Your projects and components sync to your account">${esc(user.email || 'Signed in')}</span><button class="ghost" id="acctData">Your data</button><button class="ghost" id="acctOut">Sign out</button>`;
+      document.getElementById('acctData').onclick = yourData;
       document.getElementById('acctOut').onclick = signOut;
     }
   }
@@ -363,6 +448,6 @@ const Cloud = (() => {
   });
 
   init();
-  return { saveProject, removeProject, syncComponents, get user() { return user; }, enabled };
+  return { saveProject, removeProject, syncComponents, exportData, get user() { return user; }, enabled };
 })();
 window.Cloud = Cloud;

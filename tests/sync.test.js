@@ -275,3 +275,14 @@ test('what the extension saves shows up in an open Reskin, isn’t sent back, an
   w.comps.list = w.comps.list.filter(c => c.id !== 'x'); w.comps.save(); await wait(1000);
   assert.equal(Object.keys(rows.ann.components).join(), 'a');
 });
+
+test('export: one file with projects, components and styles, signed in or out', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(part(src('cloud.js'), '/* Everything this browser keeps', '/* Work made while') + ';globalThis.out = { buildExport, exportName };', ctx);
+  const day = new Date('2026-12-10T10:00:00Z');
+  const e = JSON.parse(JSON.stringify(ctx.out.buildExport({ projects: [{ id: 'p' }], components: [comp('a', 1), comp('b', 2)], styles: undefined }, 'me@example.com', day)));
+  assert.deepEqual(e.counts, { projects: 1, components: 2, styles: 0 });
+  assert.equal(e.account, 'me@example.com'); assert.equal(e.exportedAt, day.toISOString());
+  assert.equal(JSON.parse(JSON.stringify(ctx.out.buildExport({}, '', day))).account, null);
+  assert.equal(ctx.out.exportName(day), 'reskin-export-2026-12-10.json');
+});

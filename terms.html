@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terms — Reskin</title>
+<meta name="description" content="The rules for using Reskin.">
+<link rel="icon" href="extension/icon.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<script>
+  // the same night mode as index.html
+  try { var t = JSON.parse(localStorage.getItem('reskin.theme')); } catch (e) { t = null; }
+  document.documentElement.dataset.theme = t === 'dark' || t === 'light' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+</script>
+<link rel="stylesheet" href="info.css?v=20261210b">
+<style>.intro{padding:40px 0 8px}.intro h1{margin-bottom:10px}</style>
+</head>
+<body>
+<header>
+  <a class="logo" href="./"><i aria-hidden="true"></i>reskin</a>
+  <a href="./">Back to Reskin</a>
+</header>
+<main>
+  <div class="intro"><h1>Terms of use, <em>kept simple.</em></h1></div>
+  <div class="legal">
+    <p class="meta">Effective 10 December 2026. These terms are between you and <mark class="todo">[Owner’s name or company — to be filled in]</mark>, <mark class="todo">[Owner’s country — to be filled in]</mark> (“Reskin”, “we”).</p>
+    <p>By using Reskin you agree to these terms. If you don’t agree, please don’t use it.</p>
+
+    <h2>Using Reskin well</h2>
+    <ul>
+      <li>Only reskin or publish sites you own or have permission to change.</li>
+      <li>Respect the licence of every component you use. Components from other libraries keep their own licences, and some don’t allow use in things you sell.</li>
+      <li>Don’t abuse the link reader: no flooding it, no scanning private or other people’s systems, and no getting around its limits.</li>
+      <li>Don’t use Reskin to break the law, infringe others’ rights, or publish harmful content.</li>
+    </ul>
+
+    <h2>What you build is yours</h2>
+    <p>You own the sites and designs you make with Reskin, and you’re responsible for them. You give us only the right to store and process your work so the service can run for you. Reskin’s own code and design stay ours (see <a href="licences.html">Licences</a>).</p>
+
+    <h2>Third-party components</h2>
+    <p>Components imported from libraries and sites stay under their own licences. The Library shows each one’s licence where we can find it. That information is a help, not legal advice: check it before you publish or sell.</p>
+
+    <h2>As is, no warranty</h2>
+    <p>Reskin is provided “as is” and “as available”, without promises that it will be error-free, always online, or fit for a particular purpose. Keep your own copies of work that matters (you can export it any time). Nothing here limits rights you have by law that can’t be waived.</p>
+
+    <h2>Limit of liability</h2>
+    <p>As far as the law allows, we’re not liable for indirect or consequential loss, lost profits or lost data, and our total liability for any claim is limited to the greater of what you paid us in the 12 months before the claim and <mark class="todo">[Liability cap amount — to be filled in]</mark>. Nothing limits liability that can’t be limited by law, such as for death or personal injury caused by negligence, or for fraud.</p>
+
+    <h2>Suspension</h2>
+    <p>We may suspend or end access if these terms are broken, if the law requires it, or to protect the service or other people. You can stop using Reskin and delete your account at any time.</p>
+
+    <h2>Copyright complaints</h2>
+    <p>If you think something saved or published through Reskin infringes your copyright, write to <mark class="todo">[Copyright / takedown contact email — to be filled in]</mark> with what it is, where it is, and that you’re the owner or act for them. We’ll look into it promptly.</p>
+
+    <h2>Paid features and backend templates</h2>
+    <p><mark class="todo">[Placeholder — confirm before launch — to be filled in]</mark> Reskin may offer paid features, including one-time $10 backend templates. If you buy one:</p>
+    <ul>
+      <li>You get a licence to use the templates in your own sites and in sites you build for clients. You may not resell, share or redistribute the templates themselves.</li>
+      <li>You set up the backend yourself. You are responsible for your own accounts, keys, security and data, and for following the law that applies to your site and your visitors.</li>
+      <li>Reskin gives setup guidance only. We don’t set up, host or run backends for you or your clients.</li>
+      <li>Refunds are covered in the <a href="refund.html">refund policy</a>.</li>
+    </ul>
+
+    <h2>Governing law</h2>
+    <p>These terms are governed by the law of <mark class="todo">[Owner’s country — to be filled in]</mark>, and its courts have jurisdiction, except where your local consumer law gives you the right to use your own courts. <mark class="todo">[Governing law and venue — to be filled in]</mark></p>
+
+    <h2>Changes</h2>
+    <p>We may update these terms. If a change matters, we’ll change the effective date and tell you in Reskin. Using Reskin after a change means you accept it.</p>
+
+    <h2>Contact</h2>
+    <p><mark class="todo">[Owner’s name or company — to be filled in]</mark>, <mark class="todo">[Postal address — to be filled in]</mark>. Email <mark class="todo">[Contact email — to be filled in]</mark>. See also the <a href="privacy.html">privacy page</a>.</p>
+
+  </div>
+</main>
+<footer><nav aria-label="More from Reskin"><a href="ideas.html">Great ideas</a><a href="extension.html">Browser extension</a><a href="privacy.html">Privacy</a><a href="terms.html" aria-current="page">Terms</a><a href="refund.html">Refunds</a><a href="licences.html">Licences</a></nav></footer>
+</body>
+</html>

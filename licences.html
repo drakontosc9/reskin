@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Licences — Reskin</title>
+<meta name="description" content="The licences for Reskin, its fonts and the components you bring in.">
+<link rel="icon" href="extension/icon.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<script>
+  // the same night mode as index.html
+  try { var t = JSON.parse(localStorage.getItem('reskin.theme')); } catch (e) { t = null; }
+  document.documentElement.dataset.theme = t === 'dark' || t === 'light' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+</script>
+<link rel="stylesheet" href="info.css?v=20261210b">
+<style>.intro{padding:40px 0 8px}.intro h1{margin-bottom:10px}</style>
+</head>
+<body>
+<header>
+  <a class="logo" href="./"><i aria-hidden="true"></i>reskin</a>
+  <a href="./">Back to Reskin</a>
+</header>
+<main>
+  <div class="intro"><h1>Licences, <em>who owns what.</em></h1></div>
+  <div class="legal">
+    <p class="meta">Effective 10 December 2026.</p>
+
+    <h2>Reskin’s own code</h2>
+    <p>Reskin’s code and design are all rights reserved. See the LICENSE file in the repository. What you build with Reskin is yours (see the <a href="terms.html">terms</a>).</p>
+
+    <h2>Fonts</h2>
+    <p>Reskin’s own pages use these fonts, served from Reskin and licensed under the SIL Open Font License 1.1:</p>
+    <ul>
+      <li>Inter. <a href="fonts/OFL-Inter.txt">Licence text</a></li>
+      <li>Instrument Serif. <a href="fonts/OFL-InstrumentSerif.txt">Licence text</a></li>
+      <li>JetBrains Mono. <a href="fonts/OFL-JetBrainsMono.txt">Licence text</a></li>
+    </ul>
+
+    <h2>Components from other libraries</h2>
+    <p>Components you import keep the licence they came with. The Library shows each one’s licence where Reskin can find it, and marks any it isn’t sure about as “Check before selling”. That is a hint, not legal advice. Always read the licence on the original site.</p>
+    <p>Some libraries have conditions that matter if you sell what you build. For example, React Bits is MIT with the Commons Clause, which doesn’t allow use in a product you sell. Many others (MIT, for instance) are fine, but check each one.</p>
+    <p>Reskin isn’t paid by or connected to the libraries it links to. See <a href="ideas.html">Great ideas</a>.</p>
+
+  </div>
+</main>
+<footer><nav aria-label="More from Reskin"><a href="ideas.html">Great ideas</a><a href="extension.html">Browser extension</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="refund.html">Refunds</a><a href="licences.html" aria-current="page">Licences</a></nav></footer>
+</body>
+</html>

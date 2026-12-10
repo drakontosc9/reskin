@@ -98,6 +98,7 @@ function renderLibrary() {
       <a class="ghost" href="extension.html" style="text-decoration:none">${ic('puzzle')} Browser extension</a>
       <button class="ghost" id="libGrab" title="Open a saved page and click the part you want">${ic('scissors')} Grab from a page</button>
       <button class="ghost" id="libIcons" title="A .zip of SVG icons">Import icons (.zip)</button>
+      <button class="ghost" id="libExport" title="Everything here, as one file">Export my data</button>
     </div>
     <section class="lib-sec" id="libProjectsSec" aria-labelledby="libProjectsH" ${['all', 'projects'].includes(LIB.filter) ? '' : 'hidden'}><h3 id="libProjectsH">Projects</h3><div id="libProjects"></div></section>
     <section class="lib-sec" id="libStylesSec" ${['all', 'styles'].includes(LIB.filter) ? '' : 'hidden'}><h3>Styles you saved</h3><div class="grid lib-grid" id="libStyles"></div></section>
@@ -105,6 +106,7 @@ function renderLibrary() {
       <div class="lib-split"><nav class="lib-cats" id="libCats" aria-label="Component categories"></nav><div id="libComps"></div></div></section>`;
   box.querySelectorAll('[data-lf]').forEach(b => b.onclick = () => { LIB.filter = b.dataset.lf; renderLibrary(); });
   $('libGrab').onclick = () => pickTemplateFiles();
+  $('libExport').onclick = () => window.Cloud ? Cloud.exportData() : toast('Reskin is still loading. Try again in a moment.');
   $('libIcons').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.zip'; i.onchange = () => i.files[0] && importIconZip(i.files[0]); i.click(); };
   renderProjects(projects);
   // styles
