@@ -4009,7 +4009,7 @@ function renderSite(m, s, opt = {}) {
     if (withImg.length >= 2 && withImg.length >= n * 0.6 && n <= 6 && most(kinds, 'photo')) return 'feature';
     if (n >= 2 && n <= 6 && cards.every(c => /^[\s$€£+~<>≈]*\d[\d.,]*\s*(%|\+|x|k|m|h|hrs?|days?|yrs?|years?|min|\/\w+)?$/i.test(noArrow(c.title)))) return 'stats';
     if (!withImg.length && n >= 4 && words < 90) return 'tiles';
-    if (!withImg.length && n >= 3 && n <= 7 && words >= 90) return s.bento === false ? 'grid' : 'bento';
+    if (!withImg.length && n >= 3 && n <= 7 && words >= 90) return s.bento === false || lvl < 3 ? 'grid' : 'bento';   // bento is part of the paid motion levels (3-4)
     return 'grid';
   };
   const sectionList = m.sections.map((sec, i) => {
