@@ -65,7 +65,7 @@ const Cloud = (() => {
       w.innerHTML = `<span class="dot"></span><button class="ghost" id="acctIn">Sign in to save</button>`;
       document.getElementById('acctIn').onclick = () => signIn();
     } else {
-      w.innerHTML = `<span class="dot on"></span><span title="Your projects and components sync to your account">${esc(user.email || 'Signed in')}</span><button class="ghost" id="acctOut">Sign out</button>`;
+      w.innerHTML = `<span class="dot on"></span><span title="Your projects and components sync to your account">${esc(user.email || 'Signed in')}</span>${store.get('reskin.proAccount', false) ? '<span class="pro-tag" title="This account has Pro">Pro</span>' : ''}<button class="ghost" id="acctOut">Sign out</button>`;
       document.getElementById('acctOut').onclick = signOut;
     }
   }
@@ -115,7 +115,17 @@ const Cloud = (() => {
       }
       if (add === false) store.set('reskin.offerWork', '');   // closed without choosing (null): ask again next time
     }
-    pull(uid);
+    pull(uid); checkPro(uid);
+  }
+  // Pro by account: a row in pro_accounts with this account's email (supabase/migrations, ..._pro_accounts.sql).
+  // Row level security lets each account see only its own row, so no list of Pro emails is ever sent to the page.
+  async function checkPro(uid) {
+    let data, error; try { ({ data, error } = await sb.from('pro_accounts').select('email')); } catch (e) { return; }
+    if (error || !mine(uid)) return;   // no table yet, or offline: leave it as it was
+    const pro = !!(data && data.length), was = !!store.get('reskin.proAccount', false);
+    if (pro === was) return;
+    store.set('reskin.proAccount', pro); widget();
+    pushToast({ text: pro ? 'Pro is on for this account. Reload to unlock motion levels 3 and 4.' : 'This account no longer has Pro.', more: [{ label: 'Reload', run: () => location.reload() }], ms: 12000 });
   }
   function askToAdd(w) {
     const n = (k, one) => w[k] ? [`${w[k]} ${one}${w[k] > 1 ? 's' : ''}`] : [];

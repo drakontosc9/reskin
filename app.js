@@ -79,7 +79,8 @@ function undoLabels() {
 const PRO_TAG = '<span class="pro-tag">Pro</span>';
 // until there's a way to pay, levels 3 and 4 are locked. ?pro=1 in the address unlocks them in this browser (for testing), ?pro=0 locks them again
 { const q = new URLSearchParams(location.search).get('pro'); if (q === '1' || q === '0') store.set('reskin.proUnlocked', q === '1'); }
-const proOpen = () => !!store.get('reskin.proUnlocked', false);
+// an account with Pro (cloud.js checkPro) unlocks them too
+const proOpen = () => !!(store.get('reskin.proUnlocked', false) || store.get('reskin.proAccount', false));
 const motionFor = p => Math.min(motionLevel(p && p.motion), proOpen() ? 4 : 2);
 function proOffer(st, lvl) {
   const text = lvl ? (proOpen() ? `${MOTION_LEVELS[lvl].name} motion is part of Pro. Slideshows and the live light play in Browse.` : `${MOTION_LEVELS[lvl].name} motion is part of Pro, coming soon. Levels 1 and 2 are free.`)
