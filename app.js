@@ -137,11 +137,43 @@ async function withStyles(html) {
     try {
       const at = new URL(l.getAttribute('href'), base); if (at.protocol !== 'https:') return;
       const css = await siteText(at.href); if (/^\s*<(!doctype|html)/i.test(css)) return;   // an error page
-      const st = doc.createElement('style'); if (l.media) st.media = l.media;
+      const st = doc.createElement('style'); if (l.media) st.media = l.media; st.dataset.href = at.href;
       st.textContent = cssFrom(css, at.href).replace(/<\/style/gi, '<\\/style'); l.replaceWith(st);
     } catch {}
   }));
+  await scriptStyles(doc, base);
   return '<!doctype html>\n' + doc.documentElement.outerHTML;
+}
+// Stylesheets a page's own script adds once it has loaded (a loader that fetches the rest after a small "essential" sheet).
+// Reading from a link never runs those scripts, so the page would arrive half-styled: its layout, hero and popups'
+// rules missing. Look in the site's own scripts for the .css files they name, and put those in too.
+async function scriptStyles(doc, base) {
+  const origin = new URL(base).origin, have = new Set([...doc.querySelectorAll('style[data-href],link[rel~="stylesheet"][href]')].map(e => (e.dataset.href || e.href).split("?")[0]));
+  const srcs = [...doc.querySelectorAll('script[src]')].map(sc => { try { return new URL(sc.getAttribute('src'), base); } catch { return null; } })
+    .filter(u => u && u.origin === origin && !TRACKER_SRC.test(u.href)).slice(0, 6);
+  const dirs = [...doc.querySelectorAll('style[data-href]')].map(e => new URL('./', e.dataset.href).href);
+  const found = [];
+  await Promise.all(srcs.map(async u => {
+    let js = ''; try { js = await siteText(u.href); } catch { return; }
+    if (js.length > 3e6 || /^\s*<(!doctype|html)/i.test(js)) return;
+    for (const m of js.matchAll(/["'`]([^"'`\s<>()]{1,200}?\.css)(\?[^"'`\s<>()]*)?["'`]/g)) {
+      const lit = m[1]; if (/^(data:|blob:)/.test(lit) || /\/(vendor|node_modules)\//.test(lit)) continue;
+      // where the script means it: next to the script, from the theme folder above it, from the site root, beside the page's sheets
+      const tries = [lit, '..' + (lit[0] === '/' ? '' : '/') + lit].map(x => { try { return new URL(x, u).href; } catch { return null; } })
+        .concat(dirs.map(d => new URL(lit.split('/').pop(), d).href), [new URL(lit, base).href]);
+      found.push(tries.filter((x, i, a) => x && a.indexOf(x) === i && new URL(x).origin === origin));
+    }
+  }));
+  let left = 8;
+  for (const tries of found.slice(0, 4)) {
+    for (const at of tries) {
+      if (!left-- ) return; if (have.has(at.split('?')[0])) break;
+      let css = ''; try { css = await siteText(at); } catch { continue; }
+      if (!css.trim() || /^\s*</.test(css) || !/[{}]/.test(css)) continue;
+      const st = doc.createElement('style'); st.dataset.href = at; st.textContent = cssFrom(css, at).replace(/<\/style/gi, '<\\/style');
+      doc.body.append(st); have.add(at.split('?')[0]); break;
+    }
+  }
 }
 async function loadSource() {
   const link = onlyLink($('src').value);

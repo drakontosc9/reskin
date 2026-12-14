@@ -2936,9 +2936,27 @@ function wakePictures(doc) {
     if (real && !/^(data:|about:)/i.test(real.trim())) img.setAttribute('src', real.trim());   // whatever it's called: a photo can be lazy.jpg
   });
 }
+// A page kept hidden until its scripts start it (<div class="root hide">, <main hidden>, style="display:none"): a page
+// read without running them would show nothing. Show the layer that holds most of the page's words; the popups and
+// loaders inside it keep their own hiding.
+const GATE_CLASS = /^(hide|hidden|is-hidden|d-none|invisible|js-hide|not-loaded|is-loading)$/;
+function showGated(doc) {
+  if (!doc.body) return;
+  const words = el => { let n = 0; const w = doc.createTreeWalker(el, 4); for (let t; (t = w.nextNode());) if (!t.parentElement.closest('script,style,noscript,template')) n += t.nodeValue.replace(/\s+/g, ' ').trim().length; return n; };
+  const total = words(doc.body); if (total < 200) return;
+  for (const el of doc.body.querySelectorAll('[class],[hidden],[style*="display"]')) {
+    const gated = el.hasAttribute('hidden') || /display\s*:\s*none/i.test(el.getAttribute('style') || '') || [...el.classList].some(c => GATE_CLASS.test(c));
+    if (!gated || el.closest('dialog,[role="dialog"],[aria-modal="true"],nav')) continue;
+    if (/popup|modal|overlay|dialog|drawer|menu|preload|loader|cookie|consent|transition|form/i.test(el.className + ' ' + el.id)) continue;
+    if (words(el) < total * 0.5) continue;
+    el.removeAttribute('hidden'); [...el.classList].forEach(c => GATE_CLASS.test(c) && el.classList.remove(c));
+    if (/display\s*:\s*none/i.test(el.getAttribute('style') || '')) el.setAttribute('style', el.getAttribute('style').replace(/display\s*:\s*none\s*(!important)?;?/gi, ''));
+  }
+}
 async function prepareHtml(text, assets) {
   const doc = new DOMParser().parseFromString(text, 'text/html');
   wakePictures(doc);
+  showGated(doc);
   doc.querySelectorAll('meta[http-equiv]').forEach(m => /security-policy|refresh/i.test(m.getAttribute('http-equiv')) && m.remove());
   const visibleText = clean([...doc.body.querySelectorAll('*')].filter(e => !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName) && !e.children.length).map(e => e.textContent).join(' '));
   const runScripts = visibleText.length < 40 && !!doc.querySelector('script');
