@@ -628,6 +628,16 @@ function extract(html, opts = {}) {
    ========================================================= */
 
 // Runs INSIDE the sandbox. Serialised with Function.toString().
+function __rkClosedLayer(el, c) {
+  // a layer kept hidden on purpose until the visitor opens it: a popup, a form, a menu, an overlay — not a reveal
+  var W = innerWidth, H = innerHeight, r = el.getBoundingClientRect();
+  if (el.closest('nav,[role="menu"],[role="dialog"],[role="alertdialog"],dialog,[aria-modal="true"],[aria-hidden="true"],[hidden],[inert],[data-rk-orig]')) return true;
+  var tag = ((typeof el.className === 'string' ? el.className : '') + ' ' + el.id).toLowerCase();
+  if (/popup|modal|overlay|lightbox|dialog|drawer|offcanvas|off-canvas|dropdown|tooltip|menu|flyout|is-closed|cookie|consent/.test(tag)) return true;
+  if ((c.position === 'fixed' || c.position === 'absolute') && r.width * r.height >= W * H * 0.25) return true;
+  if (el.querySelector('input:not([type=hidden]),textarea,select')) return true;
+  return false;
+}
 function __probe(ID, AUTO, MAX) {
   var sent = false;
   // ---- motion: which elements rewrite their own text (typewriter / scramble), and how
@@ -773,19 +783,24 @@ function __probe(ID, AUTO, MAX) {
     }
     // the page was locked while loading (overflow: hidden): free it, so the rest can be scrolled to and measured
     [D.documentElement, D.body].forEach(function (x) { if (x && /hidden|clip/.test(cs(x).overflowY)) x.style.setProperty('overflow', 'visible', 'important'); });
-    // words and pictures still invisible, waiting for a reveal on load or on scroll
-    var all = D.body ? D.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,button,img,picture,video,figure,div,section,article') : [];
+    // words and pictures still invisible, waiting for a reveal on load or on scroll. Only the outermost hidden piece is
+    // shown (showing a child of a hidden layer would float it alone over the page), and never a closed layer: a popup,
+    // a form, a menu or an overlay the visitor opens
+    function hid(x) { var c = cs(x); return +c.opacity < 0.05 || c.visibility === 'hidden'; }
+    var all = D.body ? D.body.querySelectorAll('*') : [];
     for (var j = 0; j < all.length && j < 8000; j++) {
-      var e = all[j], s = cs(e); if (s.display === 'none') continue;
-      if (!(+s.opacity < 0.05 || s.visibility === 'hidden')) continue;
-      if (!(e.textContent || '').trim() && !/^(IMG|PICTURE|VIDEO|FIGURE)$/.test(e.tagName)) continue;
-      if (e.closest('nav,[role="menu"],[role="dialog"],dialog,[aria-hidden="true"],[hidden],[class*="menu"],[class*="dropdown"],[class*="modal"],[class*="tooltip"],[class*="popup"],[class*="drawer"]')) continue;
-      var fx = false; for (var x = e; x && x !== D.body; x = x.parentElement) if (cs(x).position === 'fixed') { fx = true; break; }
+      var e = all[j]; if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|svg|path|g|use|defs|OPTION|BR)$/.test(e.tagName)) continue;
+      var s = cs(e); if (s.display === 'none' || !hid(e)) continue;
+      if (e.parentElement && e.parentElement !== D.body && hid(e.parentElement)) continue;
+      if (!(e.textContent || '').trim() && !e.querySelector('img,picture,video') && !/^(IMG|PICTURE|VIDEO|FIGURE)$/.test(e.tagName)) continue;
+      if (closedLayer(e, s)) continue;
+      var fx = false; for (var x = e.parentElement; x && x !== D.body; x = x.parentElement) if (cs(x).position === 'fixed') { fx = true; break; }
       if (fx) continue;
       e.style.setProperty('opacity', '1', 'important'); e.style.setProperty('visibility', 'visible', 'important');
       if (s.transform !== 'none') e.style.setProperty('transform', 'none', 'important');
     }
   }
+  var closedLayer = __rkClosedLayer;
   function collect() { try { setAside(); } catch (e) {} try { post(measure()); } catch (e) { post({ error: 'Could not measure the page: ' + e.message }); } }
   function measure() {
     var W = innerWidth, H = innerHeight;
@@ -2588,7 +2603,8 @@ function tsxDoc(code, id, mount, opt = {}) {
 ${styling}${vars ? `<style>${vars}</style>` : ''}<style>${bundle.css.replace(/<\/style/gi, '')}</style>
 <script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"><\/script>
 </head><body><div id="root"></div>
-<script>(${__probe})(${jsonForScript(id)}, false, 6000);<\/script>
+<script>${__rkClosedLayer}
+(${__probe})(${jsonForScript(id)}, false, 6000);<\/script>
 <script>window.__CODE__=${jsonForScript(prepareTsx(code))};${mount ? `window.__RK_MOUNT=${jsonForScript(mount)};` : ''}${EXPORT_PINS ? `window.__RK_PINS=${jsonForScript(EXPORT_PINS)};` : ''}<\/script>
 ${opt.inspect ? `<script>window.__RK_INSPECT=true;\n${__rkTagPlugin}\n${__rkInspect}\n__rkInspect();<\/script>` : ''}
 <script>${__shims}\n${__rkMount}\n${__runner}\n${__rkTransform}\n${__runner2}\n__runner2();<\/script></body></html>`;
@@ -2640,7 +2656,8 @@ function liveDoc(m, s, opt) {
   const font = s.myFont && ST ? { stack: ST.bodyFont, faces: ST.faces, links: ST.fontLinks } : null;
   const motion = T.motion || null;
   const data = { content: liveContent(m), opts: { thumb: !!opt.thumb, recolor, font, motion } };
-  const tag = `<script>(${__transplant})(${jsonForScript(data)});<\/script><script>(${__rkUnstick})();<\/script>` + (s.tweaks ? `<style>${tweakCss(s)}</style>` : '');
+  const tag = `<script>(${__transplant})(${jsonForScript(data)});<\/script><script>${__rkClosedLayer}
+(${__rkUnstick})();<\/script>` + (s.tweaks ? `<style>${tweakCss(s)}</style>` : '');
   const html = injectHeadStart(t.liveBase, SRCDOC_SHIM), i = html.toLowerCase().lastIndexOf('</body>');
   return i >= 0 ? html.slice(0, i) + tag + html.slice(i) : html + tag;
 }
@@ -2718,19 +2735,18 @@ function __rkUnstick() {
   }
   // 2. words and pictures on screen that are still invisible, waiting for a script that won't come
   function stuck() {
-    var all = D.body ? D.body.querySelectorAll('h1,h2,h3,h4,p,li,a,button,img,picture,video,figure,[class*="title"],[class*="text"],[class*="reveal"],[data-aos],[data-scroll],[data-animate]') : [];
+    var all = D.body ? D.body.querySelectorAll('h1,h2,h3,h4,p,li,a,button,img,picture,video,figure,[class*="title"],[class*="text"],[class*="reveal"],[class*="char"],[class*="word"],[class*="line"],[data-aos],[data-scroll],[data-animate]') : [];
     for (var i = 0; i < all.length; i++) {
       var el = all[i], r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight) continue;
       var c = cs(el); if (c.display === 'none') continue;
       if (!(c.visibility === 'hidden' || +c.opacity < 0.05)) continue;
-      // hidden on purpose: closed menus, dropdowns, dialogs, tooltips, and anything Reskin itself set aside
-      if (el.closest('[data-rk-orig],nav,[role="menu"],[role="dialog"],dialog,[aria-hidden="true"],[class*="menu"],[class*="dropdown"],[class*="modal"],[class*="tooltip"],[class*="popup"],[class*="drawer"]')) continue;
       // only the outermost stuck piece: if its parent is hidden too, the parent is the one to show
-      var fixedLayer = false; for (var x = el; x && x !== D.body; x = x.parentElement) if (cs(x).position === 'fixed') { fixedLayer = true; break; }
+      var top = el; for (var p = el.parentElement; p && p !== D.body; p = p.parentElement) { var pc = cs(p); if (pc.visibility === 'hidden' || +pc.opacity < 0.05) top = p; else break; }
+      // hidden on purpose: closed popups, forms, menus, dropdowns, dialogs, and anything Reskin itself set aside
+      if (__rkClosedLayer(el, c) || (top !== el && __rkClosedLayer(top, cs(top)))) continue;
+      var fixedLayer = false; for (var x = top; x && x !== D.body; x = x.parentElement) if (cs(x).position === 'fixed') { fixedLayer = true; break; }
       if (fixedLayer) continue;
-      var p = el.parentElement, pc = p && cs(p);
-      if (pc && (pc.visibility === 'hidden' || +pc.opacity < 0.05) && p !== D.body) { if (!p.closest('nav,[role="dialog"],dialog,[class*="menu"],[class*="modal"]')) show(p); continue; }
-      show(el);
+      show(top);
     }
   }
   // 3. a dialog that opens over the page on arrival (a country picker, a newsletter sign-up). Closed through its own
@@ -2763,7 +2779,8 @@ function __rkUnstick() {
 }
 function withProbe(html, id) {
   html = injectHeadStart(html, SRCDOC_SHIM);
-  const tag = `<script>(${__probe})(${jsonForScript(id)}, true, 7000);<\/script>`;
+  const tag = `<script>${__rkClosedLayer}
+(${__probe})(${jsonForScript(id)}, true, 7000);<\/script>`;
   const i = html.toLowerCase().lastIndexOf('</body>');
   return i >= 0 ? html.slice(0, i) + tag + html.slice(i) : html + tag;
 }
