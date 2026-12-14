@@ -749,7 +749,44 @@ function __probe(ID, AUTO, MAX) {
   }
   function post(p) { if (sent) return; sent = true; p.__reskin = ID; try { parent.postMessage(p, '*'); } catch (e) {} }
   window.__reskinFail = function (msg) { post({ error: String(msg) }); };
-  function collect() { try { post(measure()); } catch (e) { post({ error: 'Could not measure the page: ' + e.message }); } }
+  // What covers the design while it's measured: a loading screen whose script never ran (or never finished), a cookie
+  // or consent notice, and words still waiting for a reveal script. Read as they are, the loader's colour becomes the
+  // page colour and its "0%" the headline. Set them aside first; menus and dialogs a visitor opens are left alone.
+  function setAside() {
+    var W = innerWidth, H = innerHeight, D = document;
+    function cs(el) { return getComputedStyle(el); }
+    function opaque(c) { if (c.backgroundImage && c.backgroundImage !== 'none') return true; var m = /rgba?\(([^)]+)\)/.exec(c.backgroundColor); if (!m) return false; var a = m[1].split(','); return a.length < 4 || +a[3] > 0.5; }
+    function hide(el) { el.setAttribute('data-rk-aside', ''); el.style.setProperty('display', 'none', 'important'); }
+    var CONSENT = /cookie|consent|gdpr|cmplz|cky-|onetrust|borlabs|cookiebot|termly|iubenda|usercentrics|klaro/i;
+    var fixed = D.body ? D.body.querySelectorAll('*') : [];
+    for (var i = 0; i < fixed.length && i < 6000; i++) {
+      var el = fixed[i]; if (el.hasAttribute('data-rk-aside') || el.closest('[data-rk-aside]')) continue;
+      var c = cs(el); if (c.position !== 'fixed' && c.position !== 'sticky' && c.position !== 'absolute') continue;
+      if (c.display === 'none' || c.visibility === 'hidden') continue;
+      var r = el.getBoundingClientRect(), txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      var tag = (el.id + ' ' + (typeof el.className === 'string' ? el.className : '') + ' ' + (el.getAttribute('aria-label') || '')).toLowerCase();
+      // a loading screen: fixed over (nearly) the whole window, solid, with little more than a word or a number on it
+      if (c.position === 'fixed' && r.width >= W * 0.85 && r.height >= H * 0.85 && opaque(c) && txt.length <= 60 && el.querySelectorAll('a[href],button,input,video,iframe').length <= 1
+        && (/load|preload|intro|splash|curtain|transition/.test(tag) || /^(loading|\d{1,3}\s*%|[\d\s%]+)/i.test(txt) || !txt)) { hide(el); continue; }
+      // a cookie / consent notice
+      if (c.position !== 'absolute' && (CONSENT.test(tag) || (/\bcookies?\b/i.test(txt) && txt.length < 900 && el.querySelectorAll('button,a').length >= 1 && r.width * r.height < W * H * 0.6))) { hide(el); continue; }
+    }
+    // the page was locked while loading (overflow: hidden): free it, so the rest can be scrolled to and measured
+    [D.documentElement, D.body].forEach(function (x) { if (x && /hidden|clip/.test(cs(x).overflowY)) x.style.setProperty('overflow', 'visible', 'important'); });
+    // words and pictures still invisible, waiting for a reveal on load or on scroll
+    var all = D.body ? D.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,button,img,picture,video,figure,div,section,article') : [];
+    for (var j = 0; j < all.length && j < 8000; j++) {
+      var e = all[j], s = cs(e); if (s.display === 'none') continue;
+      if (!(+s.opacity < 0.05 || s.visibility === 'hidden')) continue;
+      if (!(e.textContent || '').trim() && !/^(IMG|PICTURE|VIDEO|FIGURE)$/.test(e.tagName)) continue;
+      if (e.closest('nav,[role="menu"],[role="dialog"],dialog,[aria-hidden="true"],[hidden],[class*="menu"],[class*="dropdown"],[class*="modal"],[class*="tooltip"],[class*="popup"],[class*="drawer"]')) continue;
+      var fx = false; for (var x = e; x && x !== D.body; x = x.parentElement) if (cs(x).position === 'fixed') { fx = true; break; }
+      if (fx) continue;
+      e.style.setProperty('opacity', '1', 'important'); e.style.setProperty('visibility', 'visible', 'important');
+      if (s.transform !== 'none') e.style.setProperty('transform', 'none', 'important');
+    }
+  }
+  function collect() { try { setAside(); } catch (e) {} try { post(measure()); } catch (e) { post({ error: 'Could not measure the page: ' + e.message }); } }
   function measure() {
     var W = innerWidth, H = innerHeight;
     var cv = document.createElement('canvas'); cv.width = cv.height = 1;
@@ -777,11 +814,18 @@ function __probe(ID, AUTO, MAX) {
     function zeroShadow(v) { return !v || v === 'none' || /^(\s*,?\s*rgba\(0, 0, 0, 0\)[^,]*)+$/.test(v); }
     var rootBg = rgb(S(document.body).backgroundColor) || rgb(S(document.documentElement).backgroundColor) || [255, 255, 255, 1];
 
-    var bgT = T();
-    for (var i = 0; i < 8; i++) for (var j = 0; j < 6; j++) {
-      var pe = document.elementFromPoint(W * (i + .5) / 8, H * (j + .5) / 6);
-      var pc = (pe && bgOf(pe)) || rootBg; bgT.add(key(pc), 1, pc);
+    // the page colour: sampled down the page, not only in the first window — a full-screen hero (a video, a photo)
+    // would otherwise pass for the whole page's colour. The first window still counts most.
+    var bgT = T(), y0 = scrollY, docH = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+    for (var sy = 0, pass = 0; pass < 5 && (pass === 0 || sy < docH - H * 0.5); pass++, sy += H) {
+      if (pass) { scrollTo(0, sy); if (Math.abs(scrollY - sy) > H * 0.5) break; }
+      for (var i = 0; i < 8; i++) for (var j = 0; j < 6; j++) {
+        var pe = document.elementFromPoint(W * (i + .5) / 8, H * (j + .5) / 6);
+        if (pass && pe && pe !== document.body && pe !== document.documentElement) { var fp = false; for (var fe = pe; fe && fe !== document.body; fe = fe.parentElement) if (S(fe).position === 'fixed') { fp = true; break; } if (fp) continue; }
+        var pc = (pe && bgOf(pe)) || rootBg; bgT.add(key(pc), pass ? 1 : 1.25, pc);
+      }
     }
+    if (scrollY !== y0) scrollTo(0, y0);
     var bgs = bgT.list(), bg = bgs[0].v, surface = null;
     for (var k = 1; k < bgs.length; k++) if (dist(bgs[k].v, bg) > 6 && bgs[k].w >= 3) { surface = bgs[k].v; break; }
 
@@ -858,8 +902,16 @@ function __probe(ID, AUTO, MAX) {
     function areaTokens(e) {
       if (!e) return null;
       var tt = T(); Array.prototype.forEach.call(e.querySelectorAll('a,span,button,li'), function (x) { var c = rgb(S(x).color); if (c && (x.textContent || '').trim()) tt.add(key(c), 1, c); });
-      var r = e.getBoundingClientRect();
-      return { bg: bgOf(e) || bg, text: tt.list()[0] ? tt.list()[0].v : text, width: Math.round(r.width) };
+      var r = e.getBoundingClientRect(), abg = bgOf(e) || bg, atx = tt.list()[0] ? tt.list()[0].v : text;
+      // a see-through bar laid over a dark hero (white links on a video): its colour is what's under it, not the page's
+      if (contrast(atx, abg) < 2.5) {
+        var was = e.style.getPropertyValue('visibility'), under = null;
+        e.style.setProperty('visibility', 'hidden', 'important');
+        try { under = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); } finally { if (was) e.style.setProperty('visibility', was); else e.style.removeProperty('visibility'); }
+        var ub = under && bgOf(under);
+        if (ub && contrast(atx, ub) >= 2.5) abg = ub; else { abg = bg; atx = text; }
+      }
+      return { bg: abg, text: atx, width: Math.round(r.width) };
     }
 
     var bodyFont = fontT.list()[0] ? fontT.list()[0].v : S(document.body).fontFamily;
