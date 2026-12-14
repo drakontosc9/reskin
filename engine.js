@@ -580,9 +580,22 @@ function extract(html, opts = {}) {
   const secLvl = lvls.length ? Math.min(...lvls) : 2;
   const newSec = () => ({ title: '', intro: [], cards: [], lists: [], imgs: [], quotes: [], buttons: [], forms: [], faqs: [], live: [] });
   const empty = s => !s.faqs.length && !s.live.length && !s.title && !s.intro.length && !s.cards.length && !s.lists.length && !s.imgs.length && !s.quotes.length && !s.buttons.length && !s.forms.length;
-  let cur = newSec(), card = null;
-  const flush = () => { if (!empty(cur)) m.sections.push(cur); cur = newSec(); card = null; };
-  for (const b of rest) {
+  let cur = newSec(), card = null, held = null;
+  const flush = () => { if (held) cur.imgs.push(...held.imgs); held = null; if (!empty(cur)) m.sections.push(cur); cur = newSec(); card = null; };
+  // pictures that come after a card's words and just before the next heading (a row of faces over "Meet the team")
+  // belong to that next card, not to the one above them
+  const nextIsHead = i => { for (let k = i + 1; k < rest.length; k++) { const t = rest[k].t; if (t === 'img' || (t === 'p' && rest[k].text.length <= 4)) continue; return t === 'h' && rest[k].lvl > secLvl; } return false; };
+  for (let bi = 0; bi < rest.length; bi++) {
+    const b = rest[bi];
+    if (b.t === 'p' && /^\(?0?\d{1,2}[.)]?\)?$/.test(b.text.trim())) continue;   // a bare running number ("01") is decoration, and lands on the wrong card
+    if (held && b.t === 'p' && b.text.length <= 4) { held.badge = b.text; continue; }
+    if (b.t === 'img' && card && (card.text.length || card.img) && nextIsHead(bi)) { (held = held || { imgs: [] }).imgs.push(b); continue; }
+    if (held && b.t === 'h' && b.lvl > secLvl) {
+      card = { title: b.text, text: [], img: held.imgs[0], buttons: [], href: b.href || '', icon: b.icon || '' };
+      if (held.imgs.length > 1) { card.faces = held.imgs; if (held.badge) card.more = held.badge; }
+      held = null; cur.cards.push(card); continue;
+    }
+    if (held && b.t !== 'img') { cur.imgs.push(...held.imgs); held = null; }
     if (b.t === 'break') { const keep = empty(cur) ? cur.id : ''; flush(); if (b.id || keep) cur.id = b.id || keep; continue; }
     if (b.t === 'h' && b.lvl <= secLvl) { const keep = empty(cur) ? cur.id : ''; flush(); cur.title = b.text; cur.id = b.id || keep || ''; cur.href = b.href || ''; cur.icon = b.icon || ''; continue; }
     if (b.t === 'live') { cur.live.push(b.w); continue; }
@@ -3099,8 +3112,8 @@ const ARCH = {
         ['Navy', [210, 20, 96], [220, 35, 13], [220, 40, 30]], ['Clay', [30, 35, 93], [20, 25, 12], [15, 45, 38]]], h);
       return { pn, pal: { bg: hsl(...bg), surface: hsl(bg[0], bg[1], bg[2] - 4), card: hsl(...bg), text: hsl(...text), muted: hsl(text[0], 8, 36), accent: hsl(...text), accentText: hsl(...bg), mark: hsl(...mark),
           border: hsl(text[0], 12, 82), heroBg: hsl(...bg), heroText: hsl(...text), navBg: hsl(...bg), ctaBg: hsl(...text), ctaText: hsl(...bg) },
-        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'center', hero: pick(['center', 'center', 'left', 'split']), cards: pick(['plain', 'rows', 'lead']),
-        heads: chance(.5) ? 'aside' : 'stack', centerHeads: false, rules: true, navCaps: true, btnCaps: true, dls: '-0.01em', lh1: 1.02, h1: 104, heroPad: 150, secPad: 136, tall: true, bullet: '"—"' };
+        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'center', hero: pick(['stack', 'stack', 'split']), heroAlt: 'center', compose: 'column', cards: pick(['plain', 'rows']),
+        heads: 'stack', centerHeads: false, rules: true, navCaps: true, btnCaps: true, dls: '-0.01em', lh1: 1.02, h1: 104, heroPad: 150, secPad: 136, tall: true, bullet: '"—"' };
     }
   },
   noir: {
@@ -3111,7 +3124,7 @@ const ARCH = {
         ['Smoke', [220, 8, 7], [210, 10, 90], [210, 14, 68]], ['Absinthe', [150, 10, 6], [60, 20, 88], [70, 30, 62]]], h);
       return { pn, pal: { bg: hsl(...bg), surface: hsl(bg[0], bg[1], bg[2] + 3), card: hsl(bg[0], bg[1], bg[2] + 3), text: hsl(...text), muted: hsl(text[0], 8, 66), accent: hsl(...mark), accentText: hsl(...bg), mark: hsl(...mark),
           border: hsl(text[0], 10, 20), heroBg: hsl(...bg), heroText: hsl(...text), navBg: hsl(...bg), ctaBg: hsl(bg[0], bg[1], bg[2] + 4), ctaText: hsl(...text) },
-        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: pick(['center', 'bar']), hero: 'center', cards: pick(['plain', 'rows', 'bordered']),
+        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: pick(['center', 'bar']), hero: 'cover', heroAlt: 'center', compose: 'stage', cards: pick(['plain', 'bordered']),
         heads: 'stack', centerHeads: true, rules: true, navCaps: true, btnCaps: true, heroCaps: true, brandCaps: true, dls: '0.02em', lh1: 1.02, h1: 92, heroPad: 170, secPad: 140, tall: true, bullet: '"—"' };
     }
   },
@@ -3123,8 +3136,8 @@ const ARCH = {
       const paper = chance(.5) ? '#fff' : hsl(40, 12, 97);
       return { pn, pal: { bg: paper, surface: hsl(40, 8, 94), card: paper, text: hsl(0, 0, 6), muted: hsl(0, 0, 36), accent: hsl(0, 0, 6), accentText: '#fff', mark: hsl(...mark),
           border: hsl(0, 0, 86), heroBg: paper, heroText: hsl(0, 0, 6), navBg: paper, ctaBg: hsl(0, 0, 6), ctaText: '#fff' },
-        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'bar', hero: pick(['big', 'left', 'split']), cards: pick(['rows', 'plain', 'lead']),
-        heads: chance(.7) ? 'aside' : 'stack', centerHeads: false, rules: true, dls: '-0.045em', lh1: .94, h1: 120, heroPad: 130, secPad: 120, bullet: '"→"' };
+        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'bar', hero: pick(['big', 'split']), compose: 'rail', cards: pick(['rows', 'plain', 'lead']),
+        heads: 'aside', centerHeads: false, rules: true, dls: '-0.045em', lh1: .94, h1: 120, heroPad: 130, secPad: 120, bullet: '"→"' };
     }
   },
   editorial: {
@@ -3134,8 +3147,8 @@ const ARCH = {
       const [pn, mark] = pal5([['Vermilion', [8, 70, 42]], ['Ink', [215, 55, 32]], ['Racing', [152, 40, 25]], ['Ochre', [36, 70, 34]]], h);
       return { pn, pal: { bg: '#f5f2ea', surface: '#ece7db', card: '#f5f2ea', text: '#151412', muted: '#57524a', accent: '#151412', accentText: '#f5f2ea', mark: hsl(...mark),
           border: '#151412', heroBg: '#f5f2ea', heroText: '#151412', navBg: '#f5f2ea', ctaBg: hsl(...mark), ctaText: '#fff' },
-        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'center', hero: pick(['big', 'left']), cards: pick(['plain', 'lead', 'rows']),
-        heads: chance(.5) ? 'aside' : 'stack', centerHeads: false, rules: false, navCaps: true, dls: '-0.02em', lh1: .98, h1: 116, heroPad: 120, secPad: 120, editorial: true, bullet: '"—"' };
+        r: 0, btnR: 0, bw: 1, shadow: 'none', nav: 'center', hero: pick(['big', 'stack']), heroAlt: 'big', compose: 'column', cards: pick(['plain', 'lead', 'rows']),
+        heads: 'stack', centerHeads: false, rules: false, navCaps: true, dls: '-0.02em', lh1: .98, h1: 116, heroPad: 120, secPad: 120, editorial: true, bullet: '"—"' };
     }
   },
   studio: {
@@ -3145,7 +3158,7 @@ const ARCH = {
       const [pn, bg, text] = pal5([['Stone', [40, 12, 94], [30, 8, 9]], ['Fog', [210, 14, 94], [215, 20, 10]], ['Sage', [100, 12, 92], [120, 12, 10]], ['Sand', [35, 30, 92], [25, 20, 10]], ['Blush', [15, 30, 94], [10, 15, 10]]], h);
       return { pn, pal: { bg: hsl(...bg), surface: hsl(bg[0], bg[1], bg[2] - 4), card: hsl(bg[0], 30, 99), text: hsl(...text), muted: hsl(text[0], 6, 38), accent: hsl(...text), accentText: hsl(bg[0], 30, 98), mark: hsl(text[0], 6, 38),
           border: hsl(bg[0], 8, 84), heroBg: hsl(...bg), heroText: hsl(...text), navBg: hsl(bg[0], 30, 99), ctaBg: hsl(...text), ctaText: hsl(bg[0], 30, 98) },
-        r: 20, btnR: 999, bw: 1, shadow: 'none', nav: pick(['pill', 'bar']), hero: pick(['center', 'split', 'left']), cards: 'filled',
+        r: 20, btnR: 999, bw: 1, shadow: 'none', nav: pick(['pill', 'bar']), hero: pick(['split', 'cover']), heroAlt: 'center', compose: 'boxed', cards: 'filled',
         heads: 'stack', centerHeads: chance(.5), dls: '-0.035em', lh1: 1, h1: 88, heroPad: 130, secPad: 112, bullet: '"•"' };
     }
   },
@@ -3157,7 +3170,7 @@ const ARCH = {
       const cream = [40, 40, 94], brand = hsl(...b);
       return { pn, pal: { bg: hsl(...cream), surface: hsl(40, 30, 89), card: hsl(...cream), text: hsl(b[0], 30, 10), muted: hsl(b[0], 10, 34), accent: brand, accentText: hsl(...cream), mark: brand,
           border: hsl(b[0], 15, 80), heroBg: brand, heroText: hsl(...cream), navBg: brand, navText: hsl(...cream), heroBtnBg: hsl(...cream), heroBtnText: brand, ctaBg: brand, ctaText: hsl(...cream) },
-        r: 4, btnR: 999, bw: 1, shadow: 'none', nav: 'bar', hero: pick(['big', 'left']), cards: pick(['rows', 'plain', 'filled']),
+        r: 4, btnR: 999, bw: 1, shadow: 'none', nav: 'bar', hero: pick(['big', 'split']), compose: 'panels', cards: pick(['plain', 'filled']),
         heads: chance(.4) ? 'aside' : 'stack', centerHeads: false, rules: true, dls: '-0.04em', lh1: .95, h1: 112, heroPad: 130, secPad: 120, bullet: '"→"' };
     }
   },
@@ -3284,7 +3297,7 @@ h1,h2{letter-spacing:-.035em}
 .hero-stats dt{font-size:28px}.hero-stats dd{letter-spacing:.02em;text-transform:none;font-size:13px;color:var(--ink)}
 main{counter-reset:step}
 .sec:has(h2){counter-increment:step}
-.sec h2::before{content:counter(step,decimal-leading-zero);display:block;width:max-content;font:700 13px/1 var(--fd);letter-spacing:0;padding:8px 13px;border:2px solid var(--ink);border-radius:999px;background:var(--t1);box-shadow:${hard(2)};margin-bottom:20px}
+.sec h2::before{content:none;display:block;width:max-content;font:700 13px/1 var(--fd);letter-spacing:0;padding:8px 13px;border:2px solid var(--ink);border-radius:999px;background:var(--t1);box-shadow:${hard(2)};margin-bottom:20px}
 .sec:has(h2):nth-of-type(4n+2) h2::before{background:var(--t2)}.sec:has(h2):nth-of-type(4n+3) h2::before{background:var(--t3)}.sec:has(h2):nth-of-type(4n) h2::before{background:var(--t4)}
 .cta h2::before{margin-inline:auto}
 .sec.alt{background:transparent}
@@ -3378,7 +3391,7 @@ main{counter-reset:ch}
 .sec{position:relative;overflow:clip;border-top:1px solid var(--border)}
 .sec.alt{background:var(--bg)}
 .sec-head{position:relative;max-width:none;padding-right:clamp(0px,22vw,320px)}
-.sec-head::before{content:counter(ch,decimal-leading-zero);position:absolute;right:0;top:-.06em;font:400 clamp(110px,17vw,270px)/.8 var(--fd);color:transparent;-webkit-text-stroke:1px color-mix(in srgb,${bone} 30%,transparent);pointer-events:none}
+.sec-head::before{content:none;position:absolute;right:0;top:-.06em;font:400 clamp(110px,17vw,270px)/.8 var(--fd);color:transparent;-webkit-text-stroke:1px color-mix(in srgb,${bone} 30%,transparent);pointer-events:none}
 .sec:not(:has(h2)) .sec-head{padding-right:0}.sec:not(:has(h2)) .sec-head::before{content:none}
 .sec h2{position:relative;width:fit-content;max-width:100%;font-size:clamp(44px,7.4vw,124px);line-height:.9}
 .sec h2::after{content:"";position:absolute;inset:-.04em -.08em;background:${sig};transform-origin:right;scale:0 1;pointer-events:none}
@@ -3388,7 +3401,7 @@ main{counter-reset:ch}
 .cards{counter-reset:file;gap:56px 36px}
 .cards .card,.cards-rows .card,.cards-lead .card{display:block;counter-increment:file;border:0;border-top:1px solid ${bone};border-radius:0;background:none;padding:20px 0 0}
 .cards-lead .card:first-child{grid-column:auto}
-.card::before{content:"File " counter(file,decimal-leading-zero);display:block;font:500 11px/1 var(--fb);letter-spacing:.26em;text-transform:uppercase;color:${sig};margin-bottom:20px}
+.card::before{content:none;display:block;font:500 11px/1 var(--fb);letter-spacing:.26em;text-transform:uppercase;color:${sig};margin-bottom:20px}
 .card .num{display:none}
 .card .num.ico{display:block;color:${sig}}
 .cards .card-img,.cards-rows .card-img{display:block;margin:0 0 22px;border-radius:0;aspect-ratio:4/3;filter:grayscale(1) contrast(1.1);transition:filter .7s var(--ease)}
@@ -3567,7 +3580,7 @@ h1,h2,h3{font-weight:500}
 .nav ul{counter-reset:ix;gap:26px;font-size:14px}
 .nav ul li{counter-increment:ix}
 .nav ul a{opacity:1}
-.nav ul a::before{content:counter(ix,decimal-leading-zero);font-size:10px;vertical-align:super;margin-right:5px;opacity:.55}
+.nav ul a::before{content:none;font-size:10px;vertical-align:super;margin-right:5px;opacity:.55}
 .nav ul a:hover,.nav ul a[aria-current]{color:${m};text-decoration:none}
 .nav nav{bottom:100%;top:auto}
 .nav .btn{padding:10px 18px}
@@ -3589,7 +3602,7 @@ main{counter-reset:sx}
 .sec:has(h2){counter-increment:sx}
 .sec.alt{background:transparent}
 .sec>.wrap{border-top:1px solid ${text};padding-top:18px}
-.sec:has(h2)>.wrap::before{content:"(" counter(sx,decimal-leading-zero) ")";display:block;font-size:13px;margin-bottom:64px;opacity:.6}
+.sec:has(h2)>.wrap::before{content:none;display:block;font-size:13px;margin-bottom:64px;opacity:.6}
 .sec-head{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;max-width:none;margin-bottom:72px}
 .sec-head>*{grid-column:1/-1}
 .sec-head h2{grid-column:1/span 11;font-size:clamp(44px,7.6vw,132px);line-height:.88;letter-spacing:-.055em}
@@ -3607,10 +3620,10 @@ main{counter-reset:sx}
 .card p{font-size:16px}
 .cards .card-img,.cards-rows .card-img{display:block;position:absolute;z-index:3;left:36%;top:50%;width:min(22vw,280px);aspect-ratio:4/5;margin:0;border-radius:0;pointer-events:none;opacity:0;translate:-50% -46%;scale:.86;transition:opacity .35s var(--ease),scale .5s var(--ease),translate .5s var(--ease)}
 .card:hover .card-img{opacity:1;scale:1;translate:-50% -50%}
-@media (hover:none){.cards .card-img,.cards-rows .card-img{position:static;grid-column:1/-1;width:100%;aspect-ratio:16/10;opacity:1;translate:none;scale:1;margin-bottom:16px}}
+@media (hover:none),(max-width:999px){.cards .card-img,.cards-rows .card-img{position:static;grid-column:1/-1;width:100%;aspect-ratio:16/10;opacity:1;translate:none;scale:1;margin-bottom:16px}.card:hover .card-img{translate:none}}
 .list{gap:0 24px;counter-reset:li}
 .list li{counter-increment:li;border-bottom-color:var(--border);font-size:18px}
-.list li::before{content:counter(li,decimal-leading-zero);font-size:13px;color:var(--muted);font-weight:400;min-width:2.4em;padding-top:4px}
+.list li::before{content:none;font-size:13px;color:var(--muted);font-weight:400;min-width:2.4em;padding-top:4px}
 .faq{max-width:none;margin-left:calc(50% + 12px)}
 .quote{text-align:left;max-width:none}
 .quote blockquote{font-size:clamp(34px,5vw,80px);line-height:1;letter-spacing:-.045em;font-weight:500}
@@ -3690,8 +3703,8 @@ h1,h2,h3{font-weight:400}
 main{counter-reset:chap}
 .sec:has(h2){counter-increment:chap}
 .sec h2{font-size:clamp(36px,5.4vw,84px);line-height:1.02;letter-spacing:-.02em}
-.sec h2::before{content:"Chapter " counter(chap,upper-roman);display:block;font:500 12px/1 var(--fb);letter-spacing:.3em;text-transform:uppercase;color:var(--mark);margin-bottom:24px}
-.cta h2::before{content:"❦";font-size:28px;letter-spacing:0;color:inherit}
+.sec h2::before{content:none;display:block;font:500 12px/1 var(--fb);letter-spacing:.3em;text-transform:uppercase;color:var(--mark);margin-bottom:24px}
+.cta h2::before{content:none;font-size:28px;letter-spacing:0;color:inherit}
 .sec-head{max-width:860px}
 .prose{max-width:34em;margin-inline:auto;font-size:20px;line-height:1.7}
 .prose.long{text-align:justify;hyphens:auto}
@@ -3707,7 +3720,7 @@ main{counter-reset:chap}
 .cards .card:hover::after{scale:1 1}
 .card>div{display:flex;flex-direction:column;flex:1}
 .card .num,.cards-rows .num{display:block;width:auto;height:auto;background:none;padding:0;margin:0 0 26px;color:inherit;opacity:.75;font:500 11px/1 var(--fb);letter-spacing:.26em}
-.card .num:not(.ico)::before{content:"No. "}
+.card .num:not(.ico)::before{content:none}
 .card h3{font-family:var(--fd);font-size:clamp(22px,1.9vw,27px);line-height:1.08;overflow-wrap:anywhere;hyphens:auto;color:inherit;padding-bottom:16px;border-bottom:1px solid currentColor;margin-bottom:16px}
 .card p{color:inherit;opacity:.85;font-size:15px}
 .card .link{margin-top:auto;padding-top:18px;color:inherit;border:0;font:500 11px/1 var(--fb);letter-spacing:.22em;text-transform:uppercase}
@@ -3834,7 +3847,34 @@ function targetStyle(T, o = {}) {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const safeHref = h => /^\s*javascript:/i.test(h || '') ? '#' : (h || '#');
 const img = (im, cls = 'img') => `<div class="${cls}" role="img" aria-label="${esc(im.alt)}" style="background-image:url('${String(im.src).replace(/['"()\\\s]/g, c => encodeURIComponent(c))}'), var(--deco)"></div>`;
-const btns = (list, extra = '') => list.length ? `<div class="btns ${extra}">${list.slice(0, 3).map((b, i) => `<a class="btn${i ? ' alt' : ''}" ${L(b.href)}>${esc(b.text)}</a>`).join('')}</div>` : '';
+// What a picture is, from its words and where it sits: a logo (shown whole, on a tile of its own), a person (a face,
+// framed from the top) or a photo (free to crop). General rules only; no site is named here.
+const LOGO_WORDS = /\blogos?\b|chamber|association|partner|sponsor|\bclients?\b|certifi|accredit|badge|award|council|alliance|federation|bureau|\bseal\b|\binc\b|\bllc\b|\bltd\b/i;
+const LOGO_CTX = /partner|sponsor|\bclients?\b|trusted by|featured (in|on)|as seen|members? of|accredit|certifi|awards?|brands we|worked with|supported by|backed by|in the press/i;
+const PEOPLE_CTX = /\bteam\b|staff|\bpeople\b|founder|leadership|meet |who we are|our crew|agents|doctors|attorneys|lawyers|instructors|coaches|trainers|therapists|stylists|\bchefs?\b|members/i;
+const NAME_ALT = /^(dr\.?\s|mr\.?\s|mrs\.?\s|ms\.?\s)?[A-Z][a-z'’-]+(\s(van|de|da|von|del)?\s?[A-Z][a-z'’.-]+){1,2}$/;
+function imgKind(im, ctx = '') {
+  if (!im) return 'photo';
+  const alt = String(im.alt || '').trim(), src = /^data:/.test(im.src || '') ? '' : String(im.src || '').toLowerCase(), file = src.split('?')[0].split('/').pop();
+  if (LOGO_WORDS.test(alt) || /logo|partner|sponsor|client|badge|\bseal/.test(file) || /\.svg$/.test(file)) return 'logo';
+  if (/team|staff|headshot|portrait|avatar|profile|founder/.test(src) || (NAME_ALT.test(alt) && PEOPLE_CTX.test(ctx + ' ' + alt))) return 'person';
+  if (LOGO_CTX.test(ctx) && !/photo|picture|image of|people|customer/i.test(alt)) return 'logo';
+  return 'photo';
+}
+const srcAttr = im => esc(String(im.src || ''));
+const most = (list, k) => list.length && list.filter(x => x === k).length >= Math.ceil(list.length * 0.6);
+// a set of pictures, shaped by what they are and how many there are
+function picSet(imgs, ctx) {
+  const kinds = imgs.map(im => imgKind(im, ctx)), n = imgs.length;
+  if (most(kinds, 'logo')) return `<ul class="logos" data-n="${n}">${imgs.map(im => `<li><img src="${srcAttr(im)}" alt="${esc(im.alt)}" decoding="async"></li>`).join('')}</ul>`;
+  if (most(kinds, 'person')) return `<div class="people" data-n="${n}">${imgs.map(im => `<figure>${img(im, 'img face')}${im.alt ? `<figcaption>${esc(im.alt)}</figcaption>` : ''}</figure>`).join('')}</div>`;
+  return `<div class="gallery" data-n="${Math.min(n, 6)}">${imgs.map(im => img(im, 'img')).join('')}</div>`;
+}
+// a page's control words read as text once its scripts are gone ("Close", "Scroll down"); they're not content
+const UI_WORDS = /^\s*(close|menu|open menu|scroll( down)?|skip to (main )?content|back to top|next|prev(ious)?|play|pause|loading\.*)\s*$/i;
+// link words often end in their own arrow; one is enough, and none is added
+const noArrow = t => String(t || '').replace(/\s*(→|->|»|›|⟶|➜|➔)+\s*$/u, '').replace(/^\s*(←|<-|«|‹)\s*/u, '');
+const btns = (list, extra = '') => list.length ? `<div class="btns ${extra}">${list.slice(0, 3).map((b, i) => `<a class="btn${i ? ' alt' : ''}" ${L(b.href)}>${esc(noArrow(b.text) || b.text)}</a>`).join('')}</div>` : '';
 // a part that does something. id: its frame's name, so the page can give it the height it asks for
 function livePart(w, id, thumb) {
   if (thumb) return img({ src: w.poster || '', alt: w.title || '' });   // small previews don't play anything
@@ -3930,40 +3970,71 @@ function renderSite(m, s, opt = {}) {
   const menu = navLinks ? `${MENU_BTN}<nav aria-label="Main"><ul>${navLinks}</ul></nav>` : '';
   // on: the colour of the words beside it. Light words mean a dark background, so the logo made for one
   const onDark = on => { try { const c = cssToRgb(on); return Cx.lum(c) > 0.4; } catch { return false; } };
-  const brandOn = on => `<a class="brand" ${L(m.brandHref || '#')}>${m.logo ? `<img class="logo" src="${esc(m.logo.dark && onDark(on) ? m.logo.dark : m.logo.src)}" alt="${esc(m.logo.alt || m.brand)}">` : ''}${m.logo && m.hideName ? '' : esc(m.brand)}</a>`;
+  const brandOn = on => `<a class="brand" ${L(m.brandHref || '#')}>${m.logo ? `<img class="logo${onDark(on) && !m.logo.dark && !m.logo.light ? ' chip' : ''}" src="${esc(m.logo.dark && onDark(on) ? m.logo.dark : m.logo.src)}" alt="${esc(m.logo.alt || m.brand)}">` : ''}${m.logo && m.hideName ? '' : esc(m.brand)}</a>`;
   const brand = brandOn(s.pal.navText || s.pal.text);
   const cta = m.navCta ? `<a class="btn btn-sm" ${L(m.navCta.href)}>${esc(m.navCta.text)}</a>` : '';
   const nav = `<header class="nav nav-${s.nav}${m.nav.length > 6 ? ' nav-many' : ''}"${MENU_ON}><div class="wrap">${brand}${menu}${cta}</div></header>`;
 
   const h = m.hero;
-  const heroText = `${h.eyebrow ? `<span class="eyebrow">${esc(h.eyebrow)}</span>` : ''}<h1>${ttl(h.title)}</h1>${h.paras.slice(0, 2).map(t => `<p>${esc(t)}</p>`).join('')}${btns(h.buttons)}${(h.stats || []).length ? `<dl class="hero-stats">${h.stats.slice(0, 4).map(x => `<div><dt>${esc(x.value)}</dt>${x.label ? `<dd>${esc(x.label)}</dd>` : ''}</div>`).join('')}</dl>` : ''}`;
+  // no eyebrow label over the title, no numbered badges: the site's own words carry the page
+  const heroText = `<h1>${ttl(h.title)}</h1>${h.paras.filter(t => !UI_WORDS.test(t)).slice(0, 2).map(t => `<p>${esc(t)}</p>`).join('')}${btns(h.buttons)}${(h.stats || []).length ? `<dl class="hero-stats">${h.stats.slice(0, 4).map(x => `<div><dt>${esc(x.value)}</dt>${x.label ? `<dd>${esc(x.label)}</dd>` : ''}</div>`).join('')}</dl>` : ''}`;
   let hero;
   const heroLive = liveParts(h.live, 'hero', opt.thumb), pic = h.video && !opt.thumb ? livePart(h.video, 'hero-bg') : h.img ? img(h.img, 'img fill') : h.video && h.video.poster ? img({ src: h.video.poster, alt: '' }, 'img fill') : '';
-  // a side-by-side hero with nothing to put beside the words is just words (no made-up picture)
-  const heroKind = s.hero === 'split' && !heroLive && !pic ? 'left' : s.hero, tl = (h.title || '').length;
+  // a side-by-side hero with nothing to put beside the words is just words (no made-up picture); a hero that sits on its
+  // picture needs a picture (a logo or a face is never stretched behind the title)
+  const heroPhoto = pic && !(h.img && imgKind(h.img, h.title) !== 'photo');
+  let heroKind = s.hero === 'split' && !heroLive && !pic ? 'left' : s.hero;
+  if ((heroKind === 'cover' || heroKind === 'stack') && (!heroPhoto || heroLive)) heroKind = s.heroAlt || 'left';
+  const tl = (h.title || '').length;
   const heroAttr = s.v2 ? `${pic || heroLive ? '' : ' no-media'}${tl > 40 ? ' long' : ''}" style="--fit:${tl > 70 ? .56 : tl > 48 ? .7 : tl > 30 ? .86 : 1}` : '';
   if (heroKind === 'split') hero = `<section class="hero hero-split${heroAttr}"><div class="wrap"><div class="hero-text">${heroText}</div>${heroLive || `<div class="hero-visual">${pic || '<span class="deco-dot"></span>'}</div>`}</div>${heroLive && pic ? `<div class="wrap" style="display:block"><div class="hero-media">${pic}</div></div>` : ''}</section>`;
+  else if (heroKind === 'cover') hero = `<section class="hero hero-cover${heroAttr}"><div class="hero-bg">${pic}</div><div class="wrap"><div class="hero-text">${heroText}</div></div></section>`;
+  else if (heroKind === 'stack') hero = `<section class="hero hero-stack${heroAttr}"><div class="wrap"><div class="hero-text">${heroText}</div></div><div class="hero-media hero-bleed">${pic}</div></section>`;
   else hero = `<section class="hero hero-${heroKind}${heroAttr}"><div class="wrap"><div class="hero-text">${heroText}</div>${heroLive}${pic ? `<div class="hero-media">${pic}</div>` : ''}</div></section>`;
 
   const mainId = m.mainId || 'main';
+  const cardHtml = (c, ctx, faceCard) => {
+    const kind = c.img ? imgKind(c.img, ctx + ' ' + c.title + ' ' + c.text.join(' ')) : '';
+    const pics = c.faces && c.faces.length > 1
+      ? `<figure class="faces">${c.faces.slice(0, 5).map(im => img(im, 'img face')).join('')}${c.more ? `<span class="more">${esc(c.more)}</span>` : ''}</figure>`
+      : c.img ? (kind === 'logo' ? `<div class="card-logo"><img src="${srcAttr(c.img)}" alt="${esc(c.img.alt)}" decoding="async"></div>` : img(c.img, `img card-img${kind === 'person' || faceCard ? ' face' : ''}`)) : '';
+    const words = c.text.map((t, n) => `<p${isFact(t, n) ? ' class="fact"' : c.clamp && c.href && t.length > 60 ? ` class="clamp" style="--clamp:${+c.clamp}"` : ''}>${esc(t)}</p>`).join('');
+    return `<article class="card${c.faces && c.faces.length > 1 ? ' has-faces' : ''}">${pics}${c.icon ? `<span class="num ico" aria-hidden="true"${icoStyle(c.icon)}></span>` : ''}<div><h3>${linked(c, c.title)}</h3>${words}${c.buttons.length ? `<a class="link" ${L(c.buttons[0].href)}>${esc(noArrow(c.buttons[0].text) || c.buttons[0].text)}</a>` : ''}</div></article>`;
+  };
+  // the section's shape comes from what it holds: pictures beside words, faces, numbers, a handful of short points…
+  const cardShape = (cards, ctx) => {
+    const n = cards.length, withImg = cards.filter(c => c.img && !c.faces), kinds = withImg.map(c => imgKind(c.img, ctx + ' ' + c.title));
+    const words = cards.reduce((t, c) => t + c.text.join(' ').length, 0) / Math.max(1, n);
+    if (withImg.length >= 2 && most(kinds, 'person')) return 'team';
+    if (withImg.length >= 2 && withImg.length >= n * 0.6 && n <= 6 && most(kinds, 'photo')) return 'feature';
+    if (n >= 2 && n <= 6 && cards.every(c => /^[\s$€£+~<>≈]*\d[\d.,]*\s*(%|\+|x|k|m|h|hrs?|days?|yrs?|years?|min|\/\w+)?$/i.test(noArrow(c.title)))) return 'stats';
+    if (!withImg.length && n >= 4 && words < 90) return 'tiles';
+    if (!withImg.length && n >= 3 && n <= 7 && words >= 90) return s.bento === false ? 'grid' : 'bento';
+    return 'grid';
+  };
   const sectionList = m.sections.map((sec, i) => {
     const alt = s.alt && i % 2 === 0 ? ' alt' : '';
-    const intro = sec.intro.map(t => `<p>${esc(t)}</p>`).join('');
+    const intro = sec.intro.filter(t => !UI_WORDS.test(t)).map(t => `<p>${esc(t)}</p>`).join('');
     const forms = sec.forms.map(fm => `<form class="form" onsubmit="return false">${fm.fields.map(x => `<input placeholder="${esc(x)}">`).join('')}<button class="btn" type="button">${esc(fm.submit)}</button></form>`).join('');
     const idA = sec.id && sec.id !== mainId ? ` id="${esc(sec.id)}"` : '';
-    const h2 = sec.title ? `${sec.eyebrow ? `<span class="eyebrow">${esc(sec.eyebrow)}</span>` : ''}<h2>${sec.icon ? `<span class="ico" aria-hidden="true"${icoStyle(sec.icon)}></span>` : ''}${linked(sec, sec.title, ttl)}</h2>` : '';
-    if (sec.kind === 'cta') return `<section class="sec"${idA}><div class="wrap"><div class="cta">${h2}${intro}${forms}${btns(sec.buttons, 'center')}</div></div></section>`;
+    const h2 = sec.title ? `<h2>${sec.icon ? `<span class="ico" aria-hidden="true"${icoStyle(sec.icon)}></span>` : ''}${linked(sec, sec.title, ttl)}</h2>` : '';
+    const ctx = [sec.title, sec.eyebrow, ...sec.intro, (m.sections[i - 1] || {}).title, ...((m.sections[i - 1] || {}).intro || []).slice(-1)].filter(Boolean).join(' ');
+    if (sec.kind === 'cta') return `<section class="sec sec-cta"${idA}><div class="wrap"><div class="cta">${h2}${intro}${forms}${btns(sec.buttons, 'center')}</div></div></section>`;
     if (sec.kind === 'quote') {
-      const q = sec.quotes.map(qq => `<figure class="quote"><blockquote>${esc(qq.text)}</blockquote>${qq.cite ? `<figcaption>— ${esc(qq.cite)}</figcaption>` : ''}</figure>`).join('');
-      return `<section class="sec${alt}"${idA}><div class="wrap">${h2 ? `<div class="sec-head">${h2}</div>` : ''}${q}${intro ? `<div class="prose center">${intro}</div>` : ''}${btns(sec.buttons)}</div></section>`;
+      const q = sec.quotes.map(qq => `<figure class="quote"><blockquote>${esc(qq.text)}</blockquote>${qq.cite ? `<figcaption>${esc(qq.cite)}</figcaption>` : ''}</figure>`).join('');
+      return `<section class="sec sec-quote${alt}"${idA}><div class="wrap">${h2 ? `<div class="sec-head">${h2}</div>` : ''}${q}${intro ? `<div class="prose center">${intro}</div>` : ''}${btns(sec.buttons)}</div></section>`;
     }
+    const shape = sec.cards.length ? cardShape(sec.cards, ctx) : '';
+    // a text section with one picture: words and picture side by side, not a lone picture stretched under them
+    const duo = sec.kind === 'text' && sec.imgs.length === 1 && !sec.cards.length && intro && imgKind(sec.imgs[0], ctx) === 'photo';
     const head = sec.title || (sec.kind !== 'text' && intro) ? `<div class="sec-head">${h2}${sec.kind === 'text' ? '' : intro}</div>` : '';
     const prose = sec.kind === 'text' && intro ? `<div class="prose${(sec.intro[0] || '').length > 180 ? ' long' : ''}">${intro}</div>` : '';
-    const cards = sec.cards.length ? `<div class="cards cards-${s.cards}">${sec.cards.map((c, k) => `<article class="card">${c.img ? img(c.img, 'img card-img') : ''}${c.icon ? `<span class="num ico" aria-hidden="true"${icoStyle(c.icon)}></span>` : `<span class="num">${String(k + 1).padStart(2, '0')}</span>`}<div><h3>${linked(c, c.title)}</h3>${c.text.map((t, n) => `<p${isFact(t, n) ? ' class="fact"' : c.clamp && c.href && t.length > 60 ? ` class="clamp" style="--clamp:${+c.clamp}"` : ''}>${esc(t)}</p>`).join('')}${c.buttons.length ? `<a class="link" ${L(c.buttons[0].href)}>${esc(c.buttons[0].text)} →</a>` : ''}</div></article>`).join('')}</div>` : '';
-    const list = sec.lists.length ? `<ul class="list">${sec.lists.map(it => `<li><span>${it.title ? `<b>${linked(it, it.title)}</b>` : ''}${it.text ? `<span>${it.title ? esc(it.text) : linked(it, it.text)}</span>` : ''}</span></li>`).join('')}</ul>` : '';
-    const gallery = sec.imgs.length ? `<div class="gallery">${sec.imgs.map(im => img(im, 'img')).join('')}</div>` : '';
-    const quotes = sec.quotes.map(qq => `<figure class="quote small"><blockquote>${esc(qq.text)}</blockquote>${qq.cite ? `<figcaption>— ${esc(qq.cite)}</figcaption>` : ''}</figure>`).join('');
-    return `<section class="sec${alt}"${idA}><div class="wrap">${head}${prose}${cards}${list}${faqParts(sec.faqs)}${liveParts(sec.live, 's' + i, opt.thumb)}${gallery}${quotes}${forms}${btns(sec.buttons)}</div></section>`;
+    const cards = sec.cards.length ? `<div class="cards cards-${shape === 'grid' ? s.cards : shape} shape-${shape}" data-n="${Math.min(sec.cards.length, 9)}">${sec.cards.map(c => cardHtml(c, ctx, shape === 'team')).join('')}</div>` : '';
+    const list = sec.lists.length ? `<ul class="list${sec.lists.every(it => !it.text && (it.title || '').length < 40) ? ' list-short' : ''}">${sec.lists.map(it => `<li><span>${it.title ? `<b>${linked(it, it.title)}</b>` : ''}${it.text ? `<span>${it.title ? esc(it.text) : linked(it, it.text)}</span>` : ''}</span></li>`).join('')}</ul>` : '';
+    const gallery = duo ? '' : sec.imgs.length ? picSet(sec.imgs, ctx) : '';
+    const quotes = sec.quotes.map(qq => `<figure class="quote small"><blockquote>${esc(qq.text)}</blockquote>${qq.cite ? `<figcaption>${esc(qq.cite)}</figcaption>` : ''}</figure>`).join('');
+    const body = duo ? `<div class="duo${i % 2 ? ' flip' : ''}"><div class="duo-text">${head}${prose}${btns(sec.buttons)}</div>${img(sec.imgs[0], 'img duo-img')}</div>` : `${head}${prose}`;
+    return `<section class="sec${shape ? ' sec-' + shape : ''}${duo ? ' sec-duo' : ''}${alt}"${idA}><div class="wrap">${body}${cards}${list}${faqParts(sec.faqs)}${liveParts(sec.live, 's' + i, opt.thumb)}${gallery}${quotes}${forms}${duo ? '' : btns(sec.buttons)}</div></section>`;
   });
   // page body: the normal order, or the site builder's block list
   // (opt.blocks = [{ id, ref: 'hero' | 'section:N', attrs? } | { id, html, attrs? }], each wrapped so it can be found and shown/hidden)
@@ -3988,10 +4059,10 @@ function renderSite(m, s, opt = {}) {
 <title>${esc(m.title || m.brand)}</title>
 ${opt.base ? `<base href="${esc(opt.base)}">` : ''}${fonts}
 <style>
-${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}${s.tweaks ? '\n' + tweakCss(s) : ''}${opt.preview ? '' : '\n' + CARD_CLICK}${opt.thumb ? '\n' + THUMB_CSS : s.v2 ? '\n' + motionCss(s, lvl) + (lvl >= 4 ? '\n' + FX_CSS : '') : ''}
+${siteCss(s)}${s.extraCss ? '\n' + s.extraCss : ''}\n${shapesCss(s)}${s.tweaks ? '\n' + tweakCss(s) : ''}${opt.preview ? '' : '\n' + CARD_CLICK}${opt.thumb ? '\n' + THUMB_CSS : s.v2 ? '\n' + motionCss(s, lvl) + (lvl >= 4 ? '\n' + FX_CSS : '') : ''}
 </style>${opt.extraHead || ''}
 </head>
-<body>
+<body${s.compose ? ` class="c-${esc(s.compose)}"` : ''}>
 ${body}${!opt.blocks && !opt.thumb && /<iframe class="run"/.test(body) ? LIVE_SIZE : ''}${s.fxJs && !opt.thumb && !opt.preview ? `<script>${s.fxJs}<\/script>` : ''}${fxOn ? fxTag(s.fx) : ''}${moves && lvl >= 3 && !opt.still ? `<script>(${MOTION_JS})(${lvl}, ${!!((ARCH[s.arch] || {}).keep || {}).gallery})<\/script>` : ''}${opt.extraBody || ''}
 </body>
 </html>`;
@@ -4018,6 +4089,7 @@ a{color:inherit}
 .wrap{max-width:1160px;margin:0 auto;padding:0 40px}
 .brand{display:inline-flex;align-items:center;gap:10px}
 .brand .logo{height:1.5em;width:auto;max-width:180px;object-fit:contain;border-radius:4px}
+.brand .logo.chip{background:#fff;padding:.25em .45em;height:1.9em;border-radius:6px}   /* a logo made for light pages, on a dark bar: on its own light tile so it can be read */
 h1,h2,h3,.brand{font-family:var(--fd);font-weight:var(--dw);letter-spacing:var(--dls);text-transform:${caps};line-height:1.08}
 h1{font-size:clamp(36px,6.5vw,var(--h1))}
 h2{font-size:clamp(28px,4vw,${Math.round(Math.max(30, s.h1 * .62))}px);margin-bottom:14px}
@@ -4032,7 +4104,7 @@ p{color:var(--muted)}
 .nav .brand{font-size:22px;text-decoration:none;margin-right:auto}
 .nav ul{display:flex;gap:30px;list-style:none;font-size:15px;font-weight:500}
 .nav ul a{text-decoration:none;opacity:.82;white-space:nowrap}
-.nav .brand{white-space:nowrap}
+.nav .brand{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 @media (min-width:821px){.nav-many .wrap{position:relative}.nav-many .menu-btn{display:grid}.nav-many nav{display:none;position:absolute;top:100%;right:40px;min-width:240px;padding:10px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.18);z-index:5}.nav-many .menu-btn[aria-expanded="true"]+nav{display:block}.nav-many nav ul{flex-direction:column;gap:2px}.nav-many nav ul a{display:block;padding:10px 14px;opacity:1}.nav-center.nav-many .wrap{flex-direction:row;height:76px;padding-top:0;padding-bottom:0}}
 .nav ul a[aria-current]{opacity:1;text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:8px}
 .menu-btn{display:none;width:44px;height:44px;flex:none;border:0;border-radius:10px;background:none;color:inherit;cursor:pointer;place-items:center;padding:0}
@@ -4070,7 +4142,7 @@ ${s.editorial ? '.nav-center{border-bottom:3px double var(--border)}' : ''}
 .btn.alt{background:transparent;color:inherit;border-color:currentColor;box-shadow:none}
 .btn-sm{padding:11px 20px;font-size:14px;white-space:nowrap;flex:none}
 .hero-stats{display:flex;flex-wrap:wrap;gap:12px 36px;margin:32px 0 0;padding:20px 0 0;border-top:var(--bw) solid var(--border)}.hero-center .hero-stats{justify-content:center}
-.hero-stats div{min-width:72px}.hero-stats dt{font-family:var(--fd);font-weight:var(--dw);font-size:28px;line-height:1.1;color:var(--text)}.hero-stats dd{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.hero-stats div{min-width:72px}.hero-stats dt{font-family:var(--fd);font-weight:var(--dw);font-size:28px;line-height:1.1;color:inherit}.hero-stats dd{margin:4px 0 0;font-size:13px;color:inherit;opacity:.72}
 .btns{display:flex;gap:14px;flex-wrap:wrap;margin-top:34px}
 .btns.center{justify-content:center}
 .link{display:inline-block;margin-top:14px;font-weight:600;color:var(--accent);text-decoration:none}
@@ -4103,7 +4175,7 @@ ${s.editorial ? '.sec-head h2{border-top:2px solid var(--text);padding-top:20px}
 .sec-head p+p,.prose p+p{margin-top:14px}
 .prose{max-width:720px;font-size:19px}
 ${s.centerHeads ? '.prose{margin:0 auto;text-align:center}' : ''}
-${s.editorial ? '.prose{columns:2;column-gap:56px;max-width:none;font-size:18px}.prose p:first-child::first-letter{font-family:var(--fd);float:left;font-size:4.2em;line-height:.85;padding:6px 10px 0 0;color:var(--accent)}' : ''}
+${s.editorial ? '.prose{columns:2;column-gap:56px;max-width:none;font-size:18px}' : ''}
 .prose.center{text-align:center;margin:28px auto 0}
 
 /* cards */
@@ -4127,7 +4199,8 @@ ${s.editorial ? '.prose{columns:2;column-gap:56px;max-width:none;font-size:18px}
 /* list */
 .list{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 48px}
 .list li{display:flex;gap:16px;padding:20px 0;border-bottom:var(--bw) solid var(--border);font-size:17px}
-.list li::before{content:${s.bullet};color:var(--accent);font-weight:700;flex:none}
+.list li::before{content:none}
+.list-short{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0 32px}
 .list b{display:block;font-family:var(--fd);font-weight:var(--dw);font-size:20px;color:var(--text);${s.caps ? 'text-transform:uppercase;' : ''}}
 .list li > span > span{color:var(--muted)}
 
@@ -4185,6 +4258,8 @@ footer ul a{text-decoration:none;color:var(--muted)}
   .menu-btn{display:grid}
   .nav,.side{z-index:45}
   .nav .wrap{height:64px;gap:12px;position:relative}
+  .nav .wrap>.btn-sm{max-width:44%;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+  .nav .menu-btn{flex:none}
   .brand{min-width:0;overflow-wrap:anywhere}
   .nav .brand,.side .brand{font-size:clamp(15px,4.6vw,20px)}
   .nav nav,.side nav{display:none;position:absolute;top:100%;left:0;right:0;padding:10px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:0 0 14px 14px;box-shadow:0 18px 40px rgba(0,0,0,.25)}
@@ -4206,6 +4281,192 @@ footer ul a{text-decoration:none;color:var(--muted)}
   .side .menu-btn{margin-left:auto}
   .side .btn{margin:0}
 }${s.v2 ? v2Css(s) : ''}`;
+}
+// Shapes: how a section is laid out comes from what it holds (logos, faces, pictures beside words, numbers, short points),
+// and how many of them there are. Comes after a look's own rules, so a phone never gets a cropped logo or a picture over words.
+function shapesCss(s) {
+  const pro = !!(ARCH[s.arch] || {}).pro;
+  return `
+/* logos: whole, on a tile of their own, so a dark logo never vanishes into a dark page */
+.logos{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-top:40px;padding:0}
+.logos[data-n="1"],.logos[data-n="2"]{grid-template-columns:repeat(auto-fit,minmax(170px,280px))}
+.logos li{display:grid;place-items:center;background:#fff;border-radius:min(var(--r),12px);padding:18px 24px;aspect-ratio:16/9;border:1px solid rgb(0 0 0 / .08);min-width:0}
+.logos li::before{content:none}
+.logos img{display:block;max-width:100%;max-height:76px;width:auto;height:auto;object-fit:contain}
+.card-logo{display:grid;place-items:center;background:#fff;border-radius:min(var(--r),12px);height:120px;padding:16px;margin-bottom:22px;border:1px solid rgb(0 0 0 / .08)}
+.card-logo img{max-width:80%;max-height:84px;object-fit:contain}
+/* faces: framed from the top, with the name under each */
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:32px 20px;margin-top:40px}
+.people[data-n="2"]{grid-template-columns:repeat(2,minmax(0,300px))}
+.people figure{margin:0;min-width:0}
+.people .img{aspect-ratio:4/5;border-radius:var(--r)}
+.img.face{background-position:50% 22%!important}
+.people figcaption{margin-top:14px;font-family:var(--fd);font-size:18px;line-height:1.3;color:var(--text)}
+.faces{display:flex;align-items:center;margin:0 0 20px;grid-column:1/-1}
+.faces .img,.cards .faces .img{display:block;position:static;width:56px;height:56px;aspect-ratio:1;flex:none;border-radius:50%;margin:0 0 0 -14px;border:3px solid var(--bg);opacity:1;translate:none;scale:1;filter:none;animation:none}
+.faces .img:first-child{margin-left:0}
+.faces .more{margin-left:12px;font-size:14px;font-weight:600;color:var(--text)}
+.shape-team{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.shape-team .card-img{aspect-ratio:4/5}
+/* pictures beside words, turning sides as they go */
+.cards.shape-feature{display:flex;flex-direction:column;gap:clamp(56px,8vw,120px)}
+.cards.shape-feature .card{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(28px,5vw,80px);align-items:center;padding:0;border:0;background:none;box-shadow:none;border-radius:0}
+.cards.shape-feature .card:not(:has(.card-img)){grid-template-columns:minmax(0,1fr)}
+.cards.shape-feature .card:nth-child(even) .card-img{order:2}
+.cards.shape-feature .card-img{display:block;position:static;margin:0;width:100%;aspect-ratio:4/3;opacity:1;translate:none;scale:1;border-radius:var(--r)}
+.cards.shape-feature h3{font-size:clamp(24px,2.8vw,38px);line-height:1.1}
+.cards.shape-feature .card>div{display:block}
+/* numbers: big, in a row */
+.cards.shape-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:32px}
+.cards.shape-stats .card{display:block;background:none;border:0;border-top:1px solid var(--border);border-radius:0;padding:22px 0 0;box-shadow:none}
+.cards.shape-stats .card>div{display:block}
+.cards.shape-stats h3{font-size:clamp(44px,5.4vw,80px);line-height:.95;letter-spacing:-.03em;margin-bottom:12px;color:var(--text)}
+/* short points: a tight grid */
+.cards.shape-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.cards.shape-tiles[data-n="4"]{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}
+.cards.shape-tiles .card{display:block;padding:24px;border-radius:min(var(--r),14px)}
+.cards.shape-tiles .card>div{display:block}
+.cards.shape-tiles h3{font-size:18px}
+.cards.shape-tiles p{font-size:15px}
+/* longer points: a bento, sized by how many there are */
+@media (min-width:821px){
+.cards.shape-bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
+.cards.shape-bento .card{grid-column:span 2;display:block;padding:clamp(24px,3vw,40px)${pro ? '' : ';border-radius:min(var(--r),20px);background:var(--surface);border:0'}}
+.cards.shape-bento .card>div{display:block}
+.cards.shape-bento[data-n="3"] .card:first-child{grid-column:span 4;grid-row:span 2}
+.cards.shape-bento[data-n="4"] .card:nth-child(1),.cards.shape-bento[data-n="4"] .card:nth-child(4){grid-column:span 4}
+.cards.shape-bento[data-n="5"] .card:nth-child(-n+2){grid-column:span 3}
+.cards.shape-bento[data-n="6"] .card:nth-child(1){grid-column:span 4}.cards.shape-bento[data-n="6"] .card:nth-child(6){grid-column:span 6}
+.cards.shape-bento[data-n="7"] .card:nth-child(1){grid-column:span 4}.cards.shape-bento[data-n="7"] .card:nth-child(n+6){grid-column:span 3}
+.cards.shape-bento .card:first-child h3{font-size:clamp(26px,2.6vw,36px)}
+${s.heads === 'aside' ? '.sec>.wrap:has(>.sec-head) .cards.shape-bento{grid-template-columns:repeat(2,minmax(0,1fr))}.sec>.wrap:has(>.sec-head) .cards.shape-bento .card{grid-column:auto;grid-row:auto}.sec>.wrap:has(>.sec-head) .cards.shape-bento .card:first-child{grid-column:1/-1}' : ''}
+}
+${pro ? '' : '.sec.alt .cards.shape-bento .card{background:var(--bg)}'}
+/* how many cards there are sets the grid: 2 side by side, 4 as two pairs, never 3 + 1 */
+.shape-grid[data-n="2"]:not(.cards-rows){grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+@media (min-width:821px){.shape-grid[data-n="4"]:not(.cards-rows):not(.cards-lead){grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cards-rows .card:not(:has(>.num)):not(:has(>.img)){grid-template-columns:minmax(0,1fr)}
+${pro ? '' : `@media (min-width:821px){.cards-rows .card>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);column-gap:clamp(24px,4vw,64px)}.cards-rows .card>div>h3{grid-row:1/span 9;margin:0}.cards-rows .card>div>:not(h3){grid-column:2}}`}
+/* one picture with words: side by side */
+.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(32px,6vw,96px);align-items:center}
+.duo.flip .duo-img{order:-1}
+.duo-img{width:100%;aspect-ratio:4/5;border-radius:var(--r)}
+.duo .sec-head{margin-bottom:24px}
+.duo .prose{margin:0;max-width:none;columns:1}
+/* picture sets, laid out by count */
+.gallery:not(.rk-car)[data-n="1"]{grid-template-columns:1fr}.gallery:not(.rk-car)[data-n="1"] .img{grid-column:auto;aspect-ratio:16/9;margin:0}
+.gallery:not(.rk-car)[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:821px){
+.gallery:not(.rk-car)[data-n="3"]{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}.gallery:not(.rk-car)[data-n="3"] .img{grid-column:auto;margin:0;aspect-ratio:4/3}.gallery:not(.rk-car)[data-n="3"] .img:first-child{grid-row:span 2;aspect-ratio:auto;height:100%}
+.gallery:not(.rk-car)[data-n="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery:not(.rk-car)[data-n="4"] .img{grid-column:auto;margin:0;aspect-ratio:4/3}
+}
+.hero-cover{min-height:min(92vh,920px);display:flex;align-items:flex-end;padding:0;color:#fff;background:#111}
+.hero-cover .hero-bg{position:absolute;inset:0}
+.hero-cover .hero-bg>*{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hero-cover .hero-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgb(0 0 0 / .2) 0%,rgb(0 0 0 / .1) 35%,rgb(0 0 0 / .66) 100%)}
+.hero-cover>.wrap{position:relative;z-index:2;width:100%;padding-top:160px;padding-bottom:clamp(48px,8vw,110px)}
+.hero-cover .hero-text{max-width:920px}
+.hero-cover h1,.hero-cover p{color:#fff;opacity:1}
+.hero-cover .btn{background:#fff;color:#111;border-color:#fff}
+.hero-cover .btn.alt{background:transparent;color:#fff;border-color:#fff}
+.hero-cover .hero-stats{border-color:rgb(255 255 255 / .3)}.hero-cover .hero-stats dt,.hero-cover .hero-stats dd{color:#fff}
+.hero-stack{padding-bottom:0}
+.hero-stack .hero-bleed{margin:clamp(48px,7vw,96px) 0 0;border-radius:0;border:0;aspect-ratio:21/9;max-height:78vh;width:100%}
+@media (max-width:820px){
+.sec{--sp:clamp(56px,15vw,84px)}   /* a phone gets phone-sized gaps between sections, not the desktop's */
+.logos{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.logos li{padding:12px 14px}.logos img{max-height:54px}
+.people{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 12px}.people figcaption{font-size:15px}
+.cards.shape-feature{gap:56px}.cards.shape-feature .card{grid-template-columns:minmax(0,1fr);gap:22px}.cards.shape-feature .card:nth-child(even) .card-img{order:0}
+.cards.shape-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px}
+.cards.shape-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.cards.shape-tiles .card{padding:18px}
+.cards.shape-bento{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.cards.shape-bento .card{padding:24px${pro ? '' : ';border-radius:min(var(--r),16px);background:var(--surface);border:0'}}
+.shape-team{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 12px}
+.duo{grid-template-columns:minmax(0,1fr);gap:28px}.duo.flip .duo-img{order:0}.duo-img{aspect-ratio:4/3}
+.gallery:not(.rk-car){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gallery:not(.rk-car) .img{grid-column:auto;margin:0;aspect-ratio:1/1}
+.gallery:not(.rk-car)[data-n="1"] .img,.gallery:not(.rk-car)[data-n="3"] .img:first-child,.gallery:not(.rk-car)[data-n="5"] .img:first-child{grid-column:1/-1;aspect-ratio:4/3}
+.hero-cover{min-height:min(88vh,760px)}.hero-cover>.wrap{padding-top:120px}
+.hero-stack .hero-bleed{aspect-ratio:4/3}
+}
+${composeCss(s)}`;
+}
+// Composition: each free look builds the page its own way (a reading column, a stage, a rail, panels, boxes),
+// not only its own colours and type.
+function composeCss(s) {
+  const c = s.compose;
+  if (c === 'column') return `
+.c-column .sec>.wrap{max-width:860px}
+.c-column .sec-head{max-width:none;margin-bottom:40px}
+.c-column .prose{max-width:none}
+.c-column :is(.gallery,.cards.shape-feature,.duo,.logos,.people,.cards.shape-bento,.shape-team){width:min(1240px,calc(100vw - 44px));margin-left:calc((100% - min(1240px,calc(100vw - 44px))) / 2)}
+.c-column .hero-stack .hero-text,.c-column .hero-left .hero-text{max-width:900px;margin:0 auto;text-align:center}
+.c-column .hero-stack p,.c-column .hero-left p{margin-left:auto;margin-right:auto}
+.c-column .hero-stack .btns,.c-column .hero-left .btns{justify-content:center}
+.c-column .cards.shape-grid,.c-column .cards.shape-tiles{display:block}
+.c-column .cards.shape-grid .card:nth-child(n) .card-img{grid-column:1/-1;margin:0 0 8px;aspect-ratio:16/9}
+.c-column .cards.shape-grid .card:nth-child(n),.c-column .cards.shape-tiles .card:nth-child(n){background:none;border:0;border-top:1px solid var(--border);border-radius:0;padding:28px 0;box-shadow:none}
+.c-column .sec-cta .cta{border-radius:0}
+@media (min-width:821px){
+.c-column .cards.shape-grid .card:nth-child(n),.c-column .cards.shape-tiles .card:nth-child(n){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:12px 32px;background:none;border:0;border-top:1px solid var(--border);border-radius:0;padding:28px 0;box-shadow:none}
+.c-column .cards.shape-grid .card:nth-child(n)>div,.c-column .cards.shape-tiles .card:nth-child(n)>div{display:contents}
+.c-column .cards.shape-grid .card:nth-child(n) h3,.c-column .cards.shape-tiles .card:nth-child(n) h3{grid-column:1;grid-row:1/span 9;margin:0}
+.c-column .cards.shape-grid .card:nth-child(n)>div>:not(h3),.c-column .cards.shape-tiles .card:nth-child(n)>div>:not(h3){grid-column:2}
+}`;
+  if (c === 'stage') return `
+main{overflow-x:clip}
+.c-stage .sec-head{margin-left:auto;margin-right:auto;text-align:center}
+.c-stage .sec-head p,.c-stage .prose,.c-stage .prose p{margin-left:auto;margin-right:auto;text-align:center}
+.c-stage .sec>.wrap>.btns{justify-content:center}
+.c-stage .gallery:not(.rk-car){width:100vw;margin-left:calc(50% - 50vw);gap:4px}
+.c-stage .gallery:not(.rk-car) .img{border-radius:0}
+.c-stage .cards.shape-feature .card{grid-template-columns:minmax(0,1fr);text-align:center;max-width:980px;margin:0 auto}
+.c-stage .cards.shape-feature .card-img{order:0!important;aspect-ratio:21/9;border-radius:0}
+.c-stage .cards.shape-feature p{margin-left:auto;margin-right:auto}
+.c-stage .duo{grid-template-columns:minmax(0,1fr);text-align:center}.c-stage .duo-img{order:-1!important;aspect-ratio:21/9;border-radius:0;width:100vw;margin-left:calc(50% - 50vw)}
+.c-stage .duo .btns{justify-content:center}
+.c-stage .cards.shape-grid:not(.cards-rows) .card{text-align:center}.c-stage .cards.shape-grid:not(.cards-rows) .card p{margin-left:auto;margin-right:auto}
+.c-stage .logos{max-width:980px;margin-left:auto;margin-right:auto}
+@media (max-width:820px){.c-stage .cards.shape-feature .card-img{aspect-ratio:4/3}.c-stage .duo-img{aspect-ratio:4/3}}`;
+  if (c === 'panels') return `
+.c-panels main>.sec{border-top:0}
+.c-panels main>.sec:nth-child(3n+3){--text:var(--hero-text);--muted:color-mix(in srgb,var(--hero-text) 78%,transparent);--border:color-mix(in srgb,var(--hero-text) 28%,transparent);--card:color-mix(in srgb,var(--hero-text) 9%,transparent);--surface:color-mix(in srgb,var(--hero-text) 9%,transparent);--accent:var(--hero-btn);--accent-text:var(--hero-btn-text);--mark:var(--hero-text);--bg:var(--hero-bg);background:var(--hero-bg);color:var(--hero-text)}
+.c-panels main>.sec:nth-child(3n+3) h2,.c-panels main>.sec:nth-child(3n+3) h3{color:var(--hero-text)}
+.c-panels main>.sec:nth-child(3n+2){background:var(--surface)}
+.c-panels .sec+.sec:not(.alt){padding-top:var(--sp)}.c-panels .sec+.sec:not(.alt)>.wrap{background:none;padding-top:0}
+.c-panels .sec-head h2{font-size:clamp(36px,6vw,${Math.round(s.h1 * .78)}px);line-height:.95}
+.c-panels .duo{gap:0;align-items:stretch;background:var(--card);border-radius:var(--r);overflow:hidden}
+.c-panels .duo-text{padding:clamp(28px,5vw,72px)}
+.c-panels .duo-img{aspect-ratio:auto;min-height:440px;height:100%;border-radius:0}
+.c-panels .cards.shape-feature .card{background:var(--card);border-radius:var(--r);overflow:hidden;gap:0}
+.c-panels .cards.shape-feature .card>div{padding:clamp(24px,4vw,56px)}
+.c-panels .cards.shape-feature .card-img{border-radius:0;height:100%;aspect-ratio:auto;min-height:360px}
+.c-panels .cards.shape-grid:not(.cards-rows) .card,.c-panels .cards.shape-tiles .card{border:0;border-top:4px solid var(--text);border-radius:0;background:none;padding:22px 0 0}
+@media (max-width:820px){.c-panels .duo-img,.c-panels .cards.shape-feature .card-img{min-height:240px}}`;
+  if (c === 'boxed') return `
+.c-boxed main{padding:0 12px}
+.c-boxed main>.sec{max-width:1320px;margin:12px auto;border-radius:calc(min(var(--r),20px) + 10px);background:var(--card);padding:clamp(56px,8vw,104px) 0}
+.c-boxed main>.sec:nth-child(odd){background:var(--surface)}
+.c-boxed main>.sec.sec-cta{background:none;padding:0}
+.c-boxed .sec-cta .cta{border-radius:calc(min(var(--r),20px) + 10px)}
+.c-boxed .hero{margin:0 auto;max-width:1344px}
+.c-boxed .hero-cover{margin:12px;border-radius:calc(min(var(--r),20px) + 10px);overflow:hidden}
+.c-boxed .cards.shape-feature .card{background:var(--bg);border-radius:min(var(--r),20px);padding:14px;gap:clamp(20px,4vw,56px)}
+.c-boxed .cards.shape-feature .card-img{border-radius:calc(min(var(--r),20px) - 6px)}
+.c-boxed .cards.shape-bento .card,.c-boxed .cards.shape-tiles .card{background:var(--bg)}
+.c-boxed .gallery .img,.c-boxed .duo-img{border-radius:min(var(--r),20px)}
+@media (max-width:820px){.c-boxed main{padding:0 6px}.c-boxed main>.sec{margin:6px auto}}`;
+  if (c === 'rail') return `
+.c-rail .gallery:not(.rk-car){gap:2px}.c-rail .gallery .img{border-radius:0}
+.c-rail .cards.shape-feature{gap:0}
+.c-rail .cards.shape-feature .card{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);border-top:1px solid var(--text);padding:28px 0;align-items:start}
+.c-rail .cards.shape-feature .card:nth-child(even) .card-img{order:0}
+.c-rail .cards.shape-feature .card>div{order:-1}
+.c-rail .cards.shape-feature .card-img{border-radius:0;aspect-ratio:3/2}
+.c-rail .cards.shape-tiles,.c-rail .cards.shape-bento{gap:1px;background:var(--border);border:1px solid var(--border)}
+.c-rail .cards.shape-tiles .card,.c-rail .cards.shape-bento .card{border-radius:0;background:var(--bg);border:0}
+.c-rail .logos li{border-radius:0}
+@media (max-width:820px){.c-rail .cards.shape-feature .card{grid-template-columns:minmax(0,1fr)}.c-rail .cards.shape-feature .card>div{order:0}}`;
+  return '';
 }
 // The hand-made looks (ARCH): type scale, spacing, rules and compositions on top of the shared base
 function v2Css(s) {
@@ -4276,7 +4537,7 @@ ${s.heads === 'aside' ? `@media (min-width:821px){.sec>.wrap:has(>.sec-head):not
 .cards-plain .card,.cards-lead .card{background:none;border:0;border-top:1px solid var(--text);border-radius:0;padding:28px 0 0;box-shadow:none}
 .cards-plain .card-img,.cards-lead .card-img{margin:0 0 22px;border-radius:var(--r)}
 .cards-lead .card:first-child{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 48px;padding-bottom:24px}
-.cards-lead .card:first-child:not(:has(.card-img)){grid-template-columns:120px minmax(0,1fr)}
+.cards-lead .card:first-child:not(:has(.card-img)){grid-template-columns:minmax(0,1fr)}
 .cards-lead .card:first-child .card-img{grid-row:span 2;margin:0}
 .cards-lead .card:first-child h3{font-size:clamp(26px,3vw,40px)}
 .cards-rows{gap:0}
