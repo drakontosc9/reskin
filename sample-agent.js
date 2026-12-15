@@ -421,7 +421,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
       readFonts();
       if (!read.origPal) read.origPal = recipe ? null : readPalette();   // the palette as built: variations come from it
       say({ info: { title: document.title, url: window.__siteSaver ? window.__siteSaver.page : '', pal: read.origPal || readPalette(), fonts: read.origFonts || read.fontsUsed,
-        motion: readMotion(), words: readWords(), height: document.documentElement.scrollHeight, missed: window.__siteSaver ? window.__siteSaver.missed.length : 0 } });
+        motion: readMotion(), words: readWords(), sections: sectionList(), height: document.documentElement.scrollHeight, missed: window.__siteSaver ? window.__siteSaver.missed.length : 0 } });
     } catch (e) { say({ error: String(e && e.message || e) }); }
   }
 
@@ -478,6 +478,97 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   addEventListener('keydown', e => { const el = editTarget(e); if (el && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); } if (el) e.stopImmediatePropagation(); }, true);
   addEventListener('focusout', e => { const el = editTarget(e); if (el) el.contentEditable = 'inherit'; }, true);
 
+  /* ---------- your content in the sample's own elements ----------
+     The sample's markup stays: only words and pictures change, so every animation still finds what it animates. */
+  const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
+  const CHROME = 'header,nav,footer,[role=banner],[role=navigation],[role=contentinfo],[data-rk],script,style,noscript,template,dialog,[aria-modal]';
+  // the page's big blocks, top to bottom: descend through wrappers (smooth-scroll containers, <main>) to where it splits
+  function findSections() {
+    let root = document.querySelector('main') || document.body;
+    const kids = el => [...el.children].filter(c => !c.matches(CHROME) && visible(c) && c.getBoundingClientRect().height > 80);
+    for (let i = 0; i < 8; i++) {
+      const k = kids(root);
+      if (k.length === 1) { root = k[0]; continue; }
+      if (k.length >= 2) return k;
+      break;
+    }
+    return kids(root);
+  }
+  let secs = null;
+  const sectionsNow = () => (secs = secs && secs.every(e => e.isConnected) ? secs : findSections());
+  // innermost elements holding words, sorted into headings, paragraphs and buttons
+  function slots(sec) {
+    const heads = [], paras = [], btns = [], pics = [];
+    for (const el of sec.querySelectorAll('*')) {
+      if (el.closest(CHROME) || /^(SCRIPT|STYLE|SVG|PATH|CANVAS|VIDEO|IFRAME)$/i.test(el.tagName)) continue;
+      if (el.tagName === 'IMG') { const r = el.getBoundingClientRect(); if (r.width * r.height > 6000 && el.getAttribute('src')) pics.push({ kind: 'img', key: el.getAttribute('src'), el }); continue; }
+      const bg = getComputedStyle(el).backgroundImage, m = /url\(["']?([^"')]+)["']?\)/.exec(bg || '');
+      if (m && !/^data:image\/svg/.test(m[1])) { const r = el.getBoundingClientRect(); if (r.width * r.height > 20000) pics.push({ kind: 'bg', key: m[1], el }); }
+      // a heading or button is one slot, even when its letters or lines are split into spans for an animation
+      const whole = el.parentElement && el.parentElement.closest('h1,h2,h3,h4,h5,h6,a,button,[role=button]');
+      if (whole && sec.contains(whole)) continue;
+      const t = norm(el);
+      if (!t || t.length > 600 || (!el.matches('h1,h2,h3,h4,h5,h6,a,button,[role=button]') && [...el.children].some(c => norm(c) === t)) || !visible(el)) continue;
+      const big = parseFloat(getComputedStyle(el).fontSize) >= 26;
+      if (el.closest('a,button,[role=button]') && t.length <= 40) btns.push(el);
+      else if (el.closest('h1,h2,h3,h4,h5,h6') || (big && t.length <= 140)) heads.push(el);
+      else if (t.length >= 24) paras.push(el);
+    }
+    const inner = list => list.filter(e => !list.some(o => o !== e && e.contains(o)));
+    return { heads: inner(heads), paras: inner(paras), btns: inner(btns), pics };
+  }
+  const swapsDone = { words: [], pics: [] };
+  // content: [{ title, texts: [], heads: [], buttons: [], imgs: [] }] with the hero first
+  function fill(content) {
+    const list = sectionsNow(), words = [], pics = [], left = [];
+    list.forEach((sec, i) => {
+      const c = content[i];
+      if (!c) { left.push(i); return; }
+      const sl = slots(sec), heads = [c.title, ...(c.heads || [])].filter(Boolean), texts = (c.texts || []).filter(Boolean), btns = (c.buttons || []).filter(Boolean), imgs = (c.imgs || []).filter(Boolean);
+      sl.heads.forEach((el, k) => { if (heads[k]) words.push([norm(el), heads[k]]); });
+      sl.paras.forEach((el, k) => { if (texts[k]) words.push([norm(el), texts[k]]); });
+      sl.btns.forEach((el, k) => { if (btns[k]) words.push([norm(el), btns[k]]); });
+      sl.pics.forEach((p, k) => { if (imgs[k]) pics.push([p.key, imgs[k]]); });
+    });
+    const seenW = new Set();
+    return { words: words.filter(([a]) => a && !seenW.has(a) && seenW.add(a)), pics, unused: Math.max(0, content.length - list.length), left };
+  }
+  // pictures: an <img> by its src, a background by its url. New ones get theirs as they arrive.
+  const picMap = new Map((cfg.pics || []).filter(p => p && p[0] && p[1]));
+  function swapPics(root) {
+    if (!picMap.size) return;
+    for (const img of (root || document).querySelectorAll ? (root || document).querySelectorAll('img[src]') : []) {
+      const to = picMap.get(img.getAttribute('src')); if (to && img.src !== to) { img.removeAttribute('srcset'); img.removeAttribute('loading'); img.src = to; const pic = img.closest('picture'); if (pic) pic.querySelectorAll('source').forEach(x => x.remove()); }
+    }
+    for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+      const bg = el.style.backgroundImage || getComputedStyle(el).backgroundImage, m = /url\(["']?([^"')]+)["']?\)/.exec(bg || '');
+      if (m && picMap.has(m[1])) el.style.setProperty('background-image', `url("${picMap.get(m[1])}")`, 'important');
+    }
+  }
+  if (picMap.size) new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && (n.tagName === 'IMG' || n.querySelector)) swapPics(n.tagName === 'IMG' ? n.parentElement : n); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+
+  /* the sample's sections: hide some, change their order. The same elements move, so their animations go with them */
+  function layout(l) {
+    const list = sectionsNow(); if (!l || !list.length) return;
+    const parentEl = list[0].parentElement, order = (l.order || []).filter(i => list[i]);
+    const anchor = list[list.length - 1].nextSibling;
+    for (const i of order) parentEl.insertBefore(list[i], anchor);
+    list.forEach((el, i) => { el.style.display = (l.hidden || []).includes(i) ? 'none' : ''; });
+    refresh();
+  }
+  function refresh() {   // scroll-linked motion measures positions: tell it they changed
+    try { const ST = window.ScrollTrigger || (window.gsap && gsap.core && gsap.core.globals().ScrollTrigger); if (ST && ST.refresh) ST.refresh(); } catch (e) {}
+    try { if (window.lenis && lenis.resize) lenis.resize(); } catch (e) {}
+    dispatchEvent(new Event('resize'));
+  }
+  function sectionList() {
+    return sectionsNow().map((el, i) => {
+      const h = el.querySelector('h1,h2,h3') || el, t = norm(h).slice(0, 60);
+      return { i, label: t || `Section ${i + 1}`, h: Math.round(el.getBoundingClientRect().height) };
+    });
+  }
+
   /* ---------- talking to sample.js ---------- */
   // only animations that run on time: scroll-driven ones follow the scroll (and changing their rate can crash Chrome)
   const timed = () => (document.getAnimations ? document.getAnimations() : []).filter(a => !a.timeline || a.timeline === document.timeline);
@@ -500,6 +591,8 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     if (d.rkSampleDo === 'scroll') scrollTo({ top: d.y || 0 });
     if (d.rkSampleDo === 'text') setText(String(d.was || ''), String(d.now || ''));
     if (d.rkSampleDo === 'edit') editMode(!!d.on);
+    if (d.rkSampleDo === 'fill') say({ filled: fill(Array.isArray(d.content) ? d.content : []) });
+    if (d.rkSampleDo === 'layout') layout(d.layout);
   });
   // new stylesheets (a site that loads CSS later) get the current look
   let later = 0;
@@ -508,7 +601,8 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   addEventListener('load', () => {
     if (cfg.recipe || cfg.font) { recipe = cfg.recipe || null; if (cfg.font) setFonts(cfg.font); paint(); }
     if (speedNow !== 1) setSpeed(speedNow);
-    setTimeout(report, 1800);
+    swapPics();
+    setTimeout(() => { if (cfg.layout) layout(cfg.layout); swapPics(); report(); }, 1800);
   });
   say({ hello: true });
 })();

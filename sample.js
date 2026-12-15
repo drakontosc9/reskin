@@ -8,7 +8,7 @@
   const stage = q('.sm-stage'), panel = q('.sm-panel'), say = t => { q('.sm-say').textContent = t; };
   let html = '', name = '', agentSrc = '', info = null, looks = [], look = 'original', speed = 1, words = [], width = 1440, compare = false;
   const frames = [];
-  let swaps = new Map(), editing = false, waiting = 0;   // swaps: your own colours, original hex -> new hex
+  let swaps = new Map(), editing = false, waiting = 0, pics = [], lay = { order: [], hidden: [] };   // swaps: your own colours, original hex -> new hex
   const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   // the chosen look, with your own colour picks on top
   function recipeNow() {
@@ -29,7 +29,8 @@
   let urls = [];
   function build(role) {
     const at = splitAt(html), v = role === 'main' ? looks.find(l => l.id === look) || {} : {};
-    const cfg = { words: role === 'main' ? words : [], speed, recipe: role === 'main' ? recipeNow() : null, font: v.font || null };
+    const main = role === 'main';
+    const cfg = { words: main ? words : [], pics: main ? pics : [], layout: main && (lay.order.length || lay.hidden.length) ? lay : null, speed, recipe: main ? recipeNow() : null, font: v.font || null };
     const inject = `<script data-rk="agent">window.__rkSampleCfg=${safe(JSON.stringify(cfg))};\n${safe(agentSrc)}</script>`;
     const url = URL.createObjectURL(new Blob([html.slice(0, at), inject, html.slice(at)], { type: 'text/html' }));
     urls.push(url);
@@ -91,6 +92,7 @@
       try { draw(); } catch (err) { say('Part of what the sample said couldn’t be shown.'); }
     }
     if (d.error) say('The sample couldn’t be read: ' + d.error);
+    if (d.filled && f.role === 'main') filled(d.filled);
     if (d.edited && f.role === 'main') {   // typed straight onto the page
       const was = str(d.edited.was, 400), now = str(d.edited.now, 400);
       words = words.filter(w => w[0] !== was); if (now && now !== was) words.push([was, now]);
@@ -105,6 +107,7 @@
     return { title: str(i.title), url: str(i.url, 2000), missed: +i.missed || 0,
       fonts: i.fonts ? { display: str(i.fonts.display, 80), body: str(i.fonts.body, 80) } : null,
       pal: arr(i.pal).filter(p => p && arr(p.rgb).length === 3 && p.rgb.every(Number.isFinite)).slice(0, 8).map(p => ({ rgb: p.rgb.map(Number), w: +p.w || 0, role: str(p.role, 10) })),
+      sections: arr(i.sections).slice(0, 40).map(x => ({ i: +x.i || 0, label: str(x.label, 60), h: +x.h || 0 })),
       words: arr(i.words).filter(w => w && typeof w.t === 'string').slice(0, 14).map(w => ({ t: str(w.t, 160), tag: str(w.tag, 10), size: +w.size || 0 })),
       motion: { libs: m.libs && typeof m.libs === 'object' ? m.libs : {}, css: Object.assign({ animations: [], transitions: 0, hoverMoves: 0, scrollTimeline: 0 }, m.css), webgl: arr(m.webgl), observers: +m.observers || 0, gsap: m.gsap, scrollTriggers: m.scrollTriggers, smooth: str(m.smooth, 30) } };
   }
@@ -127,6 +130,7 @@
       <b style="${v.font ? `font-family:'${esc(v.font.display)}'` : ''}">${esc(v.name)}</b>
       <small>${esc(v.note)}${v.font ? ' · ' + esc(v.font.display) + (v.font.body !== v.font.display ? ' + ' + esc(v.font.body) : '') : ''}</small></button>`).join('');
     q('.sm-speed').innerHTML = SPEEDS.map(([v, n]) => `<button type="button" role="radio" data-speed="${v}" aria-checked="${v === speed}">${n}</button>`).join('');
+    drawSections();
     const r = recipeNow();
     q('.sm-colors').innerHTML = (info.pal || []).slice(0, 8).map(p => {
       const from = S.hex(p.rgb), now = S.hex(r ? S.mapColor(p.rgb, r) : p.rgb);
@@ -144,6 +148,68 @@
     q('.sm-missed').hidden = !info.missed;
     q('.sm-missed').textContent = info.missed ? `${info.missed} file${info.missed === 1 ? ' was' : 's were'} never loaded while it was recorded, so the sample asks the internet for ${info.missed === 1 ? 'it' : 'them'}.` : '';
   }
+  function drawSections() {
+    const all = info.sections || [], order = lay.order.length ? lay.order.filter(i => all[i]) : all.map(x => x.i);
+    for (const x of all) if (!order.includes(x.i)) order.push(x.i);
+    q('.sm-secs').innerHTML = all.length ? order.map((i, k) => { const x = all[i]; return `<li><label><input type="checkbox" data-sec="${i}" ${lay.hidden.includes(i) ? '' : 'checked'}> <span>${esc(x.label)}</span></label>
+      <button type="button" class="sm-icon" data-move="${i}" data-by="-1" aria-label="Move “${esc(x.label)}” up" ${k ? '' : 'disabled'}>↑</button><button type="button" class="sm-icon" data-move="${i}" data-by="1" aria-label="Move “${esc(x.label)}” down" ${k < order.length - 1 ? '' : 'disabled'}>↓</button></li>`; }).join('')
+      : '<li class="sm-note">No separate sections found in this sample.</li>';
+  }
+  function setLayout() {
+    frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'layout', layout: lay }));
+    drawSections();
+  }
+
+  /* ---------- your content, into the sample's own elements ---------- */
+  const DEFAULT_PROXY = 'https://reskin-proxy.eyeisivan.workers.dev';   // the same link reader Reskin uses (cloudflare-proxy/)
+  async function siteHtml(url) {
+    try { const r = await fetch(url, { signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.text(); } catch (e) {}
+    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), r = await fetch((local ? '/proxy?url=' : DEFAULT_PROXY + '/?url=') + encodeURIComponent(url), { signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error(await r.text());
+    return r.text();
+  }
+  const loadEngine = () => window.extract ? Promise.resolve() : new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'engine.js'; sc.onload = ok; sc.onerror = () => no(new Error('Reskin’s site reader didn’t load')); document.head.append(sc); });
+  // Reskin's model of a site -> what goes where: the hero first, then each section in order
+  function contentOf(m, base) {
+    const abs = u => { try { return new URL(u, base).href; } catch (e) { return ''; } };
+    const img = i => (i && i.src ? abs(i.src) : '');
+    const out = [], h = m.hero || {};
+    out.push({ title: h.title || m.title, texts: h.paras || [], heads: [], buttons: (h.buttons || []).map(b => b.text), imgs: [img(h.img), ...(m.images || []).slice(0, 2).map(img)].filter(Boolean) });
+    for (const sec of m.sections || []) {
+      const cards = sec.cards || [];
+      out.push({ title: sec.title || (cards[0] && cards[0].title) || '', heads: cards.map(c => c.title).filter(Boolean),
+        texts: [...(sec.intro || []), ...cards.map(c => (c.text || []).join(' ')), ...(sec.quotes || []).map(q => q.text || '')].filter(Boolean),
+        buttons: [...(sec.buttons || []), ...cards.flatMap(c => c.buttons || [])].map(b => b.text).filter(Boolean),
+        imgs: [...(sec.imgs || []).map(img), ...cards.map(c => img(c.img))].filter(Boolean) });
+    }
+    return out;
+  }
+  async function fillWith(url) {
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    say(`Reading ${url}…`);
+    try {
+      const [html] = await Promise.all([siteHtml(url), loadEngine()]);
+      const model = window.extract(html, { base: url });
+      const content = contentOf(model, url);
+      if (!content.some(c => c.title || c.texts.length)) return say('That page had no words Reskin could read. Try another page of your site.');
+      frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'fill', content }));
+      say(`Read ${content.length - 1} section${content.length === 2 ? '' : 's'} and the hero. Putting them into the sample…`);
+    } catch (e) { say('Couldn’t read that site: ' + String(e && e.message || e).slice(0, 140)); }
+  }
+  function filled(r) {
+    const W = arr(r.words).filter(w => Array.isArray(w) && w[0] && w[1]).map(w => [str(w[0], 600), str(w[1], 600)]);
+    const P = arr(r.pics).filter(p => Array.isArray(p) && p[0] && /^https?:/.test(p[1])).map(p => [str(p[0], 2000), str(p[1], 2000)]);
+    const keys = new Set(W.map(w => w[0])); words = [...words.filter(w => !keys.has(w[0])), ...W];
+    const pk = new Set(P.map(p => p[0])); pics = [...pics.filter(p => !pk.has(p[0])), ...P];
+    // sample sections with nothing of yours in them would still speak for the sample: hidden, and you can show them again
+    lay = { order: lay.order, hidden: [...new Set([...lay.hidden, ...arr(r.left).map(Number)])] };
+    info = null; mount();
+    const unused = +r.unused || 0;
+    say(`Your words and pictures are in: ${W.length} bits of text and ${P.length} picture${P.length === 1 ? '' : 's'}. It was replayed so the sample’s own effects animate them.` +
+      (r.left && r.left.length ? ` ${r.left.length} section${r.left.length === 1 ? ' had' : 's had'} nothing of yours, so ${r.left.length === 1 ? 'it’s' : 'they’re'} hidden (see Sections).` : '') +
+      (unused ? ` ${unused} of your sections didn’t fit: the sample has fewer.` : ''));
+  }
+
   const loadedFonts = new Set();
   function fontsFor(list) {
     const want = [...new Set(list.flatMap(v => (v.font ? [v.font.display] : [])))].filter(n => !loadedFonts.has(n));
@@ -170,9 +236,23 @@
       frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'edit', on: editing }));
       say(editing ? 'Click any words on the sample and type. Enter finishes. Its links and buttons wait until you stop editing.' : 'Editing off: the sample works as normal again.');
     }
+    if (b.dataset.move) {
+      const all = (info.sections || []).map(x => x.i), order = lay.order.length ? lay.order.slice() : all;
+      for (const i of all) if (!order.includes(i)) order.push(i);
+      const i = +b.dataset.move, k = order.indexOf(i), to = k + +b.dataset.by;
+      if (to < 0 || to >= order.length) return;
+      order.splice(k, 1); order.splice(to, 0, i); lay = { order, hidden: lay.hidden }; setLayout();
+      const again = panel.querySelector(`[data-move="${i}"][data-by="${b.dataset.by}"]`); (again && !again.disabled ? again : panel.querySelector(`[data-sec="${i}"]`)).focus();
+    }
+    if (b.dataset.do === 'fill') fillWith(q('#smSite').value.trim());
     if (b.dataset.do === 'colors-reset') { swaps = new Map(); apply(); draw(); say('Your colour picks are cleared.'); }
     if (b.dataset.do === 'reread') { frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'read' })); say('Read again.'); }
   });
+  panel.addEventListener('change', e => {
+    const c = e.target.closest('[data-sec]'); if (!c) return;
+    const i = +c.dataset.sec; lay = { order: lay.order, hidden: c.checked ? lay.hidden.filter(x => x !== i) : [...lay.hidden, i] }; setLayout();
+  });
+  panel.addEventListener('submit', e => { e.preventDefault(); fillWith(q('#smSite').value.trim()); });
   // colours: live while you drag in the picker
   panel.addEventListener('input', e => {
     const c = e.target.closest('input[type=color]');
@@ -211,7 +291,7 @@
     name = file.name.replace(/\s*offline\.html?$/i, '').replace(/\.html?$/i, '');
     if (!/data-site-saver/.test(html.slice(0, 4e6))) say('This file wasn’t made by Site Saver, so it plays without its recorded files. Opening it anyway.');
     else say(`Playing ${name}. Its own scripts are running, so what you see moving is the real thing.`);
-    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map();
+    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map(); pics = []; lay = { order: [], hidden: [] };
     panel.hidden = false; q('.sm-looks').innerHTML = '<p class="sm-note">Reading the sample… its variations appear here.</p>';
     clearTimeout(waiting); waiting = setTimeout(() => { if (!info && me === opening) say('The sample hasn’t answered yet: it may still be on its loader. Scroll or click it, then press “Read it again”.'); }, 12000);
     document.body.classList.add('sm-open'); mount();
