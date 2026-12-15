@@ -40,7 +40,7 @@
   function doc(role, exported) {
     const at = splitAt(html), v = role === 'main' ? looks.find(l => l.id === look) || {} : {};
     const main = role === 'main';
-    const cfg = { words: main ? words : [], pics: main ? pics : [], spots: main ? spots : [], layout: main && (lay.order.length || lay.hidden.length || lay.copies.length) ? lay : null, speed, recipe: main ? recipeNow() : null, font: v.font || null, exported: !!exported };
+    const cfg = { words: main ? words : [], drawn: main ? drawnWords : [], pics: main ? pics : [], spots: main ? spots : [], layout: main && (lay.order.length || lay.hidden.length || lay.copies.length) ? lay : null, speed, recipe: main ? recipeNow() : null, font: v.font || null, exported: !!exported };
     const inject = `<script data-rk="agent">window.__rkSampleCfg=${safe(JSON.stringify(cfg))};\n${safe(agentSrc)}</script>`;
     return new Blob([html.slice(0, at), inject, html.slice(at)], { type: 'text/html' });
   }
@@ -120,16 +120,12 @@
       words = words.filter(w => w[0] !== was); if (now && now !== was) words.push([was, now]);
       const i = [...panel.querySelectorAll('[data-was]')].find(x => x.dataset.was === was); if (i && document.activeElement !== i) i.value = now === was ? '' : now;
     }
-    if (d.pickPic && f.role === 'main') {   // a picture clicked on the sample: yours goes in its place
-      picking = { key: str(d.pickPic.key, 4000), at: place(d.pickPic.at), w: +d.pickPic.w || 0, h: +d.pickPic.h || 0 };
-      say(`Choose a picture for that ${picking.w}×${picking.h} spot.`);
-      try { q('#smPic').click(); } catch (err) {}
-    }
+    if (d.picked && f.role === 'main') showPicked(d.picked);
     if (d.link) say(`That link goes to ${d.link}. A sample stays on its one page.`);
   });
 
-  const place = a => (a && typeof a.was === 'string' && a.was ? { copy: Number.isInteger(a.copy) ? a.copy : null, was: str(a.was, 4000), n: Math.max(0, +a.n || 0), pic: !!a.pic } : null);
-  const same = (a, b) => !!a && !!b && a.copy === b.copy && a.pic === b.pic && a.was === b.was && a.n === b.n;
+  const place = a => (a && typeof a.was === 'string' && a.was ? { copy: Number.isInteger(a.copy) ? a.copy : null, was: str(a.was, 4000), n: Math.max(0, +a.n || 0), pic: !!a.pic, el: !!a.el } : null);
+  const same = (a, b) => !!a && !!b && a.copy === b.copy && a.pic === b.pic && !!a.el === !!b.el && a.was === b.was && a.n === b.n;
   // your picture, made small enough to keep the file light: at most 2000px across, at twice the size it shows
   async function shrink(file, w, h) {
     const bmp = await createImageBitmap(file), max = Math.min(2000, Math.max(400, Math.round(Math.max(w, h) * 2))), k = Math.min(1, max / Math.max(bmp.width, bmp.height));
@@ -152,6 +148,69 @@
     q('.sm-pics').textContent = k ? `${k} picture${k === 1 ? '' : 's'} of yours ${k === 1 ? 'is' : 'are'} in the sample${filledN ? ` (${filledN} from your site)` : ''}. Click another to swap it too.` : 'In “Edit on the page”, click a picture on the sample to swap it.';
     q('[data-do=pics-reset]').hidden = !(n || filledN);
   }
+  /* ---------- the thing you clicked on the sample: its words, colours, size, corners ---------- */
+  let sel = null;   // { at, css, pic, words }
+  const selBox = q('.sm-sel'), HEXRE = /^#[0-9a-f]{6}$/i;
+  function showPicked(p) {
+    const a = place(p.at); if (!a) return;
+    const css = p.css && typeof p.css === 'object' ? p.css : {}, clean = {};
+    for (const k of ['color', 'fill', 'line']) if (HEXRE.test(css[k] || '')) clean[k] = css[k];
+    if (+css.size >= 0.2 && +css.size <= 4) clean.size = +css.size;
+    if (['as-is', 'square', 'round', 'pill', 'circle'].includes(css.radius)) clean.radius = css.radius;
+    if (css.hide) clean.hide = true;
+    sel = { at: a, css: clean, words: str(p.words, 600), pic: p.pic ? { key: str(p.pic.key, 4000), at: place(p.pic.at), w: +p.pic.w || 0, h: +p.pic.h || 0 } : null };
+    picking = sel.pic;
+    selBox.hidden = false;
+    const kind = sel.pic ? 'Picture' : sel.words ? 'Words' : p.svg ? 'Shape (SVG)' : 'Shape';
+    q('.sm-sel-name').textContent = `${kind} · ${+p.w || 0}×${+p.h || 0}${sel.words ? ' · “' + (sel.words.length > 50 ? sel.words.slice(0, 47) + '…' : sel.words) + '”' : ''}`;
+    q('.sm-sel-words').hidden = !sel.words; q('.sm-sel textarea').value = str(p.now, 600);
+    const now = { color: str(p.color, 7), fill: str(p.fill, 7), line: str(p.line, 7) };
+    for (const i of selBox.querySelectorAll('input[type=color]')) { const v = clean[i.dataset.css] || now[i.dataset.css]; i.value = HEXRE.test(v) ? v : '#000000'; i.dataset.none = HEXRE.test(v) ? '' : '1'; }
+    const r = selBox.querySelector('input[type=range]'); r.value = clean.size || 1; r.nextElementSibling.textContent = Math.round(r.value * 100) + '%';
+    for (const b of selBox.querySelectorAll('[data-radius]')) b.setAttribute('aria-checked', b.dataset.radius === (clean.radius || 'as-is'));
+    selBox.querySelector('[data-css=hide]').checked = !!clean.hide;
+    q('[data-do=pic-replace]').hidden = !sel.pic;
+    say(sel.pic ? 'Picture selected: replace it, or change its size and corners.' : sel.words ? 'Type on the page or in the panel; change its colour and size in the panel.' : 'Shape selected: change its colour, size and corners in the panel.');
+  }
+  function styleSel(k, v) {
+    if (!sel) return;
+    if (v == null || v === false || v === '') delete sel.css[k]; else sel.css[k] = v;
+    const css = { ...sel.css }, mineOnly = Object.keys(css).length;
+    spots = spots.filter(s => !(s.css && same(s.at, sel.at)));
+    if (mineOnly) spots.push({ at: sel.at, css });
+    frames.filter(f => f.role === 'main').forEach(f => send(f, mineOnly ? { rkSampleDo: 'spot', spot: { at: sel.at, css } } : { rkSampleDo: 'unspot', at: sel.at }));
+  }
+  selBox.addEventListener('input', e => {
+    const t = e.target;
+    if (t.matches('input[type=color]')) { t.dataset.none = ''; styleSel(t.dataset.css, t.value); }
+    if (t.matches('input[type=range]')) { t.nextElementSibling.textContent = Math.round(t.value * 100) + '%'; clearTimeout(t.__t); t.__t = setTimeout(() => styleSel('size', +t.value === 1 ? null : +t.value), 40); }
+    if (t.matches('textarea') && sel) {
+      clearTimeout(t.__t); t.__t = setTimeout(() => {
+        const now = t.value.trim(); spots = spots.filter(s => !(s.text != null && same(s.at, sel.at))); if (now && now !== sel.words) spots.push({ at: sel.at, text: now });
+        frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'spot', spot: { at: sel.at, text: now || sel.words } }));
+      }, 200);
+    }
+  });
+  selBox.addEventListener('change', e => { if (e.target.matches('[data-css=hide]')) styleSel('hide', e.target.checked); });
+  selBox.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !sel) return;
+    if (b.dataset.radius) { for (const x of selBox.querySelectorAll('[data-radius]')) x.setAttribute('aria-checked', x === b); styleSel('radius', b.dataset.radius === 'as-is' ? null : b.dataset.radius); }
+    if (b.dataset.do === 'pic-replace') { picking = sel.pic; q('#smPic').click(); }
+    if (b.dataset.do === 'sel-reset') { sel.css = {}; styleSel('size', null); showPicked({ at: sel.at, words: sel.words, now: q('.sm-sel textarea').value, pic: sel.pic, css: {}, w: 0, h: 0 }); say('Its own style is back.'); }
+  });
+  /* words drawn by code */
+  let drawnWords = [];
+  function drawDrawn() {
+    const list = (info && info.drawn) || [], mine = new Map(drawnWords);
+    q('.sm-drawn-note').hidden = !!list.length;
+    q('.sm-drawn').innerHTML = list.map(w => `<label><span>${esc(w.length > 60 ? w.slice(0, 57) + '…' : w)}</span><input data-drawn="${esc(w)}" value="${esc(mine.get(w) || '')}" placeholder="Your words" aria-label="Replace “${esc(w)}”"></label>`).join('');
+  }
+  q('.sm-drawn').addEventListener('input', e => {
+    const i = e.target.closest('[data-drawn]'); if (!i) return;
+    const was = i.dataset.drawn, now = i.value.trim();
+    drawnWords = drawnWords.filter(x => x[0] !== was); if (now) drawnWords.push([was, now]);
+    frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'drawn', was, now }));
+  });
   const str = (v, n = 300) => String(v == null ? '' : v).slice(0, n), arr = v => (Array.isArray(v) ? v : []);
   function clean(i) {
     const m = i.motion && typeof i.motion === 'object' ? i.motion : {};
@@ -160,6 +219,7 @@
       pal: arr(i.pal).filter(p => p && arr(p.rgb).length === 3 && p.rgb.every(Number.isFinite)).slice(0, 8).map(p => ({ rgb: p.rgb.map(Number), w: +p.w || 0, role: str(p.role, 10) })),
       sections: arr(i.sections).filter(x => x && typeof x.key === 'string').slice(0, 80).map((x, n) => ({ i: n, key: str(x.key, 200), label: str(x.label, 70), h: +x.h || 0, copyOf: typeof x.copyOf === 'string' ? str(x.copyOf, 200) : null })),
       words: arr(i.words).filter(w => w && typeof w.t === 'string').slice(0, 14).map(w => ({ t: str(w.t, 160), tag: str(w.tag, 10), size: +w.size || 0 })),
+      drawn: arr(i.drawn).filter(w => typeof w === 'string' && w.trim()).slice(0, 40).map(w => str(w, 200)),
       motion: { libs: m.libs && typeof m.libs === 'object' ? m.libs : {}, css: Object.assign({ animations: [], transitions: 0, hoverMoves: 0, scrollTimeline: 0 }, m.css), webgl: arr(m.webgl), observers: +m.observers || 0, gsap: m.gsap, scrollTriggers: m.scrollTriggers, smooth: str(m.smooth, 30) } };
   }
   const host = u => { try { return new URL(u).hostname; } catch (e) { return ''; } };
@@ -196,6 +256,7 @@
     q('.sm-words').innerHTML = list.length ? list.map((w, i) => `<label><span>${esc(w.tag)} · ${esc(w.t.length > 60 ? w.t.slice(0, 57) + '…' : w.t)}</span>
       <input data-was="${esc(w.t)}" value="${esc(mine.get(w.t) || '')}" placeholder="Your words" aria-label="Replace “${esc(w.t)}”" ${i === 0 ? 'id="firstWord"' : ''}></label>`).join('')
       : '<p class="sm-note">No headings found to swap.</p>';
+    drawDrawn();
     q('.sm-missed').hidden = !info.missed;
     q('.sm-missed').textContent = info.missed ? `${info.missed} file${info.missed === 1 ? ' was' : 's were'} never loaded while it was recorded, so the sample asks the internet for ${info.missed === 1 ? 'it' : 'them'}.` : '';
   }
@@ -284,10 +345,11 @@
     }
     if (b.dataset.speed) { speed = +b.dataset.speed; apply(); draw(); say(`Motion: ${speedName()}. Every clock in the sample runs at ${speed}× (GSAP, CSS, WebGL, smooth scroll).`); }
     if (b.dataset.do === 'words') {
-      info = null; mount(); say(words.length ? 'Replayed with your words. They’re put in before the site’s scripts run, so its text effects animate them.' : 'Back to its own words.');
+      info = null; mount(); say(words.length || drawnWords.length ? 'Replayed with your words. They’re put in before the site’s scripts run, so its text effects animate them.' : 'Back to its own words.');
     }
     if (b.dataset.do === 'edit') {
       editing = !editing; b.setAttribute('aria-pressed', editing);
+      if (!editing) { selBox.hidden = true; sel = null; }
       frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'edit', on: editing }));
       say(editing ? 'Click any words on the sample and type (Enter finishes), or click a picture to put yours in. Its links and buttons wait until you stop editing.' : 'Editing off: the sample works as normal again.');
     }
@@ -330,7 +392,7 @@
   panel.addEventListener('submit', e => { e.preventDefault(); fillWith(q('#smSite').value.trim()); });
   // colours: live while you drag in the picker
   panel.addEventListener('input', e => {
-    const c = e.target.closest('input[type=color]');
+    const c = e.target.closest('.sm-colors input[type=color]');
     if (c) { swaps.set(c.dataset.from, c.value); c.nextElementSibling.textContent = c.value; clearTimeout(c.__t); c.__t = setTimeout(apply, 60); return; }
     const w = e.target.closest('[data-was]');
     if (w) {   // words: live too; "Replay with my words" puts them in before the site's scripts run
@@ -367,12 +429,13 @@
     name = file.name.replace(/\s*offline\.html?$/i, '').replace(/\.html?$/i, '');
     if (!/data-site-saver/.test(html.slice(0, 4e6))) say('This file wasn’t made by Site Saver, so it plays without its recorded files. Opening it anyway.');
     else say(`Playing ${name}. Its own scripts are running, so what you see moving is the real thing.`);
-    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map(); pics = []; spots = []; picking = null; lay = { order: [], hidden: [], copies: [] }; savedLook = null;
+    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map(); pics = []; spots = []; picking = null; lay = { order: [], hidden: [], copies: [] }; savedLook = null; drawnWords = []; sel = null; selBox.hidden = true;
     if (saved) {
       const A = v => (Array.isArray(v) ? v : []);
       words = A(saved.words).filter(w => Array.isArray(w) && typeof w[0] === 'string' && typeof w[1] === 'string').map(w => [str(w[0], 600), str(w[1], 600)]);
       pics = A(saved.pics).filter(x => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string' && /^(https?:|data:image\/)/.test(x[1])).map(x => [str(x[0], 4000), x[1]]);
-      spots = A(saved.spots).map(x => ({ at: place(x && x.at), text: x && typeof x.text === 'string' ? str(x.text, 600) : undefined, pic: x && typeof x.pic === 'string' && /^(https?:|data:image\/)/.test(x.pic) ? x.pic : undefined })).filter(x => x.at && (x.text != null || x.pic));
+      spots = A(saved.spots).map(x => ({ at: place(x && x.at), text: x && typeof x.text === 'string' ? str(x.text, 600) : undefined, pic: x && typeof x.pic === 'string' && /^(https?:|data:image\/)/.test(x.pic) ? x.pic : undefined, css: x && x.css && typeof x.css === 'object' ? x.css : undefined })).filter(x => x.at && (x.text != null || x.pic || x.css));
+      drawnWords = A(saved.drawn).filter(w => Array.isArray(w) && typeof w[0] === 'string' && typeof w[1] === 'string').map(w => [str(w[0], 200), str(w[1], 200)]);
       const L = saved.layout || {}, K = v => A(v).filter(k => typeof k === 'string').map(k => str(k, 200));
       lay = { order: K(L.order), hidden: K(L.hidden), copies: K(L.copies) };
       speed = [0.5, 1, 1.6, 2.4].includes(+saved.speed) ? +saved.speed : 1;

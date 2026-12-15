@@ -217,6 +217,17 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
 
   /* what the site turns on, noted as it happens */
   const seen = { webgl: [], observers: 0 };
+  /* words drawn by code: canvas text, the text a particle effect samples to form a word, text on a WebGL texture.
+     All of them pass through fillText / strokeText (and measureText to size it): yours goes in on the way. */
+  const drawn = new Map(), drawMap = new Map((cfg.drawn || []).filter(w => Array.isArray(w) && typeof w[0] === 'string' && typeof w[1] === 'string'));
+  for (const C of [window.CanvasRenderingContext2D, window.OffscreenCanvasRenderingContext2D]) if (C) for (const m of ['fillText', 'strokeText', 'measureText']) {
+    const real = C.prototype[m]; if (typeof real !== 'function') continue;
+    C.prototype[m] = function (t, ...rest) {
+      const w = String(t);
+      if (m !== 'measureText' && w.trim().length > 1 && !/^[\s\d.,:%+\-–—/×x]*$/.test(w) && (drawn.has(w) || drawn.size < 120)) drawn.set(w, (drawn.get(w) || 0) + 1);
+      return real.call(this, drawMap.has(w) ? drawMap.get(w) : t, ...rest);
+    };
+  }
   const realCtx = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type) {
     if (/webgl|webgpu/i.test(type) && !seen.webgl.includes(this)) seen.webgl.push(this);
@@ -421,7 +432,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
       readFonts();
       if (!read.origPal) read.origPal = recipe ? null : readPalette();   // the palette as built: variations come from it
       say({ info: { title: document.title, url: window.__siteSaver ? window.__siteSaver.page : '', pal: read.origPal || readPalette(), fonts: read.origFonts || read.fontsUsed,
-        motion: readMotion(), words: readWords(), sections: sectionList(), height: document.documentElement.scrollHeight, missed: window.__siteSaver ? window.__siteSaver.missed.length : 0 } });
+        motion: readMotion(), words: readWords(), drawn: [...drawn.keys()].slice(0, 40), sections: sectionList(), height: document.documentElement.scrollHeight, missed: window.__siteSaver ? window.__siteSaver.missed.length : 0 } });
     } catch (e) { say({ error: String(e && e.message || e) }); }
   }
 
@@ -441,7 +452,8 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     if (on && !editStyle) {
       editStyle = document.createElement('style'); editStyle.setAttribute('data-rk', '');
       editStyle.textContent = '[data-rk-editable]:hover{outline:2px dashed #ff6a45!important;outline-offset:3px!important;cursor:text!important}[contenteditable=true][data-rk-editable]{outline:2px solid #ff6a45!important;outline-offset:3px!important;-webkit-user-select:text!important;user-select:text!important;pointer-events:auto!important}'
-        + '[data-rk-pic]:hover{outline:3px dashed #45b4ff!important;outline-offset:-3px!important;cursor:copy!important}';
+        + '[data-rk-pic]:hover{outline:3px dashed #45b4ff!important;outline-offset:-3px!important;cursor:copy!important}'
+        + '[data-rk-sel]{outline:3px solid #45b4ff!important;outline-offset:2px!important}';
       document.head.appendChild(editStyle);
     }
     for (const el of document.querySelectorAll(TEXTY)) {
@@ -449,6 +461,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
       if (on) el.setAttribute('data-rk-editable', ''); else { el.removeAttribute('data-rk-editable'); if (el.isContentEditable) el.contentEditable = 'inherit'; }
     }
     for (const el of on ? picsOnPage() : document.querySelectorAll('[data-rk-pic]')) if (on) el.setAttribute('data-rk-pic', ''); else el.removeAttribute('data-rk-pic');
+    if (!on && chosen) { chosen.removeAttribute('data-rk-sel'); chosen = null; }
     if (!on && editStyle) { editStyle.remove(); editStyle = null; }
     // words and pictures the site adds or rebuilds while you edit (dials, sliders, lazy sections) can be edited too
     if (on && !editWatch) { editWatch = new MutationObserver(() => { clearTimeout(editWatch.t); editWatch.t = setTimeout(() => editing && tagNew(), 250); }); editWatch.observe(document.body, { childList: true, subtree: true }); }
@@ -504,21 +517,69 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   for (const type of ['pointerdown', 'mousedown', 'click']) addEventListener(type, e => {
     if (!editing) return;
     // words you point at first, then a picture you point at, then words or a picture under something else
-    let el = e.target && e.target.closest && e.target.closest('[data-rk-editable]'), pic = null;
-    if (!el && e.clientX != null) { pic = picAt(e.clientX, e.clientY, false); if (!pic) { el = editTarget(e); if (!el) pic = picAt(e.clientX, e.clientY, true); } }
-    if (!el && !pic) return;
+    // words you point at first, then a picture, then words or a picture under something else, then any shape
+    let el = e.target && e.target.closest && e.target.closest('[data-rk-editable]'), pic = null, shape = null;
+    if (!el && e.clientX != null) { pic = picAt(e.clientX, e.clientY, false); if (!pic) { el = editTarget(e); if (!el) { shape = shapeAt(e.clientX, e.clientY); if (!shape) pic = picAt(e.clientX, e.clientY, true); } } }
+    if (!el && !pic && !shape) return;
     e.stopImmediatePropagation(); if (type === 'click') e.preventDefault();
+    if (shape) { if (type === 'click') choose(shape); return; }
     if (pic) {
       if (type === 'click') { const r = pic.getBoundingClientRect(), key = pic.__rkPic || picKey(pic), a = addr(pic), only = a && a.copy == null && twinsIn(null, key, true).length === 1;
-        say({ pickPic: { key, w: Math.round(r.width), h: Math.round(r.height), at: only ? null : a } }); }
+        choose(pic, { key, w: Math.round(r.width), h: Math.round(r.height), at: only ? null : a }); }
       return;
     }
+    if (type === 'click') choose(el);
     if (type === 'click' && !el.isContentEditable) {
       el.__rkWords = el.__rkWords || norm(el);
       el.contentEditable = 'true'; el.focus({ preventScroll: true });   // focusing mustn't scroll: on a scroll-driven site that moves what you clicked
       const sel = getSelection(), rng = document.createRange(); rng.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(rng);   // ready to type over
     }
   }, true);
+  // the shape under the pointer: the first painted box (a fill, a border, a shadow, an SVG shape) that isn't the whole page
+  const SVGSHAPE = /^(path|circle|rect|ellipse|polygon|polyline|line|svg|use|g)$/i;
+  function painted(el) {
+    if (SVGSHAPE.test(el.tagName)) return true;
+    const cs = getComputedStyle(el), bg = S.parse(cs.backgroundColor);
+    return (bg && bg.a > 0.05) || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0 || cs.boxShadow !== 'none' || cs.backgroundImage !== 'none';
+  }
+  function shapeAt(x, y) {
+    const page = innerWidth * innerHeight;
+    const stack = document.elementsFromPoint(x, y).filter(n => n !== document.body && n !== document.documentElement && !n.closest('[data-rk]'));
+    const small = n => { const r = n.getBoundingClientRect(); return r.width * r.height < page * 0.85 && r.width > 2 && r.height > 2; };
+    return stack.find(n => small(n) && painted(n)) || stack.find(small) || null;
+  }
+  // the thing you clicked: outlined, and its words, colours, size and corners go to the panel
+  let chosen = null;
+  const rgbHex = v => { const c = S.parse(v || ''); return c && c.a > 0.05 ? S.hex(c.rgb) : ''; };
+  function choose(el, pic) {
+    if (chosen && chosen !== el) chosen.removeAttribute('data-rk-sel');
+    chosen = el; el.setAttribute('data-rk-sel', '');
+    const a = addr(el); if (!a) return;
+    const cs = getComputedStyle(el), r = el.getBoundingClientRect(), svg = el instanceof SVGElement, words = el.hasAttribute('data-rk-editable') || (svg && /^(text|tspan|textPath)$/i.test(el.tagName)) ? ownWords(el) : '';
+    const mine = spots.find(s => s.css && same(s.at, a));
+    say({ picked: { at: a, pic: pic || null, tag: el.tagName.toLowerCase(), words: words.slice(0, 600), now: words ? norm(el).slice(0, 600) : '', svg,
+      color: rgbHex(svg ? cs.fill : cs.color), fill: rgbHex(svg ? cs.fill : cs.backgroundColor), line: rgbHex(cs.borderTopColor), w: Math.round(r.width), h: Math.round(r.height),
+      radius: parseFloat(cs.borderTopLeftRadius) || 0, css: mine ? mine.css : {} } });
+  }
+  const same = (a, b) => !!a && !!b && a.copy === b.copy && !!a.pic === !!b.pic && !!a.el === !!b.el && a.was === b.was && (a.n || 0) === (b.n || 0);
+  /* your style on one element, on top of the site's: colour, fill, size, corners, hidden. Size uses the CSS scale
+     property (font size for words), which adds to the site's own transforms instead of replacing them. */
+  const HEX = /^#[0-9a-f]{6}$/i;
+  function applyCss(el, c) {
+    const st = el.style, imp = 'important', svg = el instanceof SVGElement;
+    if (!el.__rkCss) { const cs = getComputedStyle(el); el.__rkCss = { fs: parseFloat(cs.fontSize) || 16 }; }
+    const set = (p, v) => (v == null || v === '' ? st.removeProperty(p) : st.setProperty(p, v, imp));
+    const text = !svg && !!ownWords(el) && el.childElementCount <= 6;   // words: bigger type, not a stretched box
+    set(svg ? 'fill' : 'color', HEX.test(c.color || '') ? c.color : null);
+    if (!svg) set('background-color', HEX.test(c.fill || '') ? c.fill : null); else if (HEX.test(c.fill || '')) set('fill', c.fill);
+    set(svg ? 'stroke' : 'border-color', HEX.test(c.line || '') ? c.line : null);
+    const k = +c.size; const on = k && Math.abs(k - 1) > 0.01 && k >= 0.2 && k <= 4;
+    if (text) { set('font-size', on ? (el.__rkCss.fs * k).toFixed(1) + 'px' : null); set('scale', null); } else set('scale', on ? String(k) : null);
+    set('border-radius', c.radius === 'square' ? '0' : c.radius === 'round' ? '14px' : c.radius === 'pill' ? '999px' : c.radius === 'circle' ? '50%' : null);
+    if (c.radius === 'circle' && !svg) set('aspect-ratio', '1'); else set('aspect-ratio', null);
+    if (c.radius && c.radius !== 'as-is' && !svg) set('overflow', 'hidden'); else set('overflow', null);
+    set('visibility', c.hide ? 'hidden' : null);
+  }
   // words shown once on the page are kept by their words (put back before the site's scripts run); words shown more than
   // once, or in a copied section, are kept by where they are, so only that one changes
   addEventListener('input', e => {
@@ -629,24 +690,28 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   /* where an element is: which one of the same words (or the same picture) it is, on the page or in one copy.
      Words and pictures stay put while a site rebuilds its wrappers as it starts, so this finds it again on a replay. */
   const ownWords = el => el.__rkWords || norm(el);
-  function twinsIn(scope, was, pic) {
+  // a shape with no words or picture of its own is known by what it is: its tag and first class ("div.dot", "svg circle")
+  const sig = e => 'el:' + e.tagName.toLowerCase() + '.' + (typeof e.className === 'string' ? e.className.trim().split(/\s+/)[0] : (e.getAttribute('class') || '').split(' ')[0]);
+  function twinsIn(scope, was, pic, el) {
     const out = [];
     for (const e of (scope || document.body).querySelectorAll('*')) {
       if (!scope && e.closest('[data-rk-copy],[data-rk]')) continue;
-      if (pic ? (e.__rkPic || picKey(e)) === was && (e.tagName === 'IMG' || e.offsetWidth * e.offsetHeight > 6000) : ownWords(e) === was && ![...e.children].some(c => ownWords(c) === was)) out.push(e);
+      if (el ? sig(e) === was : pic ? (e.__rkPic || picKey(e)) === was && (e.tagName === 'IMG' || e.offsetWidth * e.offsetHeight > 6000) : ownWords(e) === was && ![...e.children].some(c => ownWords(c) === was)) out.push(e);
     }
     return out;
   }
   function addr(el) {
     const host = el.closest('[data-rk-copy]'), copy = host ? copies.findIndex(c => c.el === host) : null;
-    const pic = el.hasAttribute('data-rk-pic') || (el.tagName === 'IMG'), was = pic ? el.__rkPic || picKey(el) : ownWords(el);
+    const pic = el.hasAttribute('data-rk-pic') || (el.tagName === 'IMG');
+    let was = pic ? el.__rkPic || picKey(el) : ownWords(el), shape = false;
+    if (!pic && (!was || was.length > 300)) { was = sig(el); shape = true; }
     if (!was) return null;
-    return { copy: copy != null && copy >= 0 ? copy : null, was: was.slice(0, 4000), n: Math.max(0, twinsIn(host, was, pic).indexOf(el)), pic };
+    return { copy: copy != null && copy >= 0 ? copy : null, was: was.slice(0, 4000), n: Math.max(0, twinsIn(host, was, pic, shape).indexOf(el)), pic, el: shape };
   }
   function at(a) {
     if (!a || !a.was) return null;
     const scope = a.copy != null ? copies[a.copy] && copies[a.copy].el : null; if (a.copy != null && !scope) return null;
-    return twinsIn(scope, a.was, a.pic)[a.n || 0] || null;
+    return twinsIn(scope, a.was, a.pic, a.el)[a.n || 0] || null;
   }
   function setPic(el, to) {
     if (!el.__rkPic) el.__rkPic = picKey(el);   // still known by its own picture, so a replay finds the same one
@@ -656,8 +721,9 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   function applySpots(list) {
     for (const s of list || []) {
       const el = at(s.at); if (!el) continue;
+      if (s.css) { applyCss(el, s.css); continue; }
       if (s.pic) { if (picKey(el) !== s.pic) setPic(el, s.pic); }
-      else if (typeof s.text === 'string' && norm(el) !== s.text) { el.__rkWords = el.__rkWords || norm(el); el.textContent = s.text; }
+      else if (typeof s.text === 'string' && norm(el) !== s.text) { el.__rkWords = el.__rkWords || norm(el); el.textContent = s.text; if (el === chosen) choose(el); }
     }
   }
   let spots = cfg.spots || [], lay = cfg.layout || null;
@@ -736,6 +802,12 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     if (d.rkSampleDo === 'edit') editMode(!!d.on);
     if (d.rkSampleDo === 'fill') say({ filled: fill(Array.isArray(d.content) ? d.content : []) });
     if (d.rkSampleDo === 'layout') { if (Array.isArray(d.spots)) spots = d.spots; lay = d.layout; layout(d.layout); report(); }
+    if (d.rkSampleDo === 'spot' && d.spot && d.spot.at) {   // a style or words for one element, from the panel
+      const sp = d.spot; spots = spots.filter(x => !(same(x.at, sp.at) && !!x.css === !!sp.css && (x.css || x.text != null) && (sp.css || sp.text != null))).concat(sp.css || sp.text != null ? [sp] : []);
+      const el = at(sp.at); if (el) { if (sp.css) applyCss(el, sp.css); else if (sp.text != null) { el.__rkWords = el.__rkWords || norm(el); el.textContent = sp.text; } }
+    }
+    if (d.rkSampleDo === 'unspot' && d.at) { const el = at(d.at); spots = spots.filter(x => !(x.css && same(x.at, d.at))); if (el) applyCss(el, {}); }
+    if (d.rkSampleDo === 'drawn' && typeof d.was === 'string') { if (d.now) drawMap.set(d.was, String(d.now)); else drawMap.delete(d.was); }
     if (d.rkSampleDo === 'pic' && typeof d.to === 'string') {
       if (d.at) { spots = spots.filter(s => !(s.pic && JSON.stringify(s.at) === JSON.stringify(d.at))).concat([{ at: d.at, pic: d.to }]); applySpots(spots); }
       else if (d.from) { picMap.set(d.from, d.to); for (const el of document.querySelectorAll('img[src],[data-rk-pic]')) if (picKey(el) === d.from) setPic(el, d.to); swapPics(); }

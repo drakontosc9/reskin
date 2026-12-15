@@ -87,6 +87,16 @@
   .sm-panel [hidden]{display:none!important}
   .sm-secs li{min-width:0}.sm-secs .sm-icon{flex:none}.sm-panel{overflow-x:hidden}
   .sm-edit-note{margin-top:6px}
+  .sm-sel{margin:14px 0 4px;padding:12px;border:1px solid #45b4ff;border-radius:10px;display:grid;gap:10px}
+  .sm-sel h2{margin:0}.sm-sel-name{margin:0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+  .sm-sel-words span,.sm-sel-size span{display:block;font-size:12.5px;color:var(--soft);margin-bottom:3px}
+  .sm-sel textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:inherit;resize:vertical}
+  .sm-sel-row{display:flex;gap:10px}.sm-sel-row label{display:grid;justify-items:center;gap:2px;font-size:12px;color:var(--soft)}
+  .sm-sel-row input{width:44px;height:30px;border:1px solid var(--line);border-radius:6px;background:none;padding:1px}
+  .sm-sel-size{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px}.sm-sel-size span{margin:0}
+  .sm-sel-corners{display:flex;flex-wrap:wrap;gap:4px}.sm-sel-corners button{padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:none;color:inherit;font-size:12.5px;cursor:pointer}
+  .sm-sel-corners [aria-checked=true]{background:var(--ink,#fff);color:var(--bg,#111)}
+  .sm-sel-hide{font-size:13px;display:flex;gap:8px;align-items:center}
   .sm-missed{margin:18px 0 0;padding:10px 12px;border-radius:10px;background:#2b2620;color:#e9cfa0;font-size:13px}
   .sm-mini{font-size:13px;min-height:34px;padding:6px 12px}
   @media (max-width:900px){
@@ -134,6 +144,22 @@
     </div>
     <p class="sm-note sm-edit-note">Click any words on the sample to type over them, or any picture to put yours in. Copy, hide and reorder sections below. The sample’s own motion carries all of it.</p>
     <input id="smPic" type="file" accept="image/*" hidden aria-label="Choose a picture">
+    <section class="sm-sel" aria-labelledby="selH" hidden>
+      <h2 id="selH">Selected</h2>
+      <p class="sm-sel-name"></p>
+      <label class="sm-sel-words"><span>Words</span><textarea rows="2" aria-label="Its words"></textarea></label>
+      <div class="sm-sel-row">
+        <label><input type="color" data-css="color"><span>Text</span></label>
+        <label><input type="color" data-css="fill"><span>Fill</span></label>
+        <label><input type="color" data-css="line"><span>Line</span></label>
+      </div>
+      <label class="sm-sel-size"><span>Size</span><input type="range" min="0.3" max="3" step="0.05" value="1" data-css="size" aria-label="Size"><output>100%</output></label>
+      <div class="sm-sel-corners" role="radiogroup" aria-label="Corners">
+        <button type="button" role="radio" data-radius="as-is">As it is</button><button type="button" role="radio" data-radius="square">Square</button><button type="button" role="radio" data-radius="round">Rounded</button><button type="button" role="radio" data-radius="pill">Pill</button><button type="button" role="radio" data-radius="circle">Circle</button>
+      </div>
+      <label class="sm-sel-hide"><input type="checkbox" data-css="hide"> Hide it</label>
+      <div class="sm-tools"><button type="button" class="btn sm-mini go" data-do="pic-replace" hidden>Replace picture</button><button type="button" class="btn sm-mini" data-do="sel-reset">Reset its style</button></div>
+    </section>
 
     <h2 id="looksH">Variations of this sample</h2>
     <div class="sm-looks" role="radiogroup" aria-labelledby="looksH"></div>
@@ -159,6 +185,11 @@
     <h2>Your words</h2>
     <div class="sm-words"></div>
     <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="words">Replay with my words</button></div>
+
+    <h2 id="drawnH">Words drawn by code</h2>
+    <p class="sm-note sm-drawn-note">Words a canvas, a particle effect or a WebGL scene draws show up here once it has drawn them.</p>
+    <div class="sm-words sm-drawn"></div>
+    <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="words">Replay so effects re-form them</button></div>
 
     <h2>What moves</h2>
     <dl class="sm-moves"></dl>
