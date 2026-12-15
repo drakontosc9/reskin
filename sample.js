@@ -8,7 +8,7 @@
   const stage = q('.sm-stage'), panel = q('.sm-panel'), say = t => { q('.sm-say').textContent = t; };
   let html = '', name = '', agentSrc = '', info = null, looks = [], look = 'original', speed = 1, words = [], width = 1440, compare = false;
   const frames = [];
-  let swaps = new Map(), editing = false, waiting = 0, pics = [], lay = { order: [], hidden: [] };   // swaps: your own colours, original hex -> new hex
+  let swaps = new Map(), editing = false, waiting = 0, pics = [], lay = { order: [], hidden: [], copies: [] }, spots = [], picking = null;   // spots: edits kept by where they are ({ at, text } or { at, pic })   // swaps: your own colours, original hex -> new hex
   const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   // the chosen look, with your own colour picks on top
   function recipeNow() {
@@ -27,14 +27,23 @@
   }
   const safe = s => s.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
   let urls = [];
-  function build(role) {
+  function doc(role, exported) {
     const at = splitAt(html), v = role === 'main' ? looks.find(l => l.id === look) || {} : {};
     const main = role === 'main';
-    const cfg = { words: main ? words : [], pics: main ? pics : [], layout: main && (lay.order.length || lay.hidden.length) ? lay : null, speed, recipe: main ? recipeNow() : null, font: v.font || null };
+    const cfg = { words: main ? words : [], pics: main ? pics : [], spots: main ? spots : [], layout: main && (lay.order.length || lay.hidden.length || lay.copies.length) ? lay : null, speed, recipe: main ? recipeNow() : null, font: v.font || null, exported: !!exported };
     const inject = `<script data-rk="agent">window.__rkSampleCfg=${safe(JSON.stringify(cfg))};\n${safe(agentSrc)}</script>`;
-    const url = URL.createObjectURL(new Blob([html.slice(0, at), inject, html.slice(at)], { type: 'text/html' }));
+    return new Blob([html.slice(0, at), inject, html.slice(at)], { type: 'text/html' });
+  }
+  function build(role) {
+    const url = URL.createObjectURL(doc(role));
     urls.push(url);
     return url;
+  }
+  // your version as one file: the same recording, with your words, pictures, sections, colours, type and speed put in as it plays
+  function download() {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(doc('main', true)); a.download = `${name || 'sample'} (my version).html`;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    say('Downloaded your version. Open it in Chrome: it plays from the file, with its own motion and your changes.');
   }
   function frame(role) {
     const el = document.createElement('iframe');
@@ -93,21 +102,53 @@
     }
     if (d.error) say('The sample couldn’t be read: ' + d.error);
     if (d.filled && f.role === 'main') filled(d.filled);
-    if (d.edited && f.role === 'main') {   // typed straight onto the page
+    if (d.edited && f.role === 'main' && d.edited.at) {   // words shown more than once: kept by where they are
+      const a = place(d.edited.at), now = str(d.edited.now, 400); if (!a) return;
+      spots = spots.filter(s => !(s.text != null && same(s.at, a))); if (now) spots.push({ at: a, text: now });
+    } else if (d.edited && f.role === 'main') {   // typed straight onto the page
       const was = str(d.edited.was, 400), now = str(d.edited.now, 400);
       words = words.filter(w => w[0] !== was); if (now && now !== was) words.push([was, now]);
       const i = [...panel.querySelectorAll('[data-was]')].find(x => x.dataset.was === was); if (i && document.activeElement !== i) i.value = now === was ? '' : now;
     }
+    if (d.pickPic && f.role === 'main') {   // a picture clicked on the sample: yours goes in its place
+      picking = { key: str(d.pickPic.key, 4000), at: place(d.pickPic.at), w: +d.pickPic.w || 0, h: +d.pickPic.h || 0 };
+      say(`Choose a picture for that ${picking.w}×${picking.h} spot.`);
+      try { q('#smPic').click(); } catch (err) {}
+    }
     if (d.link) say(`That link goes to ${d.link}. A sample stays on its one page.`);
   });
 
+  const place = a => (a && typeof a.was === 'string' && a.was ? { copy: Number.isInteger(a.copy) ? a.copy : null, was: str(a.was, 4000), n: Math.max(0, +a.n || 0), pic: !!a.pic } : null);
+  const same = (a, b) => !!a && !!b && a.copy === b.copy && a.pic === b.pic && a.was === b.was && a.n === b.n;
+  // your picture, made small enough to keep the file light: at most 2000px across, at twice the size it shows
+  async function shrink(file, w, h) {
+    const bmp = await createImageBitmap(file), max = Math.min(2000, Math.max(400, Math.round(Math.max(w, h) * 2))), k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL(/png|gif|webp|svg/.test(file.type) ? 'image/webp' : 'image/jpeg', 0.86);
+  }
+  q('#smPic').addEventListener('change', async e => {
+    const file = e.target.files[0]; e.target.value = '';
+    const p = picking; picking = null; if (!file || !p) return;
+    let url; try { url = await shrink(file, p.w, p.h); } catch (err) { return say('That picture couldn’t be read. Try a JPG, PNG or WebP.'); }
+    if (p.at) { spots = spots.filter(s => !(s.pic && same(s.at, p.at))); spots.push({ at: p.at, pic: url }); }
+    else { pics = pics.filter(x => x[0] !== p.key); pics.push([p.key, url]); }
+    frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'pic', from: p.at ? '' : p.key, at: p.at, to: url }));
+    drawPics(); say('Your picture is in. Click another, or keep going.');
+  });
+  function drawPics() {
+    const n = pics.filter(p => /^data:/.test(p[1])).length + spots.filter(s => s.pic).length, filledN = pics.length - pics.filter(p => /^data:/.test(p[1])).length;
+    const k = n + filledN;
+    q('.sm-pics').textContent = k ? `${k} picture${k === 1 ? '' : 's'} of yours ${k === 1 ? 'is' : 'are'} in the sample${filledN ? ` (${filledN} from your site)` : ''}. Click another to swap it too.` : 'In “Edit on the page”, click a picture on the sample to swap it.';
+    q('[data-do=pics-reset]').hidden = !(n || filledN);
+  }
   const str = (v, n = 300) => String(v == null ? '' : v).slice(0, n), arr = v => (Array.isArray(v) ? v : []);
   function clean(i) {
     const m = i.motion && typeof i.motion === 'object' ? i.motion : {};
     return { title: str(i.title), url: str(i.url, 2000), missed: +i.missed || 0,
       fonts: i.fonts ? { display: str(i.fonts.display, 80), body: str(i.fonts.body, 80) } : null,
       pal: arr(i.pal).filter(p => p && arr(p.rgb).length === 3 && p.rgb.every(Number.isFinite)).slice(0, 8).map(p => ({ rgb: p.rgb.map(Number), w: +p.w || 0, role: str(p.role, 10) })),
-      sections: arr(i.sections).slice(0, 40).map(x => ({ i: +x.i || 0, label: str(x.label, 60), h: +x.h || 0 })),
+      sections: arr(i.sections).filter(x => x && typeof x.key === 'string').slice(0, 80).map((x, n) => ({ i: n, key: str(x.key, 200), label: str(x.label, 70), h: +x.h || 0, copyOf: typeof x.copyOf === 'string' ? str(x.copyOf, 200) : null })),
       words: arr(i.words).filter(w => w && typeof w.t === 'string').slice(0, 14).map(w => ({ t: str(w.t, 160), tag: str(w.tag, 10), size: +w.size || 0 })),
       motion: { libs: m.libs && typeof m.libs === 'object' ? m.libs : {}, css: Object.assign({ animations: [], transitions: 0, hoverMoves: 0, scrollTimeline: 0 }, m.css), webgl: arr(m.webgl), observers: +m.observers || 0, gsap: m.gsap, scrollTriggers: m.scrollTriggers, smooth: str(m.smooth, 30) } };
   }
@@ -141,22 +182,26 @@
     q('.sm-fonts').textContent = info.fonts ? `Type: ${info.fonts.display}${info.fonts.body && info.fonts.body !== info.fonts.display ? ' and ' + info.fonts.body : ''}` : '';
     // what's typed but not put in yet survives a redraw
     const mine = new Map(words); for (const i of panel.querySelectorAll('[data-was]')) if (i.value.trim()) mine.set(i.dataset.was, i.value); else if (!words.some(w => w[0] === i.dataset.was)) mine.delete(i.dataset.was);
-    const list = (info.words || []).slice(0, 6);
+    const list = (info.words || []).slice(0, 10);
     q('.sm-words').innerHTML = list.length ? list.map((w, i) => `<label><span>${esc(w.tag)} · ${esc(w.t.length > 60 ? w.t.slice(0, 57) + '…' : w.t)}</span>
       <input data-was="${esc(w.t)}" value="${esc(mine.get(w.t) || '')}" placeholder="Your words" aria-label="Replace “${esc(w.t)}”" ${i === 0 ? 'id="firstWord"' : ''}></label>`).join('')
       : '<p class="sm-note">No headings found to swap.</p>';
     q('.sm-missed').hidden = !info.missed;
     q('.sm-missed').textContent = info.missed ? `${info.missed} file${info.missed === 1 ? ' was' : 's were'} never loaded while it was recorded, so the sample asks the internet for ${info.missed === 1 ? 'it' : 'them'}.` : '';
   }
+  // sections are known by keys (what each is and says); the list comes in page order, your order and copies included
+  const secs = () => (info && info.sections) || [];
+  const fullOrder = () => secs().map(x => x.key);
   function drawSections() {
-    const all = info.sections || [], order = lay.order.length ? lay.order.filter(i => all[i]) : all.map(x => x.i);
-    for (const x of all) if (!order.includes(x.i)) order.push(x.i);
-    q('.sm-secs').innerHTML = all.length ? order.map((i, k) => { const x = all[i]; return `<li><label><input type="checkbox" data-sec="${i}" ${lay.hidden.includes(i) ? '' : 'checked'}> <span>${esc(x.label)}</span></label>
-      <button type="button" class="sm-icon" data-move="${i}" data-by="-1" aria-label="Move “${esc(x.label)}” up" ${k ? '' : 'disabled'}>↑</button><button type="button" class="sm-icon" data-move="${i}" data-by="1" aria-label="Move “${esc(x.label)}” down" ${k < order.length - 1 ? '' : 'disabled'}>↓</button></li>`; }).join('')
+    const all = secs();
+    q('.sm-secs').innerHTML = all.length ? all.map((x, k) => `<li class="${x.copyOf == null ? '' : 'sm-copy'}"><label><input type="checkbox" data-sec="${x.i}" ${lay.hidden.includes(x.key) ? '' : 'checked'}> <span>${esc(x.label)}</span></label>
+      <button type="button" class="sm-icon" data-move="${x.i}" data-by="-1" aria-label="Move “${esc(x.label)}” up" ${k ? '' : 'disabled'}>↑</button><button type="button" class="sm-icon" data-move="${x.i}" data-by="1" aria-label="Move “${esc(x.label)}” down" ${k < all.length - 1 ? '' : 'disabled'}>↓</button>`
+      + (x.copyOf == null ? `<button type="button" class="sm-icon" data-dup="${x.i}" aria-label="Add a copy of “${esc(x.label)}” below it" title="Add a copy below">⧉</button>`
+        : `<button type="button" class="sm-icon" data-uncopy="${x.i}" aria-label="Remove “${esc(x.label)}”" title="Remove this copy">×</button>`) + '</li>').join('')
       : '<li class="sm-note">No separate sections found in this sample.</li>';
   }
   function setLayout() {
-    frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'layout', layout: lay }));
+    frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'layout', layout: lay, spots }));
     drawSections();
   }
 
@@ -202,7 +247,7 @@
     const keys = new Set(W.map(w => w[0])); words = [...words.filter(w => !keys.has(w[0])), ...W];
     const pk = new Set(P.map(p => p[0])); pics = [...pics.filter(p => !pk.has(p[0])), ...P];
     // sample sections with nothing of yours in them would still speak for the sample: hidden, and you can show them again
-    lay = { order: lay.order, hidden: [...new Set([...lay.hidden, ...arr(r.left).map(Number)])] };
+    lay = { ...lay, hidden: [...new Set([...lay.hidden, ...arr(r.left).filter(k => typeof k === 'string').map(k => str(k, 200))])] };
     info = null; mount();
     const unused = +r.unused || 0;
     say(`Your words and pictures are in: ${W.length} bits of text and ${P.length} picture${P.length === 1 ? '' : 's'}. It was replayed so the sample’s own effects animate them.` +
@@ -234,15 +279,35 @@
     if (b.dataset.do === 'edit') {
       editing = !editing; b.setAttribute('aria-pressed', editing);
       frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'edit', on: editing }));
-      say(editing ? 'Click any words on the sample and type. Enter finishes. Its links and buttons wait until you stop editing.' : 'Editing off: the sample works as normal again.');
+      say(editing ? 'Click any words on the sample and type (Enter finishes), or click a picture to put yours in. Its links and buttons wait until you stop editing.' : 'Editing off: the sample works as normal again.');
     }
+    if (b.dataset.dup) {   // a copy of a section, right below it: you can then change its words and pictures on their own
+      const x = secs()[+b.dataset.dup]; if (!x || x.copyOf != null) return;
+      if (lay.copies.length >= 24) return say('That’s plenty of copies for one page.');
+      const key = 'copy:' + lay.copies.length, order = fullOrder(); order.splice(order.indexOf(x.key) + 1, 0, key);
+      lay = { ...lay, order, copies: [...lay.copies, x.key] };
+      info.sections.splice(x.i + 1, 0, { key, label: 'Copy of ' + x.label, h: 0, copyOf: x.key }); info.sections.forEach((y, n) => { y.i = n; });
+      setLayout(); say('Copied. Edit its words and pictures on the page: only the copy changes.');
+      const again = panel.querySelector(`[data-uncopy="${x.i + 1}"]`); if (again) again.focus();
+    }
+    if (b.dataset.uncopy) {
+      const x = secs()[+b.dataset.uncopy], m = x && /^copy:(\d+)$/.exec(x.key); if (!m) return;
+      const k = +m[1], re = key => { const c = /^copy:(\d+)$/.exec(key); return c && +c[1] > k ? 'copy:' + (+c[1] - 1) : key; };
+      lay = { order: fullOrder().filter(y => y !== x.key).map(re), hidden: lay.hidden.filter(y => y !== x.key).map(re), copies: lay.copies.filter((y, j) => j !== k) };
+      spots = spots.filter(s => s.at.copy !== k).map(s => (s.at.copy != null && s.at.copy > k ? { ...s, at: { ...s.at, copy: s.at.copy - 1 } } : s));
+      info.sections = info.sections.filter(y => y !== x).map((y, n) => ({ ...y, i: n, key: re(y.key) }));
+      setLayout(); say('That copy is gone.');
+    }
+    if (b.dataset.do === 'download') download();
+    if (b.dataset.do === 'pics-reset') { pics = []; spots = spots.filter(s => !s.pic); info = null; mount(); drawPics(); say('Its own pictures are back.'); }
     if (b.dataset.move) {
-      const all = (info.sections || []).map(x => x.i), order = lay.order.length ? lay.order.slice() : all;
-      for (const i of all) if (!order.includes(i)) order.push(i);
-      const i = +b.dataset.move, k = order.indexOf(i), to = k + +b.dataset.by;
+      const order = fullOrder(), i = +b.dataset.move, k = i, to = k + +b.dataset.by;
       if (to < 0 || to >= order.length) return;
-      order.splice(k, 1); order.splice(to, 0, i); lay = { order, hidden: lay.hidden }; setLayout();
-      const again = panel.querySelector(`[data-move="${i}"][data-by="${b.dataset.by}"]`); (again && !again.disabled ? again : panel.querySelector(`[data-sec="${i}"]`)).focus();
+      const [key] = order.splice(k, 1); order.splice(to, 0, key); lay = { ...lay, order };
+      const [row] = info.sections.splice(k, 1); info.sections.splice(to, 0, row); info.sections.forEach((y, n) => { y.i = n; });
+      setLayout(); const nowAt = to;
+      const again = panel.querySelector(`[data-move="${nowAt}"][data-by="${b.dataset.by}"]`); (again && !again.disabled ? again : panel.querySelector(`[data-sec="${nowAt}"]`)).focus();
+      return;
     }
     if (b.dataset.do === 'fill') fillWith(q('#smSite').value.trim());
     if (b.dataset.do === 'colors-reset') { swaps = new Map(); apply(); draw(); say('Your colour picks are cleared.'); }
@@ -250,7 +315,7 @@
   });
   panel.addEventListener('change', e => {
     const c = e.target.closest('[data-sec]'); if (!c) return;
-    const i = +c.dataset.sec; lay = { order: lay.order, hidden: c.checked ? lay.hidden.filter(x => x !== i) : [...lay.hidden, i] }; setLayout();
+    const x = secs()[+c.dataset.sec]; if (!x) return; lay = { ...lay, hidden: c.checked ? lay.hidden.filter(k => k !== x.key) : [...lay.hidden, x.key] }; setLayout();
   });
   panel.addEventListener('submit', e => { e.preventDefault(); fillWith(q('#smSite').value.trim()); });
   // colours: live while you drag in the picker
@@ -291,7 +356,7 @@
     name = file.name.replace(/\s*offline\.html?$/i, '').replace(/\.html?$/i, '');
     if (!/data-site-saver/.test(html.slice(0, 4e6))) say('This file wasn’t made by Site Saver, so it plays without its recorded files. Opening it anyway.');
     else say(`Playing ${name}. Its own scripts are running, so what you see moving is the real thing.`);
-    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map(); pics = []; lay = { order: [], hidden: [] };
+    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map(); pics = []; spots = []; picking = null; lay = { order: [], hidden: [], copies: [] }; drawPics();
     panel.hidden = false; q('.sm-looks').innerHTML = '<p class="sm-note">Reading the sample… its variations appear here.</p>';
     clearTimeout(waiting); waiting = setTimeout(() => { if (!info && me === opening) say('The sample hasn’t answered yet: it may still be on its loader. Scroll or click it, then press “Read it again”.'); }, 12000);
     document.body.classList.add('sm-open'); mount();

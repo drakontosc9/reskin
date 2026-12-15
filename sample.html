@@ -83,6 +83,10 @@
   .sm-secs input{accent-color:var(--go);width:16px;height:16px}
   .sm-icon{width:30px;height:30px;border:1px solid var(--line);border-radius:7px;background:none;cursor:pointer}
   .sm-icon:disabled{opacity:.3;cursor:default}
+  .sm-secs li.sm-copy label span{font-style:italic}
+  .sm-panel [hidden]{display:none!important}
+  .sm-secs li{min-width:0}.sm-secs .sm-icon{flex:none}.sm-panel{overflow-x:hidden}
+  .sm-edit-note{margin-top:6px}
   .sm-missed{margin:18px 0 0;padding:10px 12px;border-radius:10px;background:#2b2620;color:#e9cfa0;font-size:13px}
   .sm-mini{font-size:13px;min-height:34px;padding:6px 12px}
   @media (max-width:900px){
@@ -124,6 +128,12 @@
       <div class="sm-size" role="radiogroup" aria-label="Width"><button type="button" role="radio" data-w="1440" aria-checked="true">Desktop</button><button type="button" role="radio" data-w="390" aria-checked="false">Phone</button></div>
       <button type="button" class="btn sm-mini sm-compare" aria-pressed="false">Compare</button>
     </div>
+    <div class="sm-tools">
+      <button type="button" class="btn sm-mini go" data-do="edit" aria-pressed="false">Edit on the page</button>
+      <button type="button" class="btn sm-mini" data-do="download">Download my version</button>
+    </div>
+    <p class="sm-note sm-edit-note">Click any words on the sample to type over them, or any picture to put yours in. Copy, hide and reorder sections below. The sample’s own motion carries all of it.</p>
+    <input id="smPic" type="file" accept="image/*" hidden aria-label="Choose a picture">
 
     <h2 id="looksH">Variations of this sample</h2>
     <div class="sm-looks" role="radiogroup" aria-labelledby="looksH"></div>
@@ -138,12 +148,15 @@
     <h2 id="secsH">Sections</h2>
     <ul class="sm-secs" aria-labelledby="secsH"></ul>
 
+    <h2 id="picsH">Your pictures</h2>
+    <p class="sm-note sm-pics">In “Edit on the page”, click a picture on the sample to swap it.</p>
+    <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="pics-reset" hidden>Put its pictures back</button></div>
+
     <h2 id="colorsH">Your colours</h2>
     <div class="sm-colors" role="group" aria-labelledby="colorsH"></div>
     <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="colors-reset">Clear my colours</button></div>
 
     <h2>Your words</h2>
-    <div class="sm-tools sm-first"><button type="button" class="btn sm-mini" data-do="edit" aria-pressed="false">Edit words on the page</button></div>
     <div class="sm-words"></div>
     <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="words">Replay with my words</button></div>
 

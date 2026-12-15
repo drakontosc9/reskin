@@ -198,7 +198,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
      worked out from it. With the site's own address as the base, they resolve to the original URLs, which Site
      Saver's shim answers from the file. Links still don't leave the sample. */
   const page = window.__siteSaver && window.__siteSaver.page;
-  if (page && document.head) {
+  if (page && document.head && !cfg.exported) {   // a downloaded copy plays from its own file: Site Saver's shim finds its files, and links work
     const base = document.createElement('base'); base.href = page; base.setAttribute('data-rk', '');
     document.head.insertBefore(base, document.head.firstChild);
     document.addEventListener('DOMContentLoaded', () => {   // the site's own <base> said where, relative to its address
@@ -440,14 +440,42 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     editing = on;
     if (on && !editStyle) {
       editStyle = document.createElement('style'); editStyle.setAttribute('data-rk', '');
-      editStyle.textContent = '[data-rk-editable]:hover{outline:2px dashed #ff6a45!important;outline-offset:3px!important;cursor:text!important}[contenteditable=true][data-rk-editable]{outline:2px solid #ff6a45!important;outline-offset:3px!important}';
+      editStyle.textContent = '[data-rk-editable]:hover{outline:2px dashed #ff6a45!important;outline-offset:3px!important;cursor:text!important}[contenteditable=true][data-rk-editable]{outline:2px solid #ff6a45!important;outline-offset:3px!important}'
+        + '[data-rk-pic]:hover{outline:3px dashed #45b4ff!important;outline-offset:-3px!important;cursor:copy!important}';
       document.head.appendChild(editStyle);
     }
     for (const el of document.querySelectorAll(TEXTY)) {
       if (el.closest('[data-rk]') || !(el.textContent || '').trim() || el.childElementCount > 6) continue;
       if (on) el.setAttribute('data-rk-editable', ''); else { el.removeAttribute('data-rk-editable'); if (el.isContentEditable) el.contentEditable = 'inherit'; }
     }
+    for (const el of on ? picsOnPage() : document.querySelectorAll('[data-rk-pic]')) if (on) el.setAttribute('data-rk-pic', ''); else el.removeAttribute('data-rk-pic');
     if (!on && editStyle) { editStyle.remove(); editStyle = null; }
+  }
+  /* pictures: an <img>, or a box with a background picture, big enough to be content */
+  const bgUrl = el => ((/url\(["']?([^"')]+)["']?\)/.exec(el.style.backgroundImage || getComputedStyle(el).backgroundImage || '') || [])[1] || '');
+  // a picture's name: its address, or for a picture packed into the file (a long data: address) its length and ends
+  const fp = u => (u && u.length > 400 ? `${u.slice(0, 160)}…${u.length}…${u.slice(-160)}` : u || '');
+  const picKey = el => fp(el.tagName === 'IMG' ? el.getAttribute('src') || '' : bgUrl(el));
+  function picsOnPage() {
+    const out = [];
+    for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+      if (el.closest('[data-rk]')) continue;
+      if (el.tagName === 'IMG') { if (el.getAttribute('src') && el.offsetWidth * el.offsetHeight > 1600) out.push(el); continue; }
+      if (/^(SCRIPT|STYLE|svg|path|CANVAS|VIDEO)$/i.test(el.tagName)) continue;
+      const u = bgUrl(el); if (u && !/^data:image\/svg/.test(u) && el.offsetWidth * el.offsetHeight > 6000) out.push(el);
+    }
+    return out;
+  }
+  // the picture under the pointer, even under an overlay or a canvas; with geo, the smallest one around the point
+  function picAt(x, y, geo) {
+    const hit = document.elementsFromPoint(x, y).find(n => n.hasAttribute && n.hasAttribute('data-rk-pic'));
+    if (hit || !geo) return hit || null;
+    let best = null, area = Infinity;
+    for (const el of document.querySelectorAll('[data-rk-pic]')) {
+      const r = el.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && r.width * r.height < area) { best = el; area = r.width * r.height; }
+    }
+    return best;
   }
   // while editing, a click picks words to type into, and doesn't fire the site's own click (links, menus, sliders)
   // words under a canvas or an overlay can still be picked: the first editable thing under the pointer
@@ -466,15 +494,30 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     return best;
   };
   for (const type of ['pointerdown', 'mousedown', 'click']) addEventListener(type, e => {
-    const el = editTarget(e); if (!el) return;
+    if (!editing) return;
+    // words you point at first, then a picture you point at, then words or a picture under something else
+    let el = e.target && e.target.closest && e.target.closest('[data-rk-editable]'), pic = null;
+    if (!el && e.clientX != null) { pic = picAt(e.clientX, e.clientY, false); if (!pic) { el = editTarget(e); if (!el) pic = picAt(e.clientX, e.clientY, true); } }
+    if (!el && !pic) return;
     e.stopImmediatePropagation(); if (type === 'click') e.preventDefault();
+    if (pic) {
+      if (type === 'click') { const r = pic.getBoundingClientRect(), key = pic.__rkPic || picKey(pic), a = addr(pic), only = a && a.copy == null && twinsIn(null, key, true).length === 1;
+        say({ pickPic: { key, w: Math.round(r.width), h: Math.round(r.height), at: only ? null : a } }); }
+      return;
+    }
     if (type === 'click' && !el.isContentEditable) {
       el.__rkWords = el.__rkWords || norm(el);
       el.contentEditable = 'true'; el.focus();
       const sel = getSelection(), rng = document.createRange(); rng.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(rng);   // ready to type over
     }
   }, true);
-  addEventListener('input', e => { const el = editTarget(e); if (el && el.__rkWords) say({ edited: { was: el.__rkWords, now: norm(el) } }); }, true);
+  // words shown once on the page are kept by their words (put back before the site's scripts run); words shown more than
+  // once, or in a copied section, are kept by where they are, so only that one changes
+  addEventListener('input', e => {
+    const el = editTarget(e); if (!el || !el.__rkWords) return;
+    const was = el.__rkWords, a = addr(el), twins = [...document.querySelectorAll('[data-rk-editable]')].filter(x => (x.__rkWords || norm(x)) === was).length;
+    say({ edited: { was, now: norm(el), at: a && (twins > 1 || a.copy != null) ? a : null } });
+  }, true);
   addEventListener('keydown', e => { const el = editTarget(e); if (el && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); } if (el) e.stopImmediatePropagation(); }, true);
   addEventListener('focusout', e => { const el = editTarget(e); if (el) el.contentEditable = 'inherit'; }, true);
 
@@ -485,7 +528,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   // the page's big blocks, top to bottom: descend through wrappers (smooth-scroll containers, <main>) to where it splits
   function findSections() {
     let root = document.querySelector('main') || document.body;
-    const kids = el => [...el.children].filter(c => !c.matches(CHROME) && visible(c) && c.getBoundingClientRect().height > 80);
+    const kids = el => [...el.children].filter(c => !c.matches(CHROME) && !c.hasAttribute('data-rk-copy') && visible(c) && c.getBoundingClientRect().height > 80);
     for (let i = 0; i < 8; i++) {
       const k = kids(root);
       if (k.length === 1) { root = k[0]; continue; }
@@ -501,9 +544,9 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     const heads = [], paras = [], btns = [], pics = [];
     for (const el of sec.querySelectorAll('*')) {
       if (el.closest(CHROME) || /^(SCRIPT|STYLE|SVG|PATH|CANVAS|VIDEO|IFRAME)$/i.test(el.tagName)) continue;
-      if (el.tagName === 'IMG') { const r = el.getBoundingClientRect(); if (r.width * r.height > 6000 && el.getAttribute('src')) pics.push({ kind: 'img', key: el.getAttribute('src'), el }); continue; }
+      if (el.tagName === 'IMG') { const r = el.getBoundingClientRect(); if (r.width * r.height > 6000 && el.getAttribute('src')) pics.push({ kind: 'img', key: fp(el.getAttribute('src')), el }); continue; }
       const bg = getComputedStyle(el).backgroundImage, m = /url\(["']?([^"')]+)["']?\)/.exec(bg || '');
-      if (m && !/^data:image\/svg/.test(m[1])) { const r = el.getBoundingClientRect(); if (r.width * r.height > 20000) pics.push({ kind: 'bg', key: m[1], el }); }
+      if (m && !/^data:image\/svg/.test(m[1])) { const r = el.getBoundingClientRect(); if (r.width * r.height > 20000) pics.push({ kind: 'bg', key: fp(m[1]), el }); }
       // a heading or button is one slot, even when its letters or lines are split into spans for an animation
       const whole = el.parentElement && el.parentElement.closest('h1,h2,h3,h4,h5,h6,a,button,[role=button]');
       if (whole && sec.contains(whole)) continue;
@@ -520,10 +563,10 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   const swapsDone = { words: [], pics: [] };
   // content: [{ title, texts: [], heads: [], buttons: [], imgs: [] }] with the hero first
   function fill(content) {
-    const list = sectionsNow(), words = [], pics = [], left = [];
+    const list = sectionsNow(), keys = secKeys(), words = [], pics = [], left = [];
     list.forEach((sec, i) => {
       const c = content[i];
-      if (!c) { left.push(i); return; }
+      if (!c) { left.push(keys[i]); return; }
       const sl = slots(sec), heads = [c.title, ...(c.heads || [])].filter(Boolean), texts = (c.texts || []).filter(Boolean), btns = (c.buttons || []).filter(Boolean), imgs = (c.imgs || []).filter(Boolean);
       sl.heads.forEach((el, k) => { if (heads[k]) words.push([norm(el), heads[k]]); });
       sl.paras.forEach((el, k) => { if (texts[k]) words.push([norm(el), texts[k]]); });
@@ -538,23 +581,94 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   function swapPics(root) {
     if (!picMap.size) return;
     for (const img of (root || document).querySelectorAll ? (root || document).querySelectorAll('img[src]') : []) {
-      const to = picMap.get(img.getAttribute('src')); if (to && img.src !== to) { img.removeAttribute('srcset'); img.removeAttribute('loading'); img.src = to; const pic = img.closest('picture'); if (pic) pic.querySelectorAll('source').forEach(x => x.remove()); }
+      const to = picMap.get(fp(img.getAttribute('src'))); if (to && img.src !== to) { img.__rkPic = img.__rkPic || fp(img.getAttribute('src')); img.removeAttribute('srcset'); img.removeAttribute('loading'); img.src = to; const pic = img.closest('picture'); if (pic) pic.querySelectorAll('source').forEach(x => x.remove()); }
     }
     for (const el of document.body ? document.body.querySelectorAll('*') : []) {
       const bg = el.style.backgroundImage || getComputedStyle(el).backgroundImage, m = /url\(["']?([^"')]+)["']?\)/.exec(bg || '');
-      if (m && picMap.has(m[1])) el.style.setProperty('background-image', `url("${picMap.get(m[1])}")`, 'important');
+      if (m && picMap.has(fp(m[1])) && (el.__rkPic = el.__rkPic || fp(m[1]))) el.style.setProperty('background-image', `url("${picMap.get(fp(m[1]))}")`, 'important');
     }
   }
   if (picMap.size) new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && (n.tagName === 'IMG' || n.querySelector)) swapPics(n.tagName === 'IMG' ? n.parentElement : n); })
     .observe(document.documentElement, { childList: true, subtree: true });
 
-  /* the sample's sections: hide some, change their order. The same elements move, so their animations go with them */
+  /* the sample's sections: hide some, change their order, copy them. The same elements move, so their animations go
+     with them. A copy is the section cloned as it stands: its CSS motion and hover effects come along; motion the site's
+     scripts start on the original doesn't, so a copy shows its end state instead of waiting for it. */
+  /* A section is known by a key made of what it is and what it says, not by its place: sites add and drop wrappers and
+     loaders while they start, so "the 3rd section" can change, while "the section that says Vertical" doesn't. */
+  let copies = [];   // [{ of: key of the section copied, el }], in the order you made them: copy k is "copy:k"
+  const sectionsAll = () => [...sectionsNow(), ...copies.map(c => c.el).filter(Boolean)];
+  function secKeys(list = sectionsNow()) {
+    const seen = {};
+    return list.map(el => { const k = `${el.tagName.toLowerCase()}.${(el.classList[0] || '')}|${labelOf(el).slice(0, 40)}`; seen[k] = (seen[k] || 0) + 1; return seen[k] > 1 ? `${k}#${seen[k]}` : k; });
+  }
+  const byKey = () => { const list = sectionsNow(), keys = secKeys(list), m = new Map(keys.map((k, i) => [k, list[i]])); copies.forEach((c, k) => { if (c.el) m.set('copy:' + k, c.el); }); return m; };
+  const HIDDEN_NOW = cs => parseFloat(cs.opacity) < 0.05 || cs.visibility === 'hidden' || /inset\(\s*(9\d|100)%|polygon\(\s*0(px|%)? 0(px|%)?,\s*0(px|%)? 0/.test(cs.clipPath || '');
+  function makeCopy(of) {
+    const src = byKey().get(of); if (!src || /^copy:/.test(of)) return null;
+    const el = src.cloneNode(true), from = [src, ...src.querySelectorAll('*')], to = [el, ...el.querySelectorAll('*')];
+    from.forEach((o, k) => {
+      const c = to[k]; if (!c || !c.style) return;
+      const cs = getComputedStyle(o), far = /translate[XY3d]*\(\s*-?(9\d|1\d\d)%/.test(o.style.transform || '');
+      if (HIDDEN_NOW(cs) || far) for (const p of ['opacity', 'visibility', 'clip-path', 'transform', 'translate']) c.style.removeProperty(p);
+      if (o.__rkWords) c.__rkWords = o.__rkWords; if (o.__rkPic) c.__rkPic = o.__rkPic;
+    });
+    el.setAttribute('data-rk-copy', of);
+    // a section laid over the page (fixed or absolute) would sit exactly on its original: the copy goes in the flow
+    if (/^(fixed|absolute)$/.test(getComputedStyle(src).position)) el.style.cssText += ';position:relative!important;inset:auto!important;transform:none!important';
+    return el;
+  }
+  /* where an element is: which one of the same words (or the same picture) it is, on the page or in one copy.
+     Words and pictures stay put while a site rebuilds its wrappers as it starts, so this finds it again on a replay. */
+  const ownWords = el => el.__rkWords || norm(el);
+  function twinsIn(scope, was, pic) {
+    const out = [];
+    for (const e of (scope || document.body).querySelectorAll('*')) {
+      if (!scope && e.closest('[data-rk-copy],[data-rk]')) continue;
+      if (pic ? (e.__rkPic || picKey(e)) === was && (e.tagName === 'IMG' || e.offsetWidth * e.offsetHeight > 6000) : ownWords(e) === was && ![...e.children].some(c => ownWords(c) === was)) out.push(e);
+    }
+    return out;
+  }
+  function addr(el) {
+    const host = el.closest('[data-rk-copy]'), copy = host ? copies.findIndex(c => c.el === host) : null;
+    const pic = el.hasAttribute('data-rk-pic') || (el.tagName === 'IMG'), was = pic ? el.__rkPic || picKey(el) : ownWords(el);
+    if (!was) return null;
+    return { copy: copy != null && copy >= 0 ? copy : null, was: was.slice(0, 4000), n: Math.max(0, twinsIn(host, was, pic).indexOf(el)), pic };
+  }
+  function at(a) {
+    if (!a || !a.was) return null;
+    const scope = a.copy != null ? copies[a.copy] && copies[a.copy].el : null; if (a.copy != null && !scope) return null;
+    return twinsIn(scope, a.was, a.pic)[a.n || 0] || null;
+  }
+  function setPic(el, to) {
+    if (!el.__rkPic) el.__rkPic = picKey(el);   // still known by its own picture, so a replay finds the same one
+    if (el.tagName === 'IMG') { el.removeAttribute('srcset'); el.removeAttribute('loading'); el.src = to; const pic = el.closest('picture'); if (pic) pic.querySelectorAll('source').forEach(x => x.remove()); }
+    else el.style.setProperty('background-image', `url("${to}")`, 'important');
+  }
+  function applySpots(list) {
+    for (const s of list || []) {
+      const el = at(s.at); if (!el) continue;
+      if (s.pic) { if (picKey(el) !== s.pic) setPic(el, s.pic); }
+      else if (typeof s.text === 'string' && norm(el) !== s.text) { el.__rkWords = el.__rkWords || norm(el); el.textContent = s.text; }
+    }
+  }
+  let spots = cfg.spots || [], lay = cfg.layout || null;
+  window.__rkSampleSections = () => sectionsAll();   // for tests
   function layout(l) {
     const list = sectionsNow(); if (!l || !list.length) return;
-    const parentEl = list[0].parentElement, order = (l.order || []).filter(i => list[i]);
-    const anchor = list[list.length - 1].nextSibling;
-    for (const i of order) parentEl.insertBefore(list[i], anchor);
-    list.forEach((el, i) => { el.style.display = (l.hidden || []).includes(i) ? 'none' : ''; });
+    applySpots(spots.filter(s => s.at && s.at.copy == null));   // a copy takes its original as you left it
+    const want = (l.copies || []).filter(k => typeof k === 'string'), old = copies;
+    copies = want.map((of, k) => (old[k] && old[k].of === of && old[k].el ? old[k] : { of, el: makeCopy(of) }));   // a copy whose section isn't there (yet) keeps its number
+    for (const c of old) if (c.el && !copies.includes(c)) c.el.remove();
+    const map = byKey(), keys = [...map.keys()], parentEl = list[0].parentElement, anchor = list[list.length - 1].nextSibling;
+    const order = (l.order || []).filter(k => map.has(k));
+    for (const k of keys) if (!order.includes(k)) {   // not placed by you: a copy right after its original, anything else where it was
+      const c = /^copy:(\d+)$/.exec(k), src = c ? copies[+c[1]].of : keys[keys.indexOf(k) - 1], at = src ? order.lastIndexOf(src) : -1;
+      order.splice(at < 0 ? (c ? order.length : 0) : at + 1, 0, k);
+    }
+    for (const k of order) parentEl.insertBefore(map.get(k), anchor && anchor.parentNode === parentEl ? anchor : null);
+    for (const [k, el] of map) el.style.display = (l.hidden || []).includes(k) ? 'none' : '';
+    applySpots(spots);
     refresh();
   }
   function refresh() {   // scroll-linked motion measures positions: tell it they changed
@@ -562,11 +676,32 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     try { if (window.lenis && lenis.resize) lenis.resize(); } catch (e) {}
     dispatchEvent(new Event('resize'));
   }
+  // a section's name: its heading, else its biggest words, else a picture's description
+  const once = t => t.replace(/(^|\s)(\S+)(?:\s+\2)+(?=\s|$)/g, '$1$2');   // “(Format) (Format) (Format)” once
+  function labelOf(el) {
+    const h = el.querySelector('h1,h2,h3'); if (h && ownWords(h)) return once(ownWords(h));
+    let best = '', size = 0, n = 0;
+    for (const t of el.querySelectorAll('p,span,div,a,li,strong,b,em,small')) {
+      if (++n > 500) break; if (t.childElementCount > 3) continue;
+      const w = ownWords(t); if (!w || w.length > 90 || !visible(t)) continue;
+      const fs = parseFloat(getComputedStyle(t).fontSize); if (fs > size) { size = fs; best = w; }
+    }
+    if (best) return once(best);
+    const img = el.querySelector('img[alt]:not([alt=""]),[aria-label]');
+    return img ? (img.getAttribute('alt') || img.getAttribute('aria-label') || '').trim() : '';
+  }
+  // in page order; a section with no words of its own is named by its place
   function sectionList() {
-    return sectionsNow().map((el, i) => {
-      const h = el.querySelector('h1,h2,h3') || el, t = norm(h).slice(0, 60);
-      return { i, label: t || `Section ${i + 1}`, h: Math.round(el.getBoundingClientRect().height) };
-    });
+    const map = byKey(), out = [], names = new Map();
+    const els = [...map.values()].sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
+    let n = 0;
+    for (const el of els) {
+      const key = [...map].find(([, e]) => e === el)[0], c = /^copy:(\d+)$/.exec(key), of = c ? copies[+c[1]].of : null;
+      const name = c ? 'Copy of ' + (names.get(of) || 'a section') : labelOf(el).slice(0, 60) || `Section ${n + 1}`;
+      if (!c) { names.set(key, name); n++; }
+      out.push({ i: out.length, key, label: name, h: Math.round(el.getBoundingClientRect().height), copyOf: of });
+    }
+    return out;
   }
 
   /* ---------- talking to sample.js ---------- */
@@ -592,7 +727,12 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     if (d.rkSampleDo === 'text') setText(String(d.was || ''), String(d.now || ''));
     if (d.rkSampleDo === 'edit') editMode(!!d.on);
     if (d.rkSampleDo === 'fill') say({ filled: fill(Array.isArray(d.content) ? d.content : []) });
-    if (d.rkSampleDo === 'layout') layout(d.layout);
+    if (d.rkSampleDo === 'layout') { if (Array.isArray(d.spots)) spots = d.spots; lay = d.layout; layout(d.layout); report(); }
+    if (d.rkSampleDo === 'pic' && typeof d.to === 'string') {
+      if (d.at) { spots = spots.filter(s => !(s.pic && JSON.stringify(s.at) === JSON.stringify(d.at))).concat([{ at: d.at, pic: d.to }]); applySpots(spots); }
+      else if (d.from) { picMap.set(d.from, d.to); for (const el of document.querySelectorAll('img[src],[data-rk-pic]')) if (picKey(el) === d.from) setPic(el, d.to); swapPics(); }
+      if (editing) editMode(true);
+    }
   });
   // new stylesheets (a site that loads CSS later) get the current look
   let later = 0;
@@ -602,7 +742,10 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     if (cfg.recipe || cfg.font) { recipe = cfg.recipe || null; if (cfg.font) setFonts(cfg.font); paint(); }
     if (speedNow !== 1) setSpeed(speedNow);
     swapPics();
-    setTimeout(() => { if (cfg.layout) layout(cfg.layout); swapPics(); report(); }, 1800);
+    // sites drop loaders and add wrappers while they start: your layout is put in again until its sections settle
+    let lastKeys = '';
+    const settle = () => { const k = secKeys().join('\n'); if (k === lastKeys && settle.n) return; lastKeys = k; settle.n = 1; if (lay) layout(lay); else applySpots(spots); swapPics(); report(); };
+    for (const t of [1800, 3500, 6000, 9000]) setTimeout(settle, t);
   });
   say({ hello: true });
 })();
