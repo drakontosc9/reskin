@@ -4747,6 +4747,8 @@ const MOTION_JS = function (lvl, keepGallery) {
           } else if (nd.nodeType === 1 && nd.tagName !== 'BR') walk(nd);
         });
       })(h1);
+      // a long headline still lands within about a second: the steps between words shrink
+      if (n > 14) h1.querySelectorAll('.rk-w>span').forEach(function (sp, k) { sp.style.animationDelay = (.08 + k * (1 / n)).toFixed(3) + 's'; });
       h1.setAttribute('aria-label', label); h1.classList.add('rk-split');
     }
   }
@@ -4859,7 +4861,7 @@ const MOTION_JS = function (lvl, keepGallery) {
   var lp = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
   var U = function (k) { return gl.getUniformLocation(pr, k); };
   gl.uniform3fv(U('b'), mk); gl.uniform3fv(U('c'), tx);
-  var mx = 0, my = 0, vx = 0, vy = 0, tmx = 0, tmy = 0, sc = 0, on = true, raf = 0, t0 = performance.now();
+  var mx = 0, my = 0, vx = 0, vy = 0, tmx = 0, tmy = 0, sc = 0, on = true, raf = 0, t0 = performance.now(), ga = 1;
   function size() {
     var d = Math.min(devicePixelRatio || 1, 1.5), w = hero.clientWidth, h = hero.clientHeight, wide = w / innerHeight > 1.1;
     var k = Math.min(1, Math.sqrt(1.1e6 / (w * h * d * d))) * d; cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k)); gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(U('r'), cv.width, cv.height);
@@ -4870,8 +4872,22 @@ const MOTION_JS = function (lvl, keepGallery) {
       if (!q.width) return; L = Math.min(L, q.left - hb.left); Rt = Math.max(Rt, q.right - hb.left); T = Math.min(T, q.top - hb.top); Bt = Math.max(Bt, q.bottom - hb.top);
     });
     if (Rt <= L) { L = w * .1; Rt = w * .5; T = h * .3; Bt = h * .6; }
-    var rh = Math.min(h, innerHeight), rf = rh * k, ext = function (zz) { return .9 * rh / zz; }, cx, cy, z, ga = 1, pad = 24;
-    var mid = Math.min((T + Bt) / 2, innerHeight * .55), free = w - Rt, M = null;
+    var rh = Math.min(h, innerHeight), rf = rh * k, ext = function (zz) { return .9 * rh / zz; }, cx, cy, z, pad = 24; ga = 1;
+    var mid = Math.min((T + Bt) / 2, innerHeight * .55), free = w - Rt, M = null, Q;
+    // the headline alone, and the lines under it (words, buttons, figures)
+    var h1b = 0, rL = w, rR = 0, rT = h, rB = 0;
+    hero.querySelectorAll('h1').forEach(function (el) { var rg = document.createRange(); rg.selectNodeContents(el); var q = rg.getBoundingClientRect(); if (q.width) h1b = Math.max(h1b, q.bottom - hb.top); });
+    hero.querySelectorAll('h1~p,.hero-text>p,.btn,.hero-stats').forEach(function (el) { var q; if (el.tagName === 'P') { var rg = document.createRange(); rg.selectNodeContents(el); q = rg.getBoundingClientRect(); } else q = el.getBoundingClientRect(); if (!q.width) return; rL = Math.min(rL, q.left - hb.left); rR = Math.max(rR, q.right - hb.left); rT = Math.min(rT, q.top - hb.top); rB = Math.max(rB, q.bottom - hb.top); });
+    function besideRest() {
+      if (!h1b || rR <= rL) return null;
+      // it may rest on the top edge of a picture below, in front of it
+      var room = rh - h1b - pad, side = Math.max(w - rR, rL), right = w - rR >= rL;
+      var d = Math.min(room, side - pad * 2), zz = 2 * .9 * rh / Math.max(1, d);
+      if (zz > 6.2) return null;   // too little room for a glass worth seeing
+      zz = Math.max(3.2, zz);
+      var e = .9 * rh / zz, x = right ? rR + (w - rR) * .55 : rL * .45;
+      return { z: zz, cx: x, cy: Math.max(h1b + e + 8, Math.min((rT + rB) / 2, rh - e - pad)) };
+    }
     // the opening's picture (not a full-bleed one behind everything): the glass rests on its edge, in front of it
     hero.querySelectorAll('.hero-media,.hero-visual').forEach(function (el) { var q = el.getBoundingClientRect(); if (!M && q.width > 40 && q.height > 40 && !el.closest('.hero-bg')) M = { l: q.left - hb.left, r: q.right - hb.left, t: q.top - hb.top, b: q.bottom - hb.top }; });
     if (M && M.r - M.l > w * .9 && M.t < T) M = null;   // a picture under the words is a background
@@ -4888,9 +4904,14 @@ const MOTION_JS = function (lvl, keepGallery) {
     } else if (wide && L >= 2 * ext(4.4) + pad * 2) {   // words on the right: the left side
       z = Math.max(2.7, 2 * .9 * rh / (L - pad * 2)); cx = L / 2; cy = Math.max(ext(z) + pad, Math.min(mid, rh - ext(z) - pad));
     } else if (!wide) {   // phones: under the buttons, in the opening
-      z = 4.3; cx = w * .5; cy = Math.max(h * .45, Math.min(Bt + rh * .12 + ext(z) * .4, h - rh * .21, innerHeight * .9));
+      z = 4.6; cx = w * .5; cy = Bt + 16 + ext(z);
+      if (cy + ext(z) * .5 > Math.min(h, innerHeight)) ga = 0;   // the words fill the screen: no room for glass that wouldn't sit on them
+    } else if (wide && (Q = besideRest()) ) {   // a wide headline over narrower lines: the glass sits beside those lines, under the headline
+      z = Q.z; cx = Q.cx; cy = Q.cy;
     } else {   // words across the middle: the glass floats behind them, softer, so they stay easy to read
       z = 3.6; cx = (L + Rt) / 2; cy = Math.max(ext(z) * .8, Math.min(T + ext(z) * .55, rh - ext(z) * .8)); ga = dark ? .55 : .42;
+      // a wall of words fills the opening: no glass at all is better than a smudge across it
+      if ((Rt - L) * (Math.min(Bt, rh) - T) > .4 * w * rh) ga = 0;
     }
     cx = Math.max(ext(z) + pad, Math.min(w - ext(z) - pad, cx));
     gl.uniform2f(U('o'), cx * k, cv.height - cy * k); gl.uniform1f(U('rf'), rf); gl.uniform1f(U('z'), z); gl.uniform1f(U('ga'), ga);
@@ -4902,10 +4923,11 @@ const MOTION_JS = function (lvl, keepGallery) {
       sc += (tg - sc) * .1;
       vx += (tmx - mx) * .012; vy += (tmy - my) * .012; vx *= .86; vy *= .86; mx += vx; my += vy;
     }
+    cv.hidden = !ga; if (!ga) return;   // no room for it: nothing drawn, nothing running
     gl.uniform2f(U('m'), mx, my); gl.uniform1f(U('s'), sc); gl.uniform1f(U('t'), still ? 14 : (now - t0) / 1000); gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (on && !still) raf = requestAnimationFrame(draw);
   }
-  size(); addEventListener('resize', function () { size(); if (still) draw(0); });
+  size(); addEventListener('resize', function () { size(); cancelAnimationFrame(raf); if (still) draw(0); else if (on) raf = requestAnimationFrame(draw); });
   if (!still) hero.addEventListener('pointermove', function (e) { var b = hero.getBoundingClientRect(); tmx = Math.max(-1, Math.min(1, ((e.clientX - b.left) / b.width * 2 - 1) * 1.1)); tmy = Math.max(-1, Math.min(1, -((e.clientY - b.top) / b.height * 2 - 1) * 1.1)); }, { passive: true });
   new IntersectionObserver(function (es) { on = es[0].isIntersecting; cancelAnimationFrame(raf); if (on || still) raf = requestAnimationFrame(draw); }).observe(hero);
   draw(t0);
