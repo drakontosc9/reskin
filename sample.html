@@ -69,6 +69,11 @@
   .sm-words{display:grid;gap:10px}
   .sm-words label span{display:block;font-size:12.5px;color:var(--soft);margin-bottom:3px;overflow-wrap:anywhere}
   .sm-words input{width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+  .sm-colors{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .sm-colors label{display:grid;gap:3px;justify-items:center;font-size:11px;color:var(--soft);font-variant-numeric:tabular-nums}
+  .sm-colors input{width:100%;height:38px;padding:0;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer}
+  .sm-colors input::-webkit-color-swatch-wrapper{padding:3px}.sm-colors input::-webkit-color-swatch{border:0;border-radius:5px}
+  .sm-first{margin:0 0 12px}
   .sm-missed{margin:18px 0 0;padding:10px 12px;border-radius:10px;background:#2b2620;color:#e9cfa0;font-size:13px}
   .sm-mini{font-size:13px;min-height:34px;padding:6px 12px}
   @media (max-width:900px){
@@ -117,9 +122,14 @@
     <h2 id="speedH">Motion</h2>
     <div class="sm-speed" role="radiogroup" aria-labelledby="speedH"></div>
 
+    <h2 id="colorsH">Your colours</h2>
+    <div class="sm-colors" role="group" aria-labelledby="colorsH"></div>
+    <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="colors-reset">Clear my colours</button></div>
+
     <h2>Your words</h2>
+    <div class="sm-tools sm-first"><button type="button" class="btn sm-mini" data-do="edit" aria-pressed="false">Edit words on the page</button></div>
     <div class="sm-words"></div>
-    <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="words">Put my words in</button></div>
+    <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="words">Replay with my words</button></div>
 
     <h2>What moves</h2>
     <dl class="sm-moves"></dl>

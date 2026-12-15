@@ -7,7 +7,15 @@
   const q = s => document.querySelector(s), S = RkSample;
   const stage = q('.sm-stage'), panel = q('.sm-panel'), say = t => { q('.sm-say').textContent = t; };
   let html = '', name = '', agentSrc = '', info = null, looks = [], look = 'original', speed = 1, words = [], width = 1440, compare = false;
-  const frames = [];   // [{ el, role: 'main' | 'original', ready }]
+  const frames = [];
+  let swaps = new Map(), editing = false, waiting = 0;   // swaps: your own colours, original hex -> new hex
+  const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  // the chosen look, with your own colour picks on top
+  function recipeNow() {
+    const v = looks.find(l => l.id === look) || {};
+    if (!swaps.size) return v.recipe || null;
+    return Object.assign({}, v.recipe, { swap: [...swaps].map(([a, b]) => [rgbOf(a), rgbOf(b)]) });
+  }   // [{ el, role: 'main' | 'original', ready }]
 
   /* ---------- putting the helper into the sample ---------- */
   // right after Site Saver's shim, so it runs before the site's own scripts; any other page: first thing in <head>
@@ -21,7 +29,7 @@
   let urls = [];
   function build(role) {
     const at = splitAt(html), v = role === 'main' ? looks.find(l => l.id === look) || {} : {};
-    const cfg = { words: role === 'main' ? words : [], speed, recipe: v.recipe || null, font: v.font || null };
+    const cfg = { words: role === 'main' ? words : [], speed, recipe: role === 'main' ? recipeNow() : null, font: v.font || null };
     const inject = `<script data-rk="agent">window.__rkSampleCfg=${safe(JSON.stringify(cfg))};\n${safe(agentSrc)}</script>`;
     const url = URL.createObjectURL(new Blob([html.slice(0, at), inject, html.slice(at)], { type: 'text/html' }));
     urls.push(url);
@@ -51,14 +59,14 @@
   function apply() {
     const v = looks.find(l => l.id === look) || {};
     for (const f of frames) {
-      if (f.role === 'main') send(f, { rkSampleDo: 'look', recipe: v.recipe || null, font: v.font || null });   // the original keeps its own
+      if (f.role === 'main') send(f, { rkSampleDo: 'look', recipe: recipeNow(), font: v.font || null });   // the original keeps its own
       send(f, { rkSampleDo: 'speed', speed });
     }
     caption();
   }
   function caption() {
     const v = looks.find(l => l.id === look);
-    for (const f of frames) if (f.role === 'main') f.cap.textContent = v ? `${v.name}${v.font ? ' · ' + v.font.display : ''}${speed !== 1 ? ' · ' + speedName() : ''}` : '';
+    for (const f of frames) if (f.role === 'main') f.cap.textContent = v ? `${v.name}${swaps.size ? ' + your colours' : ''}${v.font ? ' · ' + v.font.display : ''}${speed !== 1 ? ' · ' + speedName() : ''}` : '';
   }
 
   /* the frames are drawn at full desktop (or phone) width, then scaled to fit */
@@ -76,13 +84,18 @@
   addEventListener('message', e => {
     const f = frames.find(x => x.el.contentWindow === e.source), d = e.data;
     if (!f || !d || !d.rkSample) return;
-    if (d.hello) { f.ready = true; }
+    if (d.hello) { f.ready = true; if (editing && f.role === 'main') send(f, { rkSampleDo: 'edit', on: true }); }
     if (d.info && f.role === 'main') {   // it's the sample talking: nothing it says is trusted to be well formed
       const first = !info; info = clean(d.info);
       if (first) looks = S.variations(info);
       try { draw(); } catch (err) { say('Part of what the sample said couldn’t be shown.'); }
     }
     if (d.error) say('The sample couldn’t be read: ' + d.error);
+    if (d.edited && f.role === 'main') {   // typed straight onto the page
+      const was = str(d.edited.was, 400), now = str(d.edited.now, 400);
+      words = words.filter(w => w[0] !== was); if (now && now !== was) words.push([was, now]);
+      const i = [...panel.querySelectorAll('[data-was]')].find(x => x.dataset.was === was); if (i && document.activeElement !== i) i.value = now === was ? '' : now;
+    }
     if (d.link) say(`That link goes to ${d.link}. A sample stays on its one page.`);
   });
 
@@ -114,6 +127,11 @@
       <b style="${v.font ? `font-family:'${esc(v.font.display)}'` : ''}">${esc(v.name)}</b>
       <small>${esc(v.note)}${v.font ? ' · ' + esc(v.font.display) + (v.font.body !== v.font.display ? ' + ' + esc(v.font.body) : '') : ''}</small></button>`).join('');
     q('.sm-speed').innerHTML = SPEEDS.map(([v, n]) => `<button type="button" role="radio" data-speed="${v}" aria-checked="${v === speed}">${n}</button>`).join('');
+    const r = recipeNow();
+    q('.sm-colors').innerHTML = (info.pal || []).slice(0, 8).map(p => {
+      const from = S.hex(p.rgb), now = S.hex(r ? S.mapColor(p.rgb, r) : p.rgb);
+      return `<label title="${esc(p.role)}"><input type="color" data-from="${from}" value="${now}" aria-label="Change the ${esc({ bg: 'background', text: 'text', line: 'line' }[p.role] || '')} colour ${from}"><span>${now}</span></label>`;
+    }).join('');
     const m = S.describe(info.motion);
     q('.sm-moves').innerHTML = m.map(x => `<dt>${esc(x.k)}</dt><dd>${esc(x.v)}</dd>`).join('');
     q('.sm-fonts').textContent = info.fonts ? `Type: ${info.fonts.display}${info.fonts.body && info.fonts.body !== info.fonts.display ? ' and ' + info.fonts.body : ''}` : '';
@@ -125,7 +143,6 @@
       : '<p class="sm-note">No headings found to swap.</p>';
     q('.sm-missed').hidden = !info.missed;
     q('.sm-missed').textContent = info.missed ? `${info.missed} file${info.missed === 1 ? ' was' : 's were'} never loaded while it was recorded, so the sample asks the internet for ${info.missed === 1 ? 'it' : 'them'}.` : '';
-    panel.hidden = false;
   }
   const loadedFonts = new Set();
   function fontsFor(list) {
@@ -146,10 +163,25 @@
     }
     if (b.dataset.speed) { speed = +b.dataset.speed; apply(); draw(); say(`Motion: ${speedName()}. Every clock in the sample runs at ${speed}× (GSAP, CSS, WebGL, smooth scroll).`); }
     if (b.dataset.do === 'words') {
-      words = [...panel.querySelectorAll('[data-was]')].filter(i => i.value.trim()).map(i => [i.dataset.was, i.value.trim()]);
-      info = null; mount(); say(words.length ? 'Reloaded with your words. They’re put in before the site’s scripts run, so its text effects animate them.' : 'Back to its own words.');
+      info = null; mount(); say(words.length ? 'Replayed with your words. They’re put in before the site’s scripts run, so its text effects animate them.' : 'Back to its own words.');
     }
+    if (b.dataset.do === 'edit') {
+      editing = !editing; b.setAttribute('aria-pressed', editing);
+      frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'edit', on: editing }));
+      say(editing ? 'Click any words on the sample and type. Enter finishes. Its links and buttons wait until you stop editing.' : 'Editing off: the sample works as normal again.');
+    }
+    if (b.dataset.do === 'colors-reset') { swaps = new Map(); apply(); draw(); say('Your colour picks are cleared.'); }
     if (b.dataset.do === 'reread') { frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'read' })); say('Read again.'); }
+  });
+  // colours: live while you drag in the picker
+  panel.addEventListener('input', e => {
+    const c = e.target.closest('input[type=color]');
+    if (c) { swaps.set(c.dataset.from, c.value); c.nextElementSibling.textContent = c.value; clearTimeout(c.__t); c.__t = setTimeout(apply, 60); return; }
+    const w = e.target.closest('[data-was]');
+    if (w) {   // words: live too; "Replay with my words" puts them in before the site's scripts run
+      words = words.filter(x => x[0] !== w.dataset.was); if (w.value.trim()) words.push([w.dataset.was, w.value.trim()]);
+      clearTimeout(w.__t); w.__t = setTimeout(() => frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'text', was: w.dataset.was, now: w.value.trim() })), 200);
+    }
   });
   panel.addEventListener('keydown', e => {   // arrow keys move within a radio group
     const b = e.target.closest('[role=radio]'); if (!b || !/^Arrow(Up|Down|Left|Right)$/.test(e.key)) return;
@@ -179,7 +211,9 @@
     name = file.name.replace(/\s*offline\.html?$/i, '').replace(/\.html?$/i, '');
     if (!/data-site-saver/.test(html.slice(0, 4e6))) say('This file wasn’t made by Site Saver, so it plays without its recorded files. Opening it anyway.');
     else say(`Playing ${name}. Its own scripts are running, so what you see moving is the real thing.`);
-    info = null; looks = []; look = 'original'; words = []; speed = 1;
+    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map();
+    panel.hidden = false; q('.sm-looks').innerHTML = '<p class="sm-note">Reading the sample… its variations appear here.</p>';
+    clearTimeout(waiting); waiting = setTimeout(() => { if (!info && me === opening) say('The sample hasn’t answered yet: it may still be on its loader. Scroll or click it, then press “Read it again”.'); }, 12000);
     document.body.classList.add('sm-open'); mount();
   }
   for (const i of document.querySelectorAll('input[type=file]')) i.addEventListener('change', e => { open(e.target.files[0]); e.target.value = ''; });

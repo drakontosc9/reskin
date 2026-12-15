@@ -193,3 +193,11 @@ test('a long run of digits after rgb( is read quickly', () => {
   const t = Date.now(); S.rewrite('rgb(1' + '1'.repeat(50000) + ' x', { hue: 10 });
   assert.ok(Date.now() - t < 500);
 });
+
+test('your own colour picks win over the look, for that colour and ones very close to it', () => {
+  const r = { hue: 120, swap: [[[0, 0, 0], [255, 34, 0]]] };
+  assert.deepEqual(S.mapColor([0, 0, 0], r), [255, 34, 0]);
+  assert.deepEqual(S.mapColor([5, 5, 5], r), [255, 34, 0]);
+  assert.notDeepEqual(S.mapColor([200, 30, 30], r), [255, 34, 0], 'other colours still follow the look');
+  assert.deepEqual(S.mapColor([200, 30, 30], { swap: [[[0, 0, 0], [1, 2, 3]]] }), [200, 30, 30], 'picks alone change nothing else');
+});

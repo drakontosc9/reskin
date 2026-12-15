@@ -71,8 +71,12 @@ const RkSample = (() => {
   /* A recipe says how to move a site's colours. All optional:
      hue: degrees to turn every coloured hue · sat: chroma multiplier · flip: swap light and dark
      tint: [hue, chroma] for the greys (so a grey page can take on a colour) · contrast: lightness spread (1 = same) */
+  // your own picks first: recipe.swap = [[fromRgb, toRgb], ...]. A colour within a small distance of "from" becomes "to"
+  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 14;
   function mapColor(rgb, r) {
     if (!r) return rgb.slice();
+    if (r.swap) for (const [from, to] of r.swap) if (near(rgb, from)) return to.slice();
+    if (!r.flip && !r.hue && r.sat == null && !r.tint && !r.contrast) return rgb.slice();
     let [L, C, H] = rgbToOklch(rgb);
     const grey = C < 0.03;
     if (r.flip) L = 1 - L * 0.94 - 0.03;                      // near-black <-> near-white, not pure
@@ -421,6 +425,59 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     } catch (e) { say({ error: String(e && e.message || e) }); }
   }
 
+  /* ---------- editing words in place ---------- */
+  const TEXTY = 'h1,h2,h3,h4,h5,h6,p,a,button,span,li,label,blockquote,figcaption,small,strong,em,b,dt,dd,td,th';
+  function setText(was, now) {   // from the panel: every element showing those words gets the new ones
+    for (const el of document.querySelectorAll(TEXTY + ',div')) {
+      if (el.closest('[data-rk]')) continue;
+      const own = el.__rkWords || norm(el);
+      if (own !== was || [...el.children].some(c => (c.__rkWords || norm(c)) === was)) continue;
+      el.__rkWords = was; el.textContent = now || was;
+    }
+  }
+  let editing = false, editStyle = null;
+  function editMode(on) {
+    editing = on;
+    if (on && !editStyle) {
+      editStyle = document.createElement('style'); editStyle.setAttribute('data-rk', '');
+      editStyle.textContent = '[data-rk-editable]:hover{outline:2px dashed #ff6a45!important;outline-offset:3px!important;cursor:text!important}[contenteditable=true][data-rk-editable]{outline:2px solid #ff6a45!important;outline-offset:3px!important}';
+      document.head.appendChild(editStyle);
+    }
+    for (const el of document.querySelectorAll(TEXTY)) {
+      if (el.closest('[data-rk]') || !(el.textContent || '').trim() || el.childElementCount > 6) continue;
+      if (on) el.setAttribute('data-rk-editable', ''); else { el.removeAttribute('data-rk-editable'); if (el.isContentEditable) el.contentEditable = 'inherit'; }
+    }
+    if (!on && editStyle) { editStyle.remove(); editStyle = null; }
+  }
+  // while editing, a click picks words to type into, and doesn't fire the site's own click (links, menus, sliders)
+  // words under a canvas or an overlay can still be picked: the first editable thing under the pointer
+  const editTarget = e => {
+    if (!editing) return null;
+    const hit = e.target && e.target.closest && e.target.closest('[data-rk-editable]');
+    if (hit || e.clientX == null) return hit || (document.activeElement && document.activeElement.closest && document.activeElement.closest('[contenteditable=true][data-rk-editable]'));
+    const x = e.clientX, y = e.clientY, stack = document.elementsFromPoint(x, y).map(n => n.closest && n.closest('[data-rk-editable]')).find(Boolean);
+    if (stack) return stack;
+    // text that ignores the pointer (pointer-events: none) or sits under the site's canvas: the smallest box around the point
+    let best = null, area = Infinity;
+    for (const el of document.querySelectorAll('[data-rk-editable]')) {
+      const r = el.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && r.width * r.height < area && getComputedStyle(el).visibility !== 'hidden') { best = el; area = r.width * r.height; }
+    }
+    return best;
+  };
+  for (const type of ['pointerdown', 'mousedown', 'click']) addEventListener(type, e => {
+    const el = editTarget(e); if (!el) return;
+    e.stopImmediatePropagation(); if (type === 'click') e.preventDefault();
+    if (type === 'click' && !el.isContentEditable) {
+      el.__rkWords = el.__rkWords || norm(el);
+      el.contentEditable = 'true'; el.focus();
+      const sel = getSelection(), rng = document.createRange(); rng.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(rng);   // ready to type over
+    }
+  }, true);
+  addEventListener('input', e => { const el = editTarget(e); if (el && el.__rkWords) say({ edited: { was: el.__rkWords, now: norm(el) } }); }, true);
+  addEventListener('keydown', e => { const el = editTarget(e); if (el && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); } if (el) e.stopImmediatePropagation(); }, true);
+  addEventListener('focusout', e => { const el = editTarget(e); if (el) el.contentEditable = 'inherit'; }, true);
+
   /* ---------- talking to sample.js ---------- */
   // only animations that run on time: scroll-driven ones follow the scroll (and changing their rate can crash Chrome)
   const timed = () => (document.getAnimations ? document.getAnimations() : []).filter(a => !a.timeline || a.timeline === document.timeline);
@@ -441,6 +498,8 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     }
     if (d.rkSampleDo === 'speed') { speedNow = +d.speed || 1; setSpeed(speedNow); }
     if (d.rkSampleDo === 'scroll') scrollTo({ top: d.y || 0 });
+    if (d.rkSampleDo === 'text') setText(String(d.was || ''), String(d.now || ''));
+    if (d.rkSampleDo === 'edit') editMode(!!d.on);
   });
   // new stylesheets (a site that loads CSS later) get the current look
   let later = 0;
