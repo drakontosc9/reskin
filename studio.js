@@ -1952,7 +1952,8 @@ function renderFilm() {
     th.prepend(f); fit(); new ResizeObserver(fit).observe(th);
     const use = () => {
       if (st.live) { openModal(st); return; }
-      p.style = st; saveProject(); restStyle(null);   // chosen, even if it's the one night mode set aside
+      // a live effect belongs to the page, not the look: it stays on when you try another style
+      p.style = p.style && p.style.fx && !st.fx && !st.live ? { ...st, fx: p.style.fx } : st; saveProject(); restStyle(null);   // chosen, even if it's the one night mode set aside
       strip.querySelectorAll('.film-item').forEach(x => x.classList.toggle('on', x.dataset.id === st.id));
       $('filmSave').innerHTML = saveLabel(isSaved(st), true);
       if (typeof wearStyle === 'function') wearStyle(st);

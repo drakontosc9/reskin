@@ -412,7 +412,7 @@ function openFx() {
     <div class="gear-body">
       ${sug ? `<div class="fx-sug"><b>${ic('sparkles')} From “${esc(sug.from)}”: ${esc(FX[sug.kind].label)}</b><span>Reskin watched its WebGL while it loaded: ${esc(sug.why.join('; '))}. This is Reskin’s own layer of the same kind, in your colours. None of its code or files come with it.</span></div>`
         : T ? `<p class="found">“${esc(T.name)}” doesn’t draw with WebGL, so there’s nothing to match. Pick any layer below.</p>` : `<p class="found">Import a design that runs WebGL and Reskin suggests the closest layer. Or pick one:</p>`}
-      <div class="seg fx-place" role="group" aria-label="Where it goes">${[['hero', 'Behind the hero'], ['page', 'Over the whole page']].map(([k, l]) => `<button type="button" data-pl="${k}" class="${place === k ? 'on' : ''}" aria-pressed="${place === k}">${l}</button>`).join('')}</div>
+      <div class="seg fx-place" role="group" aria-label="Where it goes">${[['hero', 'In the opening'], ['page', 'Over the whole page']].map(([k, l]) => `<button type="button" data-pl="${k}" class="${place === k ? 'on' : ''}" aria-pressed="${place === k}">${l}</button>`).join('')}</div>
       <div class="fx-grid">${FX_IDS.map(k => `<div class="fx-card${cur && cur.kind === k ? ' on' : ''}${sug && sug.kind === k ? ' sug' : ''}" data-k="${k}"><div class="fx-th"></div><b>${esc(FX[k].label)}${sug && sug.kind === k ? ' <small>suggested</small>' : ''}</b><span>${esc(FX[k].blurb)}</span>
         <button class="${cur && cur.kind === k ? 'ghost' : 'primary'}" type="button" data-use="${k}">${cur && cur.kind === k ? 'On your page' : 'Put on my page'}</button></div>`).join('')}</div>
       ${cur ? `<button class="ghost" type="button" id="fxOff">Take the effect off</button>` : ''}
