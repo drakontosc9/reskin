@@ -83,7 +83,9 @@ const PRO_TAG = '<span class="pro-tag">Pro</span>';
 const proOpen = () => !!(store.get('reskin.proUnlocked', false) || store.get('reskin.proAccount', false));
 const motionFor = p => Math.min(motionLevel(p && p.motion), proOpen() ? 4 : 2);
 function proOffer(st, lvl) {
-  const text = lvl ? (proOpen() ? `${MOTION_LEVELS[lvl].name} motion is part of Pro. Slideshows and the live light play in Browse.` : `${MOTION_LEVELS[lvl].name} motion is part of Pro, coming soon. Levels 1 and 2 are free.`)
+  // with Pro open there's nothing to sell: just say where the motion plays (Edit holds the page still)
+  if (lvl && proOpen()) { pushToast({ key: 'pro', text: `${MOTION_LEVELS[lvl].name} motion plays in full in Browse: ${lvl >= 4 ? "slideshows, the glass and the pointer effects" : "slideshows"} wait while you edit.`, ms: 6000 }); return; }
+  const text = lvl ? `${MOTION_LEVELS[lvl].name} motion is part of Pro, coming soon. Levels 1 and 2 are free.`
     : `${st.label}'s layout, type and parts are free. Its full scroll story is Cinematic motion (level 3), part of Pro.`;
   pushToast({ key: 'pro', text, ms: 10000, more: [{ label: 'I’d pay for this', run: () => proInterest(st || { label: 'Motion ' + MOTION_LEVELS[lvl].name }) }] });
 }

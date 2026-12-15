@@ -153,8 +153,11 @@ function __rkFx(C) {
       var hs = getComputedStyle(host);
       if (hs.position === 'static') host.style.position = 'relative';
       host.style.isolation = 'isolate';
-      s.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;display:block';
-      host.insertBefore(cv, host.firstChild);
+      // a see-through layer floats over the opening's pictures and under its words (the words sit higher: engine.js FX_CSS);
+      // an opaque one stays behind, except on a full-bleed picture, where it tints the picture instead of hiding under it
+      var cover = host.querySelector(':scope>.hero-bg');
+      s.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block;z-index:' + (C.alpha ? 1 : cover ? 0 : -1) + (!C.alpha && cover ? ';mix-blend-mode:soft-light;opacity:.85' : '');
+      if (!C.alpha && cover) cover.after(cv); else host.insertBefore(cv, host.firstChild);
     }
     readColours();
     if (!host) cv.style.mixBlendMode = col.dark ? 'screen' : 'multiply';

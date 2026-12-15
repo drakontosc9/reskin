@@ -463,6 +463,10 @@ function extract(html, opts = {}) {
       const t = clean(first.textContent);
       return { title: t, text: all.slice(t.length).replace(/^[\s:—–-]+/, '') };
     }
+    // no bold title, but its words sit in separate pieces (<span>Free delivery</span><span>We deliver…</span>): the first
+    // short piece is the title, and the pieces keep a space between them
+    const leaves = [...li.querySelectorAll('*')].filter(e => !e.children.length && !/^(SVG|PATH|SCRIPT|STYLE)$/i.test(e.tagName) && clean(e.textContent)).map(e => clean(e.textContent));
+    if (leaves.length >= 2 && leaves[0].length >= 3 && leaves[0].length <= 80 && leaves.slice(1).join(' ').length >= 8 && leaves.join('').replace(/\s/g, '') === all.replace(/\s/g, '')) return { title: leaves[0], text: leaves.slice(1).join(' ') };
     return { title: '', text: all };
   };
   function walk(el) {
@@ -2966,9 +2970,23 @@ function showGated(doc) {
     if (/display\s*:\s*none/i.test(el.getAttribute('style') || '')) el.setAttribute('style', el.getAttribute('style').replace(/display\s*:\s*none\s*(!important)?;?/gi, ''));
   }
 }
+// Cookie and consent notices are part of no page: a dialog, or a bar named for cookies, that asks to accept or refuse
+function dropConsent(doc) {
+  if (!doc.body) return;
+  const NAME = /cookie|consent|gdpr|cmplz|onetrust|cookiebot|cybot|termly|iubenda|usercentrics|cc-(window|banner)/i, ASK = /\b(accept|allow|agree|deny|decline|reject|refuse|preferences|got it)\b/i, WHAT = /cookie|consent|privacy|tracking/i;
+  for (const el of [...doc.body.querySelectorAll('dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"],[id],[class]')]) {
+    if (!el.isConnected || el.closest('main article')) continue;
+    const named = NAME.test((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : ''));
+    const box = /^(DIALOG)$/.test(el.tagName) || /dialog/.test(el.getAttribute('role') || '') || el.getAttribute('aria-modal') === 'true';
+    if (!named && !box) continue;
+    const t = el.textContent || '';
+    if (t.length < 4000 && el.querySelector('button,a,[role="button"],input[type="button"],input[type="submit"]') && (/cookie/i.test(t) || box && WHAT.test(t)) && (ASK.test(t) || named && box)) el.remove();
+  }
+}
 async function prepareHtml(text, assets) {
   const doc = new DOMParser().parseFromString(text, 'text/html');
   wakePictures(doc);
+  dropConsent(doc);
   showGated(doc);
   doc.querySelectorAll('meta[http-equiv]').forEach(m => /security-policy|refresh/i.test(m.getAttribute('http-equiv')) && m.remove());
   const visibleText = clean([...doc.body.querySelectorAll('*')].filter(e => !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName) && !e.children.length).map(e => e.textContent).join(' '));
@@ -3967,7 +3985,9 @@ function renderSite(m, s, opt = {}) {
   // level 4 with a live effect (webfx.js: picked, or matched from an imported design) wears that layer in the opening instead of the glass
   const fxOn = moves && lvl >= 4 && !opt.still && !!(s.fx && typeof fxTag === 'function' && fxTag(s.fx));
   const navLinks = m.nav.map(l => `<li><a ${L(l.href)}${l.current ? ' aria-current="page"' : ''}>${esc(l.text)}</a></li>`).join('');
-  const menu = navLinks ? `${MENU_BTN}<nav aria-label="Main"><ul>${navLinks}</ul></nav>` : '';
+  // on a phone the nav's button moves into the menu, so the name beside it isn't cut short
+  const ctaLi = m.navCta ? `<li class="nav-cta-li"><a ${L(m.navCta.href)}>${esc(m.navCta.text)}</a></li>` : '';
+  const menu = navLinks ? `${MENU_BTN}<nav aria-label="Main"><ul>${navLinks}${ctaLi}</ul></nav>` : '';
   // on: the colour of the words beside it. Light words mean a dark background, so the logo made for one
   const onDark = on => { try { const c = cssToRgb(on); return Cx.lum(c) > 0.4; } catch { return false; } };
   const brandOn = on => `<a class="brand" ${L(m.brandHref || '#')}>${m.logo ? `<img class="logo${onDark(on) && !m.logo.dark && !m.logo.light ? ' chip' : ''}" src="${esc(m.logo.dark && onDark(on) ? m.logo.dark : m.logo.src)}" alt="${esc(m.logo.alt || m.brand)}">` : ''}${m.logo && m.hideName ? '' : esc(m.brand)}</a>`;
@@ -4088,6 +4108,7 @@ body{background:var(--body-bg);color:var(--text);font-family:var(--fb);font-size
 a{color:inherit}
 .wrap{max-width:1160px;margin:0 auto;padding:0 40px}
 .brand{display:inline-flex;align-items:center;gap:10px}
+.nav-cta-li{display:none}
 .brand .logo{height:1.5em;width:auto;max-width:180px;object-fit:contain;border-radius:4px}
 .brand .logo.chip{background:#fff;padding:.25em .45em;height:1.9em;border-radius:6px}   /* a logo made for light pages, on a dark bar: on its own light tile so it can be read */
 h1,h2,h3,.brand{font-family:var(--fd);font-weight:var(--dw);letter-spacing:var(--dls);text-transform:${caps};line-height:1.08}
@@ -4259,6 +4280,7 @@ footer ul a{text-decoration:none;color:var(--muted)}
   .nav,.side{z-index:45}
   .nav .wrap{height:64px;gap:12px;position:relative}
   .nav .wrap>.btn-sm{max-width:44%;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+  .nav .wrap:has(nav .nav-cta-li)>.btn-sm{display:none}.nav .nav-cta-li{display:list-item}
   .nav .menu-btn{flex:none}
   .brand{min-width:0;overflow-wrap:anywhere}
   .nav .brand,.side .brand{font-size:clamp(15px,4.6vw,20px)}
@@ -4674,8 +4696,13 @@ function cinemaCss(s, own) {
 function motionCss(s, lvl = 2) {
   if (lvl <= 1) return calmMotion();
   const own = s.arch === 'nightfall' ? nightfallMotion : s.arch === 'riviera' ? rivieraMotion : LOOK_MOTION[s.arch];
-  return (lvl >= 3 && own ? own() : smoothMotion(s)) + (lvl >= 3 ? '\n' + cinemaCss(s, !!own) : '');
+  return capReveals((lvl >= 3 && own ? own() : smoothMotion(s)) + (lvl >= 3 ? '\n' + cinemaCss(s, !!own) : ''));
 }
+// A reveal measured in parts of the element runs long on a tall card or a phone: its words stay faint in the lower half of
+// the screen. Every scroll reveal ends by the time the element's top is a set distance into view, whatever its height.
+const capReveals = css => css
+  .replace(/animation-range:entry (\d+)% entry (\d+)%/g, (_, a, b) => `animation-range:entry min(${a}%, ${a * 3}px) entry min(${b}%, ${Math.round(b * 3.4)}px)`)
+  .replace(/animation-range:entry (\d+)% cover (\d+)%/g, (_, a, b) => `animation-range:entry min(${a}%, ${a * 3}px) cover min(${b}%, ${Math.round(b * 7.2)}px)`);
 // level 3 and up: picture sets become slideshows (the APG carousel: buttons, a pause, no autoplay while you're in it)
 // level 4: a raymarched glass-metaball cluster in the opening (the look's own colours), word-masked headline, magnetic buttons, a cursor ring, picture wipes
 const MOTION_JS = function (lvl, keepGallery) {
@@ -4770,11 +4797,23 @@ const MOTION_JS = function (lvl, keepGallery) {
   hero.prepend(cv);
   var css = getComputedStyle(document.documentElement), probe = document.createElement('canvas').getContext('2d');
   function rgb(v, d) { probe.fillStyle = d; probe.fillStyle = (v || '').trim() || d; var h = probe.fillStyle, m; if (h[0] === '#') return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16) / 255; }); m = h.match(/[\d.]+/g); return m ? m.slice(0, 3).map(function (x) { return x / 255; }) : [0, 0, 0]; }
-  var bg = rgb(css.getPropertyValue('--bg'), '#111'), mk = rgb(css.getPropertyValue('--mark') || css.getPropertyValue('--accent'), '#f60'), tx = rgb(css.getPropertyValue('--text'), '#eee');
-  var dark = .2126 * bg[0] + .7152 * bg[1] + .0722 * bg[2] < .45;
+  var mk = rgb(css.getPropertyValue('--mark') || css.getPropertyValue('--accent'), '#f60'), tx = rgb(css.getPropertyValue('--text'), '#eee');
+  // what the glass sits on: the hero's own surface (a card, a gradient, a dark band), else the page. Its first colour is enough.
+  function under(x, y) {
+    var els = document.elementsFromPoint(Math.max(0, Math.min(innerWidth - 1, x)), Math.max(0, Math.min(innerHeight - 1, y)));
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i]; if (e === cv || e.closest('.hero-text,.btn,.rk-ring')) continue;
+      var st = getComputedStyle(e), c = st.backgroundColor, gi = st.backgroundImage;
+      if (gi && /gradient/.test(gi)) { var m1 = gi.match(/(rgba?\([^)]+\)|#[0-9a-f]{3,8})/i); if (m1) return m1[1]; }
+      if (c && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(c)) return c;
+    }
+    return css.getPropertyValue('--bg');
+  }
+  var bg = rgb(css.getPropertyValue('--bg'), '#111'), dark = true;
+  function tone(x, y) { bg = rgb(under(x, y), '#111'); dark = .2126 * bg[0] + .7152 * bg[1] + .0722 * bg[2] < .45; gl.uniform3fv(U('a'), bg); gl.uniform1f(U('dk'), dark ? 1 : 0); }
   var vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
   var fs = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n' +
-    'uniform vec2 r,m,o;uniform float t,s,dk,z,rf;uniform vec3 a,b,c;' +
+    'uniform vec2 r,m,o;uniform float t,s,dk,z,rf,ga;uniform vec3 a,b,c;' +
     'mat2 R(float q){float k=cos(q),l=sin(q);return mat2(k,-l,l,k);}' +
     'float sm(float x,float y,float k){float h=clamp(.5+.5*(y-x)/k,0.,1.);return mix(y,x,h)-k*h*(1.-h);}' +
     'float mp(vec3 p){' +
@@ -4811,7 +4850,7 @@ const MOTION_JS = function (lvl, keepGallery) {
     'al=cov*(1.-smoothstep(.55,.98,s));}' +
     'else{col=b;al=exp(-md*5.5)*.42*(1.-smoothstep(.5,1.,s))*(dk>.5?.55:.4);}' +
     'col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/160.;' +
-    'gl_FragColor=vec4(col,al);}';
+    'gl_FragColor=vec4(col,al*ga);}';
   function sh(type, src) { var x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; }
   var pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr);
   if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { cv.remove(); return; }
@@ -4819,16 +4858,43 @@ const MOTION_JS = function (lvl, keepGallery) {
   var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   var lp = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
   var U = function (k) { return gl.getUniformLocation(pr, k); };
-  gl.uniform3fv(U('a'), bg); gl.uniform3fv(U('b'), mk); gl.uniform3fv(U('c'), tx); gl.uniform1f(U('dk'), dark ? 1 : 0);
+  gl.uniform3fv(U('b'), mk); gl.uniform3fv(U('c'), tx);
   var mx = 0, my = 0, vx = 0, vy = 0, tmx = 0, tmy = 0, sc = 0, on = true, raf = 0, t0 = performance.now();
   function size() {
     var d = Math.min(devicePixelRatio || 1, 1.5), w = hero.clientWidth, h = hero.clientHeight, wide = w / innerHeight > 1.1;
     var k = Math.min(1, Math.sqrt(1.1e6 / (w * h * d * d))) * d; cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k)); gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(U('r'), cv.width, cv.height);
-    var tr = 0, hb = hero.getBoundingClientRect();
-    var tb = 0; hero.querySelectorAll('.btn').forEach(function (el) { tb = Math.max(tb, el.getBoundingClientRect().bottom - hb.top); });
-    hero.querySelectorAll('h1,p').forEach(function (el) { var rg = document.createRange(); rg.selectNodeContents(el); var q = rg.getBoundingClientRect(); if (q.width) tr = Math.max(tr, (q.right - hb.left) / w); });
-    var far = wide && tr > .6, rh = Math.min(h, innerHeight), cx = w * (wide ? (far ? .835 : .72) : .5), cy = wide ? Math.min(h / 2, innerHeight * .52) : Math.max(h * .45, Math.min(tb + rh * .12, h - rh * .21, innerHeight * .9));
-    gl.uniform2f(U('o'), cx * k, cv.height - cy * k); gl.uniform1f(U('rf'), rh * k); gl.uniform1f(U('z'), wide ? (far ? 3.2 : 2.7) : 4.3);
+    // where the words are: the cluster goes in the free space beside them, never on top of them and never cut by the edge
+    var hb = hero.getBoundingClientRect(), L = w, Rt = 0, T = h, Bt = 0;
+    hero.querySelectorAll('h1,h1~p,.hero-text>p,.btn,.hero-stats').forEach(function (el) {
+      var q; if (/^(H1|P)$/.test(el.tagName)) { var rg = document.createRange(); rg.selectNodeContents(el); q = rg.getBoundingClientRect(); } else q = el.getBoundingClientRect();
+      if (!q.width) return; L = Math.min(L, q.left - hb.left); Rt = Math.max(Rt, q.right - hb.left); T = Math.min(T, q.top - hb.top); Bt = Math.max(Bt, q.bottom - hb.top);
+    });
+    if (Rt <= L) { L = w * .1; Rt = w * .5; T = h * .3; Bt = h * .6; }
+    var rh = Math.min(h, innerHeight), rf = rh * k, ext = function (zz) { return .9 * rh / zz; }, cx, cy, z, ga = 1, pad = 24;
+    var mid = Math.min((T + Bt) / 2, innerHeight * .55), free = w - Rt, M = null;
+    // the opening's picture (not a full-bleed one behind everything): the glass rests on its edge, in front of it
+    hero.querySelectorAll('.hero-media,.hero-visual').forEach(function (el) { var q = el.getBoundingClientRect(); if (!M && q.width > 40 && q.height > 40 && !el.closest('.hero-bg')) M = { l: q.left - hb.left, r: q.right - hb.left, t: q.top - hb.top, b: q.bottom - hb.top }; });
+    if (M && M.r - M.l > w * .9 && M.t < T) M = null;   // a picture under the words is a background
+    if (wide && M && M.l >= Rt - 8) {   // picture on the right: on its left edge, between it and the words
+      z = 3.5; cx = M.l + (M.r - M.l) * .08; cy = Math.max(ext(z) + pad, Math.min(Math.max(M.t, 0) + Math.min(M.b, rh) * .5, rh - ext(z) - pad));
+    } else if (wide && M && M.r <= L + 8) {   // picture on the left: on its right edge
+      z = 3.5; cx = M.r - (M.r - M.l) * .08; cy = Math.max(ext(z) + pad, Math.min(Math.max(M.t, 0) + Math.min(M.b, rh) * .5, rh - ext(z) - pad));
+    } else if (!wide && M && M.t >= Bt - 8 && M.t < innerHeight - ext(5.6) * .5) {   // phones: perched on the top edge of the picture under the words, clear of the buttons
+      z = 5.6; cx = w * .66; cy = Math.max(Bt + ext(z) + 8, Math.min(M.t + ext(z) * .3, innerHeight - ext(z) * .6));
+    } else if (!wide && T > 2 * ext(5.2) + pad * 2) {   // phones, words low on a picture: the space above them
+      z = 5.2; cx = w * .62; cy = T / 2;
+    } else if (wide && free >= 2 * ext(4.4) + pad * 2) {   // room on the right: as big as the room allows
+      z = Math.max(2.7, 2 * .9 * rh / (free - pad * 2)); cx = Rt + free / 2; cy = Math.max(ext(z) + pad, Math.min(mid, rh - ext(z) - pad));
+    } else if (wide && L >= 2 * ext(4.4) + pad * 2) {   // words on the right: the left side
+      z = Math.max(2.7, 2 * .9 * rh / (L - pad * 2)); cx = L / 2; cy = Math.max(ext(z) + pad, Math.min(mid, rh - ext(z) - pad));
+    } else if (!wide) {   // phones: under the buttons, in the opening
+      z = 4.3; cx = w * .5; cy = Math.max(h * .45, Math.min(Bt + rh * .12 + ext(z) * .4, h - rh * .21, innerHeight * .9));
+    } else {   // words across the middle: the glass floats behind them, softer, so they stay easy to read
+      z = 3.6; cx = (L + Rt) / 2; cy = Math.max(ext(z) * .8, Math.min(T + ext(z) * .55, rh - ext(z) * .8)); ga = dark ? .55 : .42;
+    }
+    cx = Math.max(ext(z) + pad, Math.min(w - ext(z) - pad, cx));
+    gl.uniform2f(U('o'), cx * k, cv.height - cy * k); gl.uniform1f(U('rf'), rf); gl.uniform1f(U('z'), z); gl.uniform1f(U('ga'), ga);
+    tone(hb.left + cx, hb.top + cy);
   }
   function draw(now) {
     if (!still) {
@@ -4845,7 +4911,7 @@ const MOTION_JS = function (lvl, keepGallery) {
   draw(t0);
 };
 const FX_CSS = `.hero{isolation:isolate}.rk-fx{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
-.hero>.wrap,.hero .hero-text{position:relative;z-index:2}
+.hero>.wrap{position:relative}.hero .hero-text{position:relative;z-index:2}
 .rk-w{display:inline-block;overflow:hidden;vertical-align:top;padding:.12em .04em .16em;margin:-.12em -.04em -.16em}
 .rk-w>span{display:inline-block}
 .rk-ring{position:fixed;left:0;top:0;width:34px;height:34px;border-radius:50%;border:1.5px solid #fff;mix-blend-mode:difference;pointer-events:none;z-index:2147483000;opacity:0;transition:opacity .3s}
