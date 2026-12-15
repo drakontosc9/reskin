@@ -440,7 +440,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     editing = on;
     if (on && !editStyle) {
       editStyle = document.createElement('style'); editStyle.setAttribute('data-rk', '');
-      editStyle.textContent = '[data-rk-editable]:hover{outline:2px dashed #ff6a45!important;outline-offset:3px!important;cursor:text!important}[contenteditable=true][data-rk-editable]{outline:2px solid #ff6a45!important;outline-offset:3px!important}'
+      editStyle.textContent = '[data-rk-editable]:hover{outline:2px dashed #ff6a45!important;outline-offset:3px!important;cursor:text!important}[contenteditable=true][data-rk-editable]{outline:2px solid #ff6a45!important;outline-offset:3px!important;-webkit-user-select:text!important;user-select:text!important;pointer-events:auto!important}'
         + '[data-rk-pic]:hover{outline:3px dashed #45b4ff!important;outline-offset:-3px!important;cursor:copy!important}';
       document.head.appendChild(editStyle);
     }
@@ -450,6 +450,14 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     }
     for (const el of on ? picsOnPage() : document.querySelectorAll('[data-rk-pic]')) if (on) el.setAttribute('data-rk-pic', ''); else el.removeAttribute('data-rk-pic');
     if (!on && editStyle) { editStyle.remove(); editStyle = null; }
+    // words and pictures the site adds or rebuilds while you edit (dials, sliders, lazy sections) can be edited too
+    if (on && !editWatch) { editWatch = new MutationObserver(() => { clearTimeout(editWatch.t); editWatch.t = setTimeout(() => editing && tagNew(), 250); }); editWatch.observe(document.body, { childList: true, subtree: true }); }
+    if (!on && editWatch) { editWatch.disconnect(); editWatch = null; }
+  }
+  let editWatch = null;
+  function tagNew() {
+    for (const el of document.querySelectorAll(TEXTY)) if (!el.hasAttribute('data-rk-editable') && !el.closest('[data-rk]') && (el.textContent || '').trim() && el.childElementCount <= 6) el.setAttribute('data-rk-editable', '');
+    for (const el of picsOnPage()) if (!el.hasAttribute('data-rk-pic')) el.setAttribute('data-rk-pic', '');
   }
   /* pictures: an <img>, or a box with a background picture, big enough to be content */
   const bgUrl = el => ((/url\(["']?([^"')]+)["']?\)/.exec(el.style.backgroundImage || getComputedStyle(el).backgroundImage || '') || [])[1] || '');
@@ -507,7 +515,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     }
     if (type === 'click' && !el.isContentEditable) {
       el.__rkWords = el.__rkWords || norm(el);
-      el.contentEditable = 'true'; el.focus();
+      el.contentEditable = 'true'; el.focus({ preventScroll: true });   // focusing mustn't scroll: on a scroll-driven site that moves what you clicked
       const sel = getSelection(), rng = document.createRange(); rng.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(rng);   // ready to type over
     }
   }, true);

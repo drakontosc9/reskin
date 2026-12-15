@@ -8,6 +8,16 @@
   const stage = q('.sm-stage'), panel = q('.sm-panel'), say = t => { q('.sm-say').textContent = t; };
   let html = '', name = '', agentSrc = '', info = null, looks = [], look = 'original', speed = 1, words = [], width = 1440, compare = false;
   const frames = [];
+  let savedLook = null;
+  // a downloaded version carries Reskin's helper and your edits: take them out, so it opens like the sample with your edits on top
+  function takeSaved() {
+    const at = html.indexOf('<script data-rk="agent">'); if (at < 0) return null;
+    const start = at + '<script data-rk="agent">window.__rkSampleCfg='.length, semi = html.indexOf(';\n', start), end = html.indexOf('</script>', semi);
+    if (semi < 0 || end < 0) return null;
+    let cfg = null; try { cfg = JSON.parse(html.slice(start, semi).replace(/<\\!--/g, '<!--')); } catch (e) { cfg = null; }
+    html = html.slice(0, at) + html.slice(end + 9);
+    return cfg && typeof cfg === 'object' ? cfg : null;
+  }
   let swaps = new Map(), editing = false, waiting = 0, pics = [], lay = { order: [], hidden: [], copies: [] }, spots = [], picking = null;   // spots: edits kept by where they are ({ at, text } or { at, pic })   // swaps: your own colours, original hex -> new hex
   const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   // the chosen look, with your own colour picks on top
@@ -97,7 +107,7 @@
     if (d.hello) { f.ready = true; if (editing && f.role === 'main') send(f, { rkSampleDo: 'edit', on: true }); }
     if (d.info && f.role === 'main') {   // it's the sample talking: nothing it says is trusted to be well formed
       const first = !info; info = clean(d.info);
-      if (first) looks = S.variations(info);
+      if (first) { looks = S.variations(info); if (savedLook) looks.splice(1, 0, savedLook); }
       try { draw(); } catch (err) { say('Part of what the sample said couldn’t be shown.'); }
     }
     if (d.error) say('The sample couldn’t be read: ' + d.error);
@@ -353,10 +363,25 @@
     } catch (e) { if (me === opening) say('That file couldn’t be opened. Try again, or try another sample.'); return; }
     if (me !== opening) return;   // another file was chosen meanwhile
     html = text;
+    const saved = takeSaved();   // a version you downloaded earlier: its edits come back as edits, ready to change
     name = file.name.replace(/\s*offline\.html?$/i, '').replace(/\.html?$/i, '');
     if (!/data-site-saver/.test(html.slice(0, 4e6))) say('This file wasn’t made by Site Saver, so it plays without its recorded files. Opening it anyway.');
     else say(`Playing ${name}. Its own scripts are running, so what you see moving is the real thing.`);
-    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map(); pics = []; spots = []; picking = null; lay = { order: [], hidden: [], copies: [] }; drawPics();
+    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map(); pics = []; spots = []; picking = null; lay = { order: [], hidden: [], copies: [] }; savedLook = null;
+    if (saved) {
+      const A = v => (Array.isArray(v) ? v : []);
+      words = A(saved.words).filter(w => Array.isArray(w) && typeof w[0] === 'string' && typeof w[1] === 'string').map(w => [str(w[0], 600), str(w[1], 600)]);
+      pics = A(saved.pics).filter(x => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string' && /^(https?:|data:image\/)/.test(x[1])).map(x => [str(x[0], 4000), x[1]]);
+      spots = A(saved.spots).map(x => ({ at: place(x && x.at), text: x && typeof x.text === 'string' ? str(x.text, 600) : undefined, pic: x && typeof x.pic === 'string' && /^(https?:|data:image\/)/.test(x.pic) ? x.pic : undefined })).filter(x => x.at && (x.text != null || x.pic));
+      const L = saved.layout || {}, K = v => A(v).filter(k => typeof k === 'string').map(k => str(k, 200));
+      lay = { order: K(L.order), hidden: K(L.hidden), copies: K(L.copies) };
+      speed = [0.5, 1, 1.6, 2.4].includes(+saved.speed) ? +saved.speed : 1;
+      if (saved.recipe || saved.font) savedLook = { id: 'saved', name: 'Your version', note: 'As you saved it', recipe: saved.recipe && typeof saved.recipe === 'object' ? saved.recipe : null, font: saved.font && typeof saved.font.display === 'string' ? { display: str(saved.font.display, 60), body: str(saved.font.body || saved.font.display, 60) } : null };
+      if (savedLook) look = 'saved';
+      name = name.replace(/\s*\(my version\)$/i, '');
+      say(`Opened your version of ${name}. Your words, pictures and sections are back: turn on “Edit on the page” to keep going.`);
+    }
+    drawPics();
     panel.hidden = false; q('.sm-looks').innerHTML = '<p class="sm-note">Reading the sample… its variations appear here.</p>';
     clearTimeout(waiting); waiting = setTimeout(() => { if (!info && me === opening) say('The sample hasn’t answered yet: it may still be on its loader. Scroll or click it, then press “Read it again”.'); }, 12000);
     document.body.classList.add('sm-open'); mount();
