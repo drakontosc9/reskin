@@ -1,0 +1,458 @@
+/* Reskin — the helper that rides inside a sampled site (sample.html).
+   A sample is a Site Saver file: the whole site, its own scripts included, replayed offline. sample.js puts this file
+   into the sample right after Site Saver's shim, so it runs before the site's own scripts. Inside, it:
+   - reads what makes the site move (GSAP and ScrollTrigger, CSS animations and transitions, smooth scroll, WebGL)
+     and its colours, type and headings, and tells sample.js;
+   - remixes the running site in place when sample.js asks: colours (its own palette, remapped), type, how fast it
+     moves, and its words. The site's own code and motion are never replaced.
+   The top half (RkSample) is plain functions, also used by sample.js and the tests. */
+const RkSample = (() => {
+  /* ---------- colour ---------- */
+  const NAMED = { white: [255, 255, 255], black: [0, 0, 0], red: [255, 0, 0], blue: [0, 0, 255], green: [0, 128, 0],
+    yellow: [255, 255, 0], orange: [255, 165, 0], purple: [128, 0, 128], gray: [128, 128, 128], grey: [128, 128, 128],
+    silver: [192, 192, 192], navy: [0, 0, 128], teal: [0, 128, 128], whitesmoke: [245, 245, 245], gold: [255, 215, 0] };
+  const NUM = String.raw`[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?`;
+  const FN = String.raw`(?:rgba?|hsla?|oklch)\(\s*(?:none|${NUM}(?:%|deg|turn|rad)?)(?:[\s,/]+(?:none|${NUM}(?:%|deg|turn|rad)?)){2,3}\s*\)`;
+  // url(), strings and var() names are matched first and kept as they are: "white-bg.png", var(--gold), url(#abc) aren't colours
+  const KEEP = String.raw`url\([^)]*\)|"[^"]*"|'[^']*'|var\(\s*--[\w-]*`;
+  const COLOR = new RegExp(String.raw`${KEEP}|(?<![-\w#.])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![-\w(])|${FN}|(?<![-\w#.])(?:${Object.keys(NAMED).join('|')})(?![-\w(])`, 'gi');
+  const kept = m => /^(url\(|["']|var\()/i.test(m);
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const num = (s, scale = 1) => (s === 'none' ? 0 : /%$/.test(s) ? parseFloat(s) / 100 * scale : parseFloat(s));
+  const angle = s => (/turn$/.test(s) ? parseFloat(s) * 360 : /rad$/.test(s) ? parseFloat(s) * 180 / Math.PI : parseFloat(s) || 0);
+
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+    return [0, 8, 4].map(n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)))));
+  }
+  // any colour the regex finds -> { rgb: [0-255 x3], a: 0-1 }, or null
+  function parse(str) {
+    const s = String(str).trim().toLowerCase();
+    if (NAMED[s]) return { rgb: NAMED[s].slice(), a: 1 };
+    let m = /^#([0-9a-f]+)$/.exec(s);
+    if (m) {
+      let h = m[1]; if (h.length <= 4) h = [...h].map(c => c + c).join('');
+      if (h.length !== 6 && h.length !== 8) return null;
+      return { rgb: [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)), a: h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1 };
+    }
+    m = /^(rgba?|hsla?|oklch)\((.*)\)$/.exec(s); if (!m) return null;
+    const p = m[2].split(/[\s,/]+/).filter(Boolean);
+    if (p.length < 3) return null;
+    const a = p[3] != null ? clamp(num(p[3])) : 1;
+    if (m[1][0] === 'r') return { rgb: p.slice(0, 3).map(v => Math.round(clamp(num(v, 255), 0, 255))), a };
+    if (m[1][0] === 'h') return { rgb: hslToRgb(angle(p[0]), clamp(num(p[1], 1) > 1 ? num(p[1]) / 100 : num(p[1], 1)), clamp(num(p[2], 1) > 1 ? num(p[2]) / 100 : num(p[2], 1))), a };
+    return { rgb: oklchToRgb([num(p[0], 1) > 1 ? num(p[0]) / 100 : num(p[0], 1), num(p[1], 0.4), angle(p[2])]), a };
+  }
+  const hex = ([r, g, b], a = 1) => '#' + [r, g, b].map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('') + (a < 1 ? Math.round(a * 255).toString(16).padStart(2, '0') : '');
+  const format = (c) => (c.a < 1 ? `rgba(${c.rgb.join(', ')}, ${+c.a.toFixed(3)})` : hex(c.rgb));
+
+  // sRGB <-> OKLCH (Björn Ottosson's OKLab), so lightness and hue move the way eyes see them
+  const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const gam = v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+  function rgbToOklch([r, g, b]) {
+    r = lin(r); g = lin(g); b = lin(b);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+      s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    return [L, Math.hypot(A, B), ((Math.atan2(B, A) * 180 / Math.PI) + 360) % 360];
+  }
+  function oklchRaw([L, C, H]) {
+    const A = C * Math.cos(H * Math.PI / 180), B = C * Math.sin(H * Math.PI / 180);
+    const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+  }
+  function oklchToRgb([L, C, H]) {   // out-of-gamut colours lose chroma until they fit, keeping lightness and hue
+    L = clamp(L); let c = C, v = oklchRaw([L, c, H]);
+    for (let i = 0; i < 24 && v.some(x => x < -1e-4 || x > 1 + 1e-4); i++) { c *= 0.85; v = oklchRaw([L, c, H]); }
+    return v.map(x => Math.round(clamp(gam(clamp(x)), 0, 255)));
+  }
+
+  /* A recipe says how to move a site's colours. All optional:
+     hue: degrees to turn every coloured hue · sat: chroma multiplier · flip: swap light and dark
+     tint: [hue, chroma] for the greys (so a grey page can take on a colour) · contrast: lightness spread (1 = same) */
+  function mapColor(rgb, r) {
+    if (!r) return rgb.slice();
+    let [L, C, H] = rgbToOklch(rgb);
+    const grey = C < 0.03;
+    if (r.flip) L = 1 - L * 0.94 - 0.03;                      // near-black <-> near-white, not pure
+    if (r.contrast && r.contrast !== 1) L = 0.5 + (L - 0.5) * r.contrast;
+    if (grey) { if (r.tint) { H = r.tint[0]; C = Math.max(C, r.tint[1] * (1 - Math.abs(L - 0.5))); } }
+    else { H = (H + (r.hue || 0) + 360) % 360; C *= r.sat == null ? 1 : r.sat; }
+    return oklchToRgb([L, C, H]);
+  }
+  // every colour in a CSS value, moved by the recipe (gradients, shadows and custom properties too)
+  const rewrite = (value, recipe) => String(value).replace(COLOR, m => { if (kept(m)) return m; const c = parse(m); return c ? format({ rgb: mapColor(c.rgb, recipe), a: c.a }) : m; });
+  const colorsIn = value => (String(value).match(COLOR) || []).filter(m => !kept(m)).map(parse).filter(Boolean);
+  const hasColor = value => colorsIn(value).length > 0;
+
+  // the dominant hue of a palette (weights = how much of the page wears it); null for a grey site
+  function dominantHue(pal) {
+    let x = 0, y = 0;
+    for (const p of pal) { const [, C, H] = rgbToOklch(p.rgb); if (C < 0.04) continue; const w = p.w * C; x += w * Math.cos(H * Math.PI / 180); y += w * Math.sin(H * Math.PI / 180); }
+    return Math.hypot(x, y) < 1e-6 ? null : ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+  }
+  const isDark = pal => { const bg = pal.find(p => p.role === 'bg') || pal[0]; return !!bg && rgbToOklch(bg.rgb)[0] < 0.5; };
+
+  /* ---------- variations: built from the sample's own palette ---------- */
+  const PAIRS = [['Fraunces', 'Inter'], ['Space Grotesk', 'Space Grotesk'], ['Instrument Serif', 'Inter Tight'], ['Unbounded', 'Manrope'],
+    ['DM Serif Display', 'Work Sans'], ['Archivo Black', 'Archivo'], ['Bricolage Grotesque', 'Inter'], ['JetBrains Mono', 'Inter']];
+  const SPOTS = [['Ember', 28], ['Lagoon', 205], ['Orchid', 318], ['Moss', 135], ['Saffron', 85], ['Cobalt', 262]];
+  const hueGap = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+
+  // info: what the agent read ({ pal, fonts }). Each variation keeps the sample's layout, code and motion.
+  function variations(info) {
+    const pal = (info && info.pal) || [], dom = dominantHue(pal), dark = isDark(pal), out = [{ id: 'original', name: 'Original', note: 'As sampled' }];
+    const far = SPOTS.map(([name, h]) => ({ name, h, gap: dom == null ? 180 : hueGap(h, dom) })).sort((a, b) => b.gap - a.gap);
+    const turn = h => (dom == null ? 0 : ((h - dom + 540) % 360) - 180);
+    const font = i => ({ display: PAIRS[i % PAIRS.length][0], body: PAIRS[i % PAIRS.length][1] });
+    out.push({ id: 'flip', name: dark ? 'Daylight' : 'Night', note: 'Light and dark swapped', recipe: { flip: true, tint: dom == null ? null : [dom, 0.012] } });
+    for (const [i, s] of far.slice(0, 3).entries()) {
+      out.push({ id: 'hue-' + s.name.toLowerCase(), name: s.name, note: dom == null ? 'Greys warmed to one colour' : `Its colours turned to ${s.name.toLowerCase()}`,
+        recipe: { hue: turn(s.h), sat: dom == null ? 1 : 1.12, tint: [s.h, dom == null ? 0.05 : 0.018] }, font: font(i * 2 + (dark ? 1 : 0)) });
+    }
+    out.push({ id: 'mono', name: 'Ink', note: 'One ink, no colour', recipe: { sat: 0, tint: [dom == null ? 60 : dom, 0.008], contrast: 1.08 }, font: font(dark ? 4 : 2) });
+    out.push({ id: 'flip-spot', name: (dark ? 'Paper ' : 'Neon ') + far[0].name, note: 'Swapped and turned', recipe: { flip: true, hue: turn(far[0].h), sat: 1.2, tint: [far[0].h, 0.02] }, font: font(5) });
+    return out;
+  }
+
+  /* ---------- motion speed: a clock that can run faster or slower ---------- */
+  // virtual time that stays continuous when the speed changes
+  function makeClock(now) {
+    let speed = 1, realAt = now(), virtAt = realAt;
+    return {
+      get speed() { return speed; },
+      set(s) { const r = now(); virtAt = virtAt + (r - realAt) * speed; realAt = r; speed = s; },
+      t(r = now()) { return virtAt + (r - realAt) * speed; },
+    };
+  }
+
+  // the readout in words
+  function describe(m) {
+    const out = [], plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    if (!m) return out;
+    if (m.gsap) out.push({ k: 'GSAP ' + (m.gsap.version || ''), v: `${plural(m.gsap.tweens, 'tween')}${m.gsap.props.length ? ' moving ' + m.gsap.props.slice(0, 6).join(', ') : ''}${m.gsap.eases.length ? ' · eases ' + m.gsap.eases.slice(0, 3).join(', ') : ''}` });
+    if (m.scrollTriggers) out.push({ k: 'Scroll-linked', v: `${plural(m.scrollTriggers.n, 'ScrollTrigger')}${m.scrollTriggers.scrub ? `, ${m.scrollTriggers.scrub} scrubbed` : ''}${m.scrollTriggers.pin ? `, ${m.scrollTriggers.pin} pinned` : ''}` });
+    if (m.smooth) out.push({ k: 'Smooth scroll', v: m.smooth });
+    if (m.css.animations.length) out.push({ k: 'CSS animations', v: m.css.animations.slice(0, 6).map(a => `${a.name} (${a.props.join(', ') || '…'}, ${a.dur})`).join(' · ') });
+    if (m.css.transitions) out.push({ k: 'Hover and state changes', v: `${plural(m.css.transitions, 'transition rule')}${m.css.hoverMoves ? `, ${m.css.hoverMoves} that move on hover` : ''}` });
+    if (m.css.scrollTimeline) out.push({ k: 'Scroll-driven CSS', v: plural(m.css.scrollTimeline, 'rule') });
+    if (m.webgl.length) out.push({ k: 'WebGL', v: `${plural(m.webgl.length, 'canvas', )}`.replace('canvass', 'canvases') + (m.libs.three ? ` · three.js r${m.libs.three}` : '') });
+    if (m.observers) out.push({ k: 'Reveal on view', v: plural(m.observers, 'IntersectionObserver') });
+    const libs = Object.keys(m.libs).filter(k => m.libs[k] && k !== 'three');
+    if (libs.length) out.push({ k: 'Also uses', v: libs.join(', ') });
+    if (!out.length) out.push({ k: 'Motion', v: 'Nothing moving found yet. Scroll the sample, then read it again.' });
+    return out;
+  }
+
+  return { parse, hex, format, rgbToOklch, oklchToRgb, mapColor, rewrite, hasColor, colorsIn, dominantHue, isDark, variations, makeClock, describe, PAIRS };
+})();
+
+/* ---------- inside the sample ---------- */
+if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample) (() => {
+  const cfg = window.__rkSampleCfg, S = RkSample, say = msg => parent.postMessage(Object.assign({ rkSample: true }, msg), '*');
+  window.__rkSample = true;
+
+  /* the sandbox gives the sample no storage of its own (it can't be allowed Reskin's): sites that read it would stop,
+     so it gets storage that lasts while it's open */
+  const memStore = () => {   // behaves like Storage, item names as properties included
+    const m = new Map(), api = {
+      get length() { return m.size; }, key: i => [...m.keys()][i] ?? null, getItem: k => (m.has(String(k)) ? m.get(String(k)) : null),
+      setItem: (k, v) => { m.set(String(k), String(v)); }, removeItem: k => { m.delete(String(k)); }, clear: () => m.clear() };
+    return new Proxy(api, {
+      get: (t, k) => (typeof k === 'symbol' || k in t ? t[k] : t.getItem(k) ?? undefined),
+      set: (t, k, v) => { if (typeof k === 'symbol' || k in t) return false; t.setItem(k, v); return true; },
+      has: (t, k) => k in t || m.has(String(k)), deleteProperty: (t, k) => { m.delete(String(k)); return true; },
+      ownKeys: () => [...m.keys()], getOwnPropertyDescriptor: (t, k) => (m.has(String(k)) ? { value: m.get(String(k)), enumerable: true, configurable: true, writable: true } : undefined),
+    });
+  };
+  for (const k of ['localStorage', 'sessionStorage']) {
+    let ok = false; try { ok = !!window[k]; } catch (e) {}
+    if (!ok) try { Object.defineProperty(window, k, { value: memStore(), configurable: true }); } catch (e) {}
+  }
+  try { void navigator.serviceWorker; } catch (e) {
+    const never = new Promise(() => {});
+    try { Object.defineProperty(Navigator.prototype, 'serviceWorker', { get: () => ({ controller: null, ready: never, register: () => Promise.reject(new Error('No service workers in a sample')),
+      getRegistration: () => Promise.resolve(undefined), getRegistrations: () => Promise.resolve([]), addEventListener() {}, removeEventListener() {}, startMessages() {} }), configurable: true }); } catch (e2) {}
+  }
+  try { void document.cookie; } catch (e) {
+    const jar = new Map();
+    try { Object.defineProperty(document, 'cookie', { configurable: true, get: () => [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
+      set: v => { const [kv, ...attrs] = String(v).split(';'), i = kv.indexOf('='), k = kv.slice(0, i).trim(), val = kv.slice(i + 1).trim();
+        if (!k) return; const gone = attrs.some(x => /^\s*max-age\s*=\s*-?0/i.test(x) || (/^\s*expires\s*=/i.test(x) && Date.parse(x.split('=')[1]) < realDateNow()));
+        if (gone) jar.delete(k); else jar.set(k, val); } }); } catch (e2) {}
+  }
+
+  /* time: the site's own clocks, so every kind of motion (rAF loops, WebGL shaders, GSAP, Lenis) can run slower or faster */
+  const realNow = performance.now.bind(performance), clock = S.makeClock(realNow), realRaf = window.requestAnimationFrame.bind(window);
+  performance.now = () => clock.t();
+  window.requestAnimationFrame = cb => realRaf(t => cb(clock.t(t)));
+  const realDateNow = Date.now, dateAt = realDateNow() - realNow();
+  Date.now = () => Math.round(dateAt + clock.t());
+
+  /* addresses: a sample plays from a blob: address, which has no folders, so "assets/x.webp" or "/app.js" can't be
+     worked out from it. With the site's own address as the base, they resolve to the original URLs, which Site
+     Saver's shim answers from the file. Links still don't leave the sample. */
+  const page = window.__siteSaver && window.__siteSaver.page;
+  if (page && document.head) {
+    const base = document.createElement('base'); base.href = page; base.setAttribute('data-rk', '');
+    document.head.insertBefore(base, document.head.firstChild);
+    document.addEventListener('DOMContentLoaded', () => {   // the site's own <base> said where, relative to its address
+      const theirs = [...document.querySelectorAll('base[href]')].find(b => b !== base);
+      if (theirs) try { base.href = new URL(theirs.getAttribute('href'), page).href; theirs.remove(); } catch (e) {}
+    });
+    addEventListener('click', e => {
+      const a = e.target.closest && e.target.closest('a[href]');
+      if (!a || e.defaultPrevented || typeof a.href !== 'string') return;
+      let u; try { u = new URL(a.href); } catch (err) { return; }
+      e.preventDefault();
+      if (u.hash && u.href.split('#')[0] === page.split('#')[0]) { const to = document.getElementById(decodeURIComponent(u.hash.slice(1))); if (to) to.scrollIntoView({ behavior: 'smooth' }); }
+      else say({ link: u.href });
+    });
+  }
+
+  /* what the site turns on, noted as it happens */
+  const seen = { webgl: [], observers: 0 };
+  const realCtx = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type) {
+    if (/webgl|webgpu/i.test(type) && !seen.webgl.includes(this)) seen.webgl.push(this);
+    return realCtx.apply(this, arguments);
+  };
+  if (window.IntersectionObserver) {
+    const IO = window.IntersectionObserver;
+    window.IntersectionObserver = function (cb, opt) { seen.observers++; return new IO(cb, opt); };
+    window.IntersectionObserver.prototype = IO.prototype;
+  }
+
+  /* words: swapped as the page is read, before the site's scripts split them into letters */
+  const words = new Map((cfg.words || []).filter(w => w && w[0] && w[1] != null).map(([a, b]) => [a.replace(/\s+/g, ' ').trim(), b]));
+  const norm = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
+  // the innermost element whose words match: its wrappers stay as they are
+  function swapText(root) {
+    if (!words.size || !root || root.nodeType !== 1) return;
+    const list = root.matches('h1,h2,h3,h4,h5,h6,p,a,button,span,div,li') ? [root, ...root.querySelectorAll('h1,h2,h3,h4,h5,h6,p,a,button,span,div,li')] : root.querySelectorAll('h1,h2,h3,h4,h5,h6,p,a,button,span,div,li');
+    for (const el of list) {
+      if (el.__rkWords || !el.firstChild || el.childElementCount > 6) continue;
+      const len = (el.textContent || '').length; if (len > 400) continue;
+      const t = norm(el);
+      if (!words.has(t) || [...el.children].some(c => norm(c) === t)) continue;
+      el.textContent = words.get(t); el.__rkWords = t;
+    }
+  }
+  if (words.size) {
+    // as the page is read: new elements, and text that arrives in a later chunk
+    const mo = new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) swapText(n.nodeType === 1 ? n : m.target); });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', () => { swapText(document.body); setTimeout(() => mo.disconnect(), 4000); });
+  }
+
+  /* ---------- colours and type: the site's own CSS rules, rewritten in place (hover states included) ---------- */
+  const orig = new Map();   // CSSStyleDeclaration -> [[prop, value, priority]] as the site wrote it
+  let recipe = null, fonts = null, fontMap = null;
+  function rulesOf(list, out) {
+    for (const r of list) {
+      if (r.style) out.push(r.style);
+      if (r.cssRules) try { rulesOf(r.cssRules, out); } catch (e) {}
+    }
+    return out;
+  }
+  function decls() {
+    const out = [];
+    for (const sh of document.styleSheets) { if (sh.ownerNode && sh.ownerNode.hasAttribute && sh.ownerNode.hasAttribute('data-rk')) continue; try { rulesOf(sh.cssRules, out); } catch (e) {} }
+    return out;
+  }
+  const firstFamily = v => String(v || '').split(',')[0].replace(/["']/g, '').trim().toLowerCase();
+  function remember(st) {
+    if (orig.has(st)) return orig.get(st);
+    const list = [];
+    for (let i = 0; i < st.length; i++) {
+      const p = st[i], v = st.getPropertyValue(p);
+      if (p === 'src' || /url\(\s*["']?data:/i.test(v)) continue;
+      if (p === 'font-family' || S.hasColor(v)) list.push([p, v, st.getPropertyPriority(p)]);
+    }
+    orig.set(st, list);
+    return list;
+  }
+  function paint() {
+    for (const st of decls()) {
+      for (const [p, v, pr] of remember(st)) {
+        let nv = v;
+        if (p === 'font-family' && fontMap) { const f = fontMap[firstFamily(v)]; if (f) nv = `"${f}", ${v}`; }
+        else if (p !== 'font-family' && recipe) nv = S.rewrite(v, recipe);
+        if (st.getPropertyValue(p) !== nv) try { st.setProperty(p, nv, pr); } catch (e) {}
+      }
+    }
+    inlinePaint();
+    // pictures drawn by code can't be recoloured rule by rule: their hue turns with the rest
+    for (const c of seen.webgl) {
+      if (!('rkFilter' in c.dataset)) c.dataset.rkFilter = c.style.filter;   // the site's own, put back for the original
+      c.style.filter = [c.dataset.rkFilter, canvasFilter(recipe)].filter(Boolean).join(' ');
+    }
+  }
+  // light and dark swap by inverting, which also turns every hue half way round: hue-rotate turns it back
+  const canvasFilter = r => (r ? [r.flip ? 'invert(1) hue-rotate(180deg)' : '', r.hue ? `hue-rotate(${Math.round(r.hue)}deg)` : '', r.sat != null && r.sat !== 1 ? `saturate(${r.sat})` : ''].filter(Boolean).join(' ') : '');
+  const inlineOrig = new Map();
+  function inlinePaint() {
+    for (const el of inlineOrig.keys()) if (!el.isConnected) inlineOrig.delete(el);
+    for (const el of document.querySelectorAll('[style],[fill],[stroke],[stop-color]')) {
+      if (el.closest('[data-rk]')) continue;
+      if (!inlineOrig.has(el)) {
+        const rec = {}; for (const a of ['fill', 'stroke', 'stop-color']) if (el.hasAttribute(a) && S.hasColor(el.getAttribute(a))) rec[a] = el.getAttribute(a);
+        const st = el.style, css = [];
+        for (let i = 0; i < st.length; i++) { const p = st[i], v = st.getPropertyValue(p); if (S.hasColor(v) && !/transform|opacity/.test(p)) css.push([p, v, st.getPropertyPriority(p)]); }
+        inlineOrig.set(el, { rec, css });
+      }
+      const { rec, css } = inlineOrig.get(el);
+      // only real changes: some sites watch their own style attributes and answer every write
+      for (const a in rec) { const nv = recipe ? S.rewrite(rec[a], recipe) : rec[a]; if (el.getAttribute(a) !== nv) el.setAttribute(a, nv); }
+      for (const [p, v, pr] of css) { const nv = recipe ? S.rewrite(v, recipe) : v; if (S.rewrite(el.style.getPropertyValue(p), null) !== nv && el.style.getPropertyValue(p) !== nv) el.style.setProperty(p, nv, pr); }
+    }
+  }
+  function setFonts(f) {
+    fonts = f; fontMap = null;
+    let link = document.querySelector('link[data-rk=fonts]');
+    if (!f) { if (link) link.remove(); return; }
+    const info = read.origFonts || readFonts();
+    fontMap = {};
+    if (info.display) fontMap[info.display.toLowerCase()] = f.display;
+    if (info.body && info.body.toLowerCase() !== (info.display || '').toLowerCase()) fontMap[info.body.toLowerCase()] = f.body;
+    if (!link) { link = document.createElement('link'); link.rel = 'stylesheet'; link.setAttribute('data-rk', 'fonts'); document.head.appendChild(link); }
+    link.href = 'https://fonts.googleapis.com/css2?' + [...new Set([f.display, f.body])].map(n => `family=${n.replace(/ /g, '+')}:wght@400;500;600;700;800`).join('&') + '&display=swap';
+  }
+
+  /* ---------- reading the sample ---------- */
+  const read = {};
+  function readFonts() {
+    const big = [...document.querySelectorAll('h1,h2,[class*=title],[class*=heading]')].find(e => e.offsetHeight > 0);
+    const raw = el => el && getComputedStyle(el).fontFamily.split(',')[0].replace(/["']/g, '').trim();
+    const bodyEl = [...document.querySelectorAll('p,li,span')].find(e => e.offsetHeight > 0 && (e.textContent || '').trim().length > 30) || document.body;
+    read.fontsUsed = { display: raw(big) || raw(bodyEl), body: raw(bodyEl) };
+    if (!read.origFonts && !fonts) read.origFonts = read.fontsUsed;   // what the site chose, before any remix
+    return read.origFonts || read.fontsUsed;
+  }
+  function readPalette() {
+    const tally = new Map(), add = (c, w, role) => {
+      if (!c || c.a < 0.35) return; const k = S.hex(c.rgb.map(v => Math.round(v / 8) * 8));
+      const t = tally.get(k) || { rgb: c.rgb, w: 0, roles: {} }; t.w += w; t.roles[role] = (t.roles[role] || 0) + w; tally.set(k, t);
+    };
+    const vw = innerWidth, vh = innerHeight * 3;
+    let n = 0;
+    for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+      if (++n > 4000) break;
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height || r.top > vh || r.bottom < 0) continue;
+      const cs = getComputedStyle(el), area = Math.min(r.width, vw) * Math.min(r.height, vh) / (vw * 100);
+      add(S.parse(cs.backgroundColor), area, 'bg');
+      if (el.childNodes.length && [...el.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())) add(S.parse(cs.color), 2 + el.textContent.length / 40, 'text');
+      if (parseFloat(cs.borderTopWidth) > 0) add(S.parse(cs.borderTopColor), 1, 'line');
+    }
+    add(S.parse(getComputedStyle(document.body || document.documentElement).backgroundColor) || { rgb: [255, 255, 255], a: 1 }, 50, 'bg');
+    const pal = [...tally.values()].sort((a, b) => b.w - a.w).slice(0, 8)
+      .map(t => ({ rgb: t.rgb, hex: S.hex(t.rgb), w: +t.w.toFixed(2), role: Object.entries(t.roles).sort((a, b) => b[1] - a[1])[0][0] }));
+    return pal;
+  }
+  function readMotion() {
+    const m = { libs: {}, css: { animations: [], transitions: 0, hoverMoves: 0, scrollTimeline: 0 }, webgl: [], observers: seen.observers };
+    const g = window.gsap;
+    if (g && g.globalTimeline) {
+      const kids = g.globalTimeline.getChildren(true, true, false), props = {}, eases = {};
+      for (const t of kids) {
+        for (const k in t.vars || {}) if (!/^(on[A-Z]|ease|duration|delay|stagger|repeat|yoyo|scrollTrigger|overwrite|immediateRender|paused|id|data|callbackScope|lazy|inherit|runBackwards|startAt|keyframes|clearProps)/.test(k)) props[k] = (props[k] || 0) + 1;
+        const e = t.vars && t.vars.ease; if (typeof e === 'string') eases[e] = (eases[e] || 0) + 1;
+      }
+      const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+      m.gsap = { version: g.version || '', tweens: kids.length, props: top(props), eases: top(eases) };
+    }
+    const ST = window.ScrollTrigger || (g && g.core && g.core.globals && g.core.globals().ScrollTrigger);
+    if (ST && ST.getAll) { const all = ST.getAll(); m.scrollTriggers = { n: all.length, scrub: all.filter(s => s.vars && s.vars.scrub).length, pin: all.filter(s => s.vars && s.vars.pin).length }; }
+    const html = document.documentElement;
+    m.smooth = window.lenis || window.Lenis || html.classList.contains('lenis') ? 'Lenis' : window.LocomotiveScroll || html.classList.contains('has-scroll-smooth') ? 'Locomotive' : '';
+    // CSS: running animations, what each @keyframes moves, and transitions in the rules
+    const kf = {};
+    for (const sh of document.styleSheets) {
+      let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+      const walk = list => { for (const r of list) {
+        if (r.type === 7 && r.cssRules) { const p = new Set(); for (const k of r.cssRules) for (let i = 0; i < k.style.length; i++) p.add(k.style[i]); kf[r.name] = [...p].slice(0, 4); }
+        else if (r.style) {
+          if (r.style.transitionProperty || r.style.transition) m.css.transitions++;
+          if (/:hover/.test(r.selectorText || '') && (r.style.transform || r.style.translate || r.style.scale)) m.css.hoverMoves++;
+          if (/scroll|view|--/.test(r.style.getPropertyValue('animation-timeline'))) m.css.scrollTimeline++;
+        }
+        if (r.cssRules && r.type !== 7) walk(r.cssRules);
+      } };
+      walk(rules);
+    }
+    const names = {};
+    for (const a of document.getAnimations ? document.getAnimations() : []) {
+      const name = a.animationName || (a.transitionProperty ? 'transition:' + a.transitionProperty : a.id || 'script');
+      if (/^transition:/.test(name)) continue;
+      const d = a.effect && a.effect.getTiming ? a.effect.getTiming().duration : 0;
+      names[name] = names[name] || { name, props: kf[name] || (a.effect && a.effect.getKeyframes ? [...new Set(a.effect.getKeyframes().flatMap(k => Object.keys(k).filter(x => !/^(offset|easing|composite|computedOffset)$/.test(x))))].slice(0, 4) : []), dur: typeof d === 'number' ? (d / 1000).toFixed(2).replace(/\.?0+$/, '') + 's' : String(d), n: 0 };
+      names[name].n++;
+    }
+    m.css.animations = Object.values(names).sort((a, b) => b.n - a.n);
+    m.webgl = seen.webgl.map(c => ({ w: c.width, h: c.height }));
+    const L = m.libs;
+    L.three = (window.THREE && window.THREE.REVISION) || window.__THREE__ || '';
+    L.Swiper = !!window.Swiper || !!document.querySelector('.swiper'); L.Splide = !!document.querySelector('.splide');
+    L.Lottie = !!(window.lottie || window.bodymovin || document.querySelector('lottie-player,dotlottie-player'));
+    L.Rive = !!window.rive; L.PixiJS = !!window.PIXI; L.Barba = !!window.barba; L.Swup = !!window.swup;
+    L['Webflow interactions'] = !!(window.Webflow && document.querySelector('[data-w-id]'));
+    L.Framer = !!document.querySelector('[data-framer-name],[data-framer-component-type]');
+    L.Spline = !!document.querySelector('spline-viewer,canvas[data-engine*=spline]');
+    L.SplitText = !!(window.SplitText || document.querySelector('.split-line,.char,[data-split]'));
+    return m;
+  }
+  function readWords() {
+    const out = [], have = new Set();
+    for (const el of document.querySelectorAll('h1,h2,h3,[class*=title],[class*=heading],a[class*=button],button,a[class*=btn],p')) {
+      if (out.length >= 14 || !el.offsetHeight || el.closest('nav,footer,[data-rk],[class*=cookie],[id*=cookie],[class*=consent],[id*=consent],[aria-modal]')) continue;
+      const t = (el.__rkWords || el.textContent || '').replace(/\s+/g, ' ').trim();   // a swapped heading is listed by its own words
+      if (!t || t.length > 160 || have.has(t)) continue;
+      have.add(t); out.push({ t, tag: el.tagName.toLowerCase(), size: parseFloat(getComputedStyle(el).fontSize) });
+    }
+    return out.sort((a, b) => b.size - a.size);
+  }
+  function report() {
+    try {
+      readFonts();
+      if (!read.origPal) read.origPal = recipe ? null : readPalette();   // the palette as built: variations come from it
+      say({ info: { title: document.title, url: window.__siteSaver ? window.__siteSaver.page : '', pal: read.origPal || readPalette(), fonts: read.origFonts || read.fontsUsed,
+        motion: readMotion(), words: readWords(), height: document.documentElement.scrollHeight, missed: window.__siteSaver ? window.__siteSaver.missed.length : 0 } });
+    } catch (e) { say({ error: String(e && e.message || e) }); }
+  }
+
+  /* ---------- talking to sample.js ---------- */
+  // only animations that run on time: scroll-driven ones follow the scroll (and changing their rate can crash Chrome)
+  const timed = () => (document.getAnimations ? document.getAnimations() : []).filter(a => !a.timeline || a.timeline === document.timeline);
+  function setSpeed(s) {
+    clock.set(s);
+    for (const a of timed()) if (a.playbackRate !== s) try { a.playbackRate = s; } catch (e) {}
+  }
+  let speedNow = cfg.speed || 1;
+  // CSS animations started later get the speed too
+  setInterval(() => { if (speedNow !== 1) for (const a of timed()) if (a.playbackRate !== speedNow) try { a.playbackRate = speedNow; } catch (e) {} }, 700);
+  addEventListener('message', e => {
+    const d = e.data; if (e.source !== parent || !d || !d.rkSampleDo) return;
+    if (d.rkSampleDo === 'read') report();
+    if (d.rkSampleDo === 'look') {
+      recipe = d.recipe || null;
+      if (JSON.stringify(d.font || null) !== JSON.stringify(fonts)) setFonts(d.font || null);
+      paint();
+    }
+    if (d.rkSampleDo === 'speed') { speedNow = +d.speed || 1; setSpeed(speedNow); }
+    if (d.rkSampleDo === 'scroll') scrollTo({ top: d.y || 0 });
+  });
+  // new stylesheets (a site that loads CSS later) get the current look
+  let later = 0;
+  new MutationObserver(ms => { if ((recipe || fonts) && !later && ms.some(m => [...m.addedNodes].some(n => n.tagName === 'STYLE' || n.tagName === 'LINK'))) later = setTimeout(() => { later = 0; paint(); }, 120); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+  addEventListener('load', () => {
+    if (cfg.recipe || cfg.font) { recipe = cfg.recipe || null; if (cfg.font) setFonts(cfg.font); paint(); }
+    if (speedNow !== 1) setSpeed(speedNow);
+    setTimeout(report, 1800);
+  });
+  say({ hello: true });
+})();
+
+if (typeof module !== 'undefined') module.exports = RkSample;
+

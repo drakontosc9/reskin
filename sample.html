@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sample a site · Reskin demo</title>
+<meta name="description" content="Drop in a site saved with Site Saver. Reskin plays it with its own motion, reads what moves, and remixes that same site.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="extension/icon.png">
+<style>
+  :root{color-scheme:dark;--bg:#151413;--panel:#1e1c1a;--ink:#f1ece4;--soft:#bdb4a8;--line:#3a3631;--go:#ff6a45}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;grid-template-rows:auto 1fr}
+  a{color:inherit}
+  button,input{font:inherit;color:inherit}
+  :focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .sm-bar{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;padding:12px clamp(16px,3vw,28px);border-bottom:1px solid var(--line)}
+  .sm-name{display:flex;align-items:center;gap:8px;font-weight:650;white-space:nowrap;text-decoration:none}
+  .sm-name i{width:18px;height:18px;border-radius:50%;background:conic-gradient(#ff5b37,#ffc93c,#3ccf91,#3c8cff,#a45bff,#ff5b37)}
+  .sm-name em{font-style:normal;color:var(--soft);font-weight:500}
+  .sm-say{flex:1 1 320px;margin:0;color:var(--soft)}
+  .btn{display:inline-grid;place-items:center;min-height:40px;border:1px solid #6b645b;border-radius:10px;background:none;padding:8px 14px;font-weight:600;font-size:14px;text-decoration:none;cursor:pointer}
+  .btn:hover{border-color:var(--ink)}
+  .btn.go{background:var(--go);border-color:var(--go);color:#151413}
+  .btn[aria-pressed=true]{background:var(--ink);color:#151413;border-color:var(--ink)}
+  .sm-file{position:relative;overflow:hidden}
+  .sm-file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+  .sm-file:has(input:focus-visible){outline:2px solid #fff;outline-offset:2px}
+
+  /* before a file: what this is */
+  .sm-intro{display:grid;place-items:center;padding:clamp(24px,6vw,80px) 20px}
+  .sm-intro>div{max-width:640px}
+  .sm-intro h1{font-size:clamp(34px,5vw,56px);line-height:1;letter-spacing:-.035em;margin:0 0 18px}
+  .sm-intro p{color:var(--soft);margin:0 0 14px;font-size:17px}
+  .sm-intro ol{color:var(--soft);padding-left:1.2em;margin:0 0 26px}
+  .sm-intro li{margin:6px 0}.sm-intro b{color:var(--ink)}
+  .sm-drop{display:grid;place-items:center;gap:10px;padding:34px;border:2px dashed #5b554e;border-radius:16px;text-align:center}
+  .sm-drag .sm-drop{border-color:var(--go);background:rgba(255,106,69,.08)}
+  .sm-open .sm-intro{display:none}
+  body:not(.sm-open) .sm-work{display:none}
+
+  /* with a file: the sample beside its controls */
+  .sm-work{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
+  .sm-stage{display:flex;justify-content:center;align-items:flex-start;gap:16px;padding:20px;min-width:0;min-height:0;overflow:hidden}
+  .sm-frame{margin:0;position:relative;flex:none}
+  .sm-frame iframe{display:block;border:0;border-radius:6px;background:#fff;transform-origin:0 0;box-shadow:0 20px 60px -30px #000}
+  .sm-frame figcaption{position:absolute;left:0;bottom:0;font-size:13px;color:var(--soft);height:22px}
+  .sm-panel{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:18px 18px 40px}
+  .sm-panel h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);margin:22px 0 10px;font-weight:650}
+  .sm-panel h2:first-of-type{margin-top:6px}
+  .sm-title{font-size:18px;font-weight:650;margin:0;overflow-wrap:anywhere;line-height:1.25}
+  .sm-url,.sm-fonts,.sm-note{margin:2px 0 0;color:var(--soft);font-size:13px}
+  .sm-looks{display:grid;gap:8px}
+  .sm-look{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:12px;align-items:center;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:none;cursor:pointer}
+  .sm-look:hover{border-color:#6b645b}
+  .sm-look[aria-checked=true]{border-color:var(--go);background:rgba(255,106,69,.08)}
+  .sm-look b{font-size:17px;font-weight:600;line-height:1.2}
+  .sm-look small{grid-column:2;color:var(--soft);font-size:12.5px;line-height:1.35}
+  .sm-sw{grid-row:1/3;display:grid;grid-template-columns:repeat(3,14px);gap:2px}
+  .sm-sw i{width:14px;height:14px;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+  .sm-speed,.sm-size{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:10px}
+  .sm-speed button,.sm-size button{flex:1;min-height:34px;border:0;border-radius:7px;background:none;font-size:13px;font-weight:600;cursor:pointer;color:var(--soft)}
+  .sm-speed [aria-checked=true],.sm-size [aria-checked=true]{background:var(--ink);color:#151413}
+  .sm-tools{display:flex;gap:8px;align-items:center;margin-top:10px}
+  .sm-moves{margin:0;display:grid;gap:8px}
+  .sm-moves dt{font-weight:650;font-size:13.5px}
+  .sm-moves dd{margin:0;color:var(--soft);font-size:13px;overflow-wrap:anywhere}
+  .sm-words{display:grid;gap:10px}
+  .sm-words label span{display:block;font-size:12.5px;color:var(--soft);margin-bottom:3px;overflow-wrap:anywhere}
+  .sm-words input{width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+  .sm-missed{margin:18px 0 0;padding:10px 12px;border-radius:10px;background:#2b2620;color:#e9cfa0;font-size:13px}
+  .sm-mini{font-size:13px;min-height:34px;padding:6px 12px}
+  @media (max-width:900px){
+    body{grid-template-rows:auto auto}
+    .sm-work{grid-template-columns:1fr}
+    .sm-stage{height:62vh}
+    .sm-panel{border-left:0;border-top:1px solid var(--line)}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="sm-bar">
+  <a class="sm-name" href="./"><i aria-hidden="true"></i>Reskin <em>· Sample a site</em></a>
+  <p class="sm-say" role="status">Drop in a site saved with Site Saver.</p>
+  <label class="btn go sm-file">Open a sample<input id="smFile" type="file" accept=".html,.htm,text/html" aria-label="Open a Site Saver file"></label>
+</header>
+
+<section class="sm-intro">
+  <div>
+    <h1>Start from a site that moves the way you want.</h1>
+    <p>Sampling keeps everything: its layout, its scripts, its scroll and its animation. Reskin plays it as it is, reads what makes it move, then remixes that same site. It doesn’t reprint a template.</p>
+    <ol>
+      <li><b>Record it.</b> On the site, start Site Saver, scroll through it and open what you want kept, then save. You get one file that ends in “offline.html”.</li>
+      <li><b>Drop that file here.</b> It plays in a locked frame and stays in this tab: nothing is uploaded.</li>
+      <li><b>Remix it.</b> Pick a palette and type made from its own colours, change how fast it moves, put in your words.</li>
+    </ol>
+    <label class="sm-drop btn">Drop a Site Saver file here, or choose one<input type="file" accept=".html,.htm,text/html" aria-label="Choose a Site Saver file" hidden></label>
+  </div>
+</section>
+
+<main class="sm-work">
+  <div class="sm-stage" aria-label="The sample"></div>
+  <aside class="sm-panel" aria-label="Remix" hidden>
+    <p class="sm-title"></p>
+    <p class="sm-url"></p>
+    <p class="sm-fonts"></p>
+    <div class="sm-tools">
+      <div class="sm-size" role="radiogroup" aria-label="Width"><button type="button" role="radio" data-w="1440" aria-checked="true">Desktop</button><button type="button" role="radio" data-w="390" aria-checked="false">Phone</button></div>
+      <button type="button" class="btn sm-mini sm-compare" aria-pressed="false">Compare</button>
+    </div>
+
+    <h2 id="looksH">Variations of this sample</h2>
+    <div class="sm-looks" role="radiogroup" aria-labelledby="looksH"></div>
+
+    <h2 id="speedH">Motion</h2>
+    <div class="sm-speed" role="radiogroup" aria-labelledby="speedH"></div>
+
+    <h2>Your words</h2>
+    <div class="sm-words"></div>
+    <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="words">Put my words in</button></div>
+
+    <h2>What moves</h2>
+    <dl class="sm-moves"></dl>
+    <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="reread">Read it again</button></div>
+    <p class="sm-missed" hidden></p>
+  </aside>
+</main>
+
+<script src="sample-agent.js"></script>
+<script src="sample.js"></script>
+</body>
+</html>

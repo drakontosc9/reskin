@@ -27,6 +27,7 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 |---|---|
 | `index.html` | the page and its styles |
 | `demo.html`, `demo.js`, `demo-inner.html` | a made-up shop to try the extension's picker on (`part.js`); nothing is saved |
+| `sample.html`, `sample.js`, `sample-agent.js` | demo only: Sample a site. Drop in a Site Saver file (a whole site, its own scripts included); it plays with its real motion, and `sample-agent.js` (put inside it) reads what moves and remixes that same site: palette, type, speed, words |
 | `extension.html`, `reskin-extension.zip` | the extension's download page, and the download |
 | `ideas.html` | Great ideas (linked in the footer): sites to get UI from, and how to bring it in |
 | `info.css` | the styles `extension.html` and `ideas.html` share |
