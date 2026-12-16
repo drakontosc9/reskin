@@ -86,6 +86,13 @@
       <li><div><b>Point at the component</b><p>It gets an orange outline. Press <kbd>↑</kbd> for the bigger part around it and <kbd>↓</kbd> to go back. <kbd>Esc</kbd> cancels.</p></div></li>
       <li><div><b>Click it</b><p>It’s saved to your Library under <strong>My kit</strong>. If Reskin is already open in another tab, it shows up there straight away.</p></div></li>
     </ol>
+    <h2 id="edit">Edit a page</h2>
+    <ol>
+      <li><div><b>Click the Reskin button, then “Edit this page instead”</b><p>Or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> on the page. Reskin’s editor opens along one side.</p></div></li>
+      <li><div><b>Click any words, picture or shape</b><p>Type over words on the page. In <strong>Design</strong>, change the font, size, line height, letter spacing, colours, size and corners. In <strong>Animate</strong>, make it move, scale, fade, rotate or blur, pick an easing like Bounce or Overshoot, and drag it along the timeline.</p></div></li>
+      <li><div><b>Retime what’s already there</b><p>Change the page’s Brand colours, slow down or speed up its own CSS animations, hold all motion while you work, and save any element as a PNG or SVG.</p></div></li>
+    </ol>
+    <p>Your edits stay in this browser and come back the next time you open the editor on that page. The site itself doesn’t change, and nothing is sent anywhere.</p>
   </section>
 
   <section class="row" aria-labelledby="know">
@@ -93,7 +100,7 @@
     <ul>
       <li><b>What gets saved</b><p>The component’s HTML and the styles that reach it, so hover effects and CSS animations come along. The site’s JavaScript doesn’t, so a menu or slider that needs it will look right but won’t move. Pictures, and some fonts and stylesheets, still load from the original site. Parts inside a web component with its own hidden page (shadow DOM) can’t be copied.</p></li>
       <li><b>A page inside a page</b><p>Some sites show another page in a frame, like a live preview. Click it to pick inside it. If it’s another site, a new tab asks you to choose <strong>Allow</strong>, and then your browser asks about that one site. Frames without a secure web address, or that have moved to another site, can’t be read.</p></li>
-      <li><b>What it can see</b><p>It can read a page only after you click its button there. It can read another site in a frame only if you allow that site, and it gives the access back once the picker has started. The picker itself stays in that frame until the page is closed or reloaded. On Reskin’s own site, it also reads who’s signed in. Your browser may describe that as access to <code>drakontosc9.github.io</code>. What you save, including the name of the site it came from, goes to your Reskin account and nowhere else. Hidden form values and passwords are left out, but any other words and pictures in the part are kept.</p></li>
+      <li><b>What it can see</b><p>It can read a page only after you click its button there (or press its shortcut). It can read another site in a frame only if you allow that site, and it gives the access back once the picker has started. The picker itself stays in that frame until the page is closed or reloaded. On Reskin’s own site, it also reads who’s signed in. Your browser may describe that as access to <code>drakontosc9.github.io</code>. What you save, including the name of the site it came from, goes to your Reskin account and nowhere else. Hidden form values and passwords are left out, but any other words and pictures in the part are kept.</p></li>
       <li><b>If a Reskin tab opens and closes by itself</b><p>Your sign-in has to be renewed about once an hour. If Reskin isn’t open, the extension opens it in the background for a moment to do that.</p></li>
       <li><b>If nothing happens, or you see a “!”</b><p>Browsers don’t let extensions read their own pages (like settings and new tabs) or their extension stores. Try it on an ordinary site.</p></li>
       <li><b>Updating it</b><p>In Firefox, download it again and load the new file. In Chrome, Edge or Brave, download it again and replace the files in your <code>reskin-extension</code> folder. Then press the reload arrow on Reskin’s card on the extensions page.</p></li>

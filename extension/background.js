@@ -23,6 +23,30 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m.frame && sender.tab) { openFrame(sender.tab, m.frame).then(reply, () => reply(null)); return true; }
   if (m.allowed && (sender.url || '').startsWith(chrome.runtime.getURL('allow.html'))) { allowed(m.tabId, m.allowed).then(reply, () => reply(null)); return true; }
   if (m.save) { save(m.save).then(reply, e => reply({ error: e.message })); return true; }   // answered later
+  if (m.edit && sender.tab && !sender.frameId) { edit(sender.tab).then(reply, () => reply(null)); return true; }
+});
+
+/* "Edit this page": Reskin's editing helper goes into the page itself (its scripts' world, so it can read and hold their
+   motion), with your kept edits for that page; then the panel goes on top. The shortcut works on any tab you're on. */
+async function edit(tab) {
+  const u = new URL(tab.url || 'about:blank'), page = u.origin + u.pathname, key = 'edit:' + page;
+  const kept = (await chrome.storage.local.get(key))[key] || {};
+  const swap = Array.isArray(kept.swaps) ? kept.swaps.filter(x => Array.isArray(x) && /^#[0-9a-f]{6}$/i.test(x[0]) && /^#[0-9a-f]{6}$/i.test(x[1])) : [];
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const cfg = { live: true, spots: Array.isArray(kept.spots) ? kept.spots : [], cssAnims: kept.cssAnims && typeof kept.cssAnims === 'object' ? kept.cssAnims : {}, recipe: swap.length ? { swap: swap.map(([a, b]) => [rgb(a), rgb(b)]) } : null };
+  const target = { tabId: tab.id };
+  await chrome.scripting.executeScript({ target, world: 'MAIN', args: [cfg], func: c => { if (!window.__rkSample) window.__rkSampleCfg = c; } });
+  await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['motionkit.js', 'grabkit.js', 'sample-agent.js'] });
+  await chrome.scripting.executeScript({ target, files: ['edit-host.js'] });
+  return { ok: true };
+}
+chrome.commands && chrome.commands.onCommand.addListener(async (cmd, tab) => {
+  if (cmd !== 'edit-page') return;
+  tab = tab || (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+  if (tab) edit(tab).catch(() => {
+    chrome.action.setBadgeText({ tabId: tab.id, text: '!' });
+    chrome.action.setTitle({ tabId: tab.id, title: 'The browser doesn’t let extensions change this page. Try another one.' });
+  });
 });
 
 // Starts the picker in every frame of a tab that shows this site, if they can be reached → whether there was one
