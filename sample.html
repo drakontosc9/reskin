@@ -134,7 +134,7 @@
   .sm-tl-row>button:focus-visible{outline:2px solid #fff}
   .sm-tl-row.on>button{color:var(--ink);font-weight:600}
   .sm-tl-track{position:relative;height:22px;border-radius:6px;background:rgba(255,255,255,.04)}
-  .sm-tl-bar{position:absolute;top:3px;bottom:3px;border-radius:5px;background:#8f6bff;cursor:grab;touch-action:none;min-width:6px}
+  .sm-tl-bar:focus-visible{outline:2px solid #fff;outline-offset:2px}.sm-tl-bar{position:absolute;top:3px;bottom:3px;border-radius:5px;background:#8f6bff;cursor:grab;touch-action:none;min-width:6px}
   .sm-tl-row.on .sm-tl-bar{background:#b39bff}
   .sm-tl-bar i{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:ew-resize}
   .sm-tl-range{width:100%;accent-color:#ff3d5a}
@@ -225,13 +225,13 @@
       </div>
       <label class="sm-sel-hide"><input type="checkbox" data-css="hide"> Hide it</label>
       <div class="sm-tools"><button type="button" class="btn sm-mini go" data-do="pic-replace" hidden>Replace picture</button><button type="button" class="btn sm-mini" data-do="sel-reset">Reset its style</button></div>
-      <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="grab-png">Save as PNG</button><button type="button" class="btn sm-mini" data-do="grab-svg" hidden>Save as SVG</button></div>
       </div>
       <div class="sm-pane" id="paneAnim" role="tabpanel" aria-labelledby="tabAnim" hidden>
         <div class="sm-anims"></div>
         <button type="button" class="btn sm-mini sm-add" data-do="anim-add">Add animation</button>
         <p class="sm-note">Your animations add to the sample’s own motion. They show on the timeline under the sample.</p>
       </div>
+      <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="grab-png">Save as PNG</button><button type="button" class="btn sm-mini" data-do="grab-svg" hidden>Save as SVG</button></div>
     </section>
     <datalist id="smFontList"></datalist>
 

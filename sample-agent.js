@@ -617,15 +617,16 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     for (const a of clean) {
       const kf = M.keyframes(a); if (!kf) continue;
       const x = el.animate(kf, { duration: a.dur * 1000, delay: a.delay * 1000, easing: M.easeCss(a.ease), iterations: a.repeat === 'once' ? 1 : Infinity,
-        direction: a.repeat === 'yoyo' ? 'alternate' : 'normal', fill: 'both', composite: /^(x|y|scale|rotate)$/.test(a.prop) ? 'add' : 'replace' });   // a move across and a move up both count
+        direction: a.repeat === 'yoyo' ? 'alternate' : 'normal', fill: 'both', composite: /^(x|y|rotate)$/.test(a.prop) ? 'add' : 'replace' });   // a move across and a move up both count
       if (x.persist) x.persist();   // kept when finished, even if another one animates the same property
       x.id = 'rk'; x.__rk = a; if (speedNow !== 1) x.playbackRate = speedNow;
       el.__rkAnims.push(x); mine.add(x);
     }
     const later = el.__rkAnims.filter(x => x.__rk.start !== 'load');
     for (const x of later) { x.pause(); x.currentTime = 0; }
+    if (paused) for (const x of el.__rkAnims) { x.pause(); if (!held.includes(x)) held.push(x); }
     if (!later.length) return;
-    const go = start => { for (const x of later) if (x.__rk.start === start) { x.currentTime = 0; x.play(); } };
+    const go = start => { for (const x of later) if (x.__rk.start === start) { x.currentTime = 0; if (paused) { if (!held.includes(x)) held.push(x); } else x.play(); } };
     const IO = seen.IO || window.IntersectionObserver;
     const io = IO ? new IO(es => { if (es.some(e => e.isIntersecting)) { go('view'); io.disconnect(); } }, { threshold: 0.15 }) : null;
     if (io && later.some(x => x.__rk.start === 'view')) io.observe(el);
@@ -836,19 +837,21 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   // only animations that run on time: scroll-driven ones follow the scroll (and changing their rate can crash Chrome)
   const timed = () => (document.getAnimations ? document.getAnimations() : []).filter(a => !a.timeline || a.timeline === document.timeline);
   function setSpeed(s) {
-    clock.set(s);
+    clock.set(paused ? 0 : s);   // held motion stays held when the speed changes
+    if (paused) return;
     for (const a of timed()) if (a.playbackRate !== s) try { a.playbackRate = s; } catch (e) {}
   }
   let speedNow = cfg.speed || 1;
   const kindOf = s => (s.css ? 'css' : s.anim ? 'anim' : s.text != null ? 'text' : s.pic ? 'pic' : '');
   /* the site's own CSS animations, retimed from the panel (name -> { dur seconds, easing }) */
-  const tweaks = new Map(Object.entries(cfg.cssAnims || {}).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [k, { dur: +v.dur, ease: M ? M.easeCss(v.ease) : '' }]));
+  const tweaks = new Map(Object.entries(cfg.cssAnims || {}).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [k, { dur: +v.dur, ease: M && v.ease ? M.easeCss(v.ease) : '' }]));
   function tweak() {
     if (!tweaks.size) return;
     for (const a of document.getAnimations ? document.getAnimations() : []) {
       const t = a.animationName && tweaks.get(a.animationName); if (!t || !a.effect || !a.effect.updateTiming) continue;
       const want = {}; if (t.dur >= 0.05 && t.dur <= 60) want.duration = t.dur * 1000; if (t.ease) want.easing = t.ease;
-      const now = a.effect.getTiming(); if ((want.duration == null || now.duration === want.duration) && (!want.easing || now.easing === want.easing)) continue;
+      const now = a.effect.getTiming(); if (!a.__rkOrig) a.__rkOrig = { duration: now.duration, easing: now.easing };
+      if ((want.duration == null || now.duration === want.duration) && (!want.easing || now.easing === want.easing)) continue;
       try { a.effect.updateTiming(want); } catch (e) {}
     }
   }
@@ -880,7 +883,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     if (d.rkSampleDo === 'layout') { if (Array.isArray(d.spots)) spots = d.spots; lay = d.layout; layout(d.layout); report(); }
     if (d.rkSampleDo === 'spot' && d.spot && d.spot.at) {   // a style or words for one element, from the panel
       const sp = d.spot, k = kindOf(sp); spots = spots.filter(x => !(same(x.at, sp.at) && kindOf(x) === k)).concat(k ? [sp] : []);
-      const el = at(sp.at); if (el) { if (sp.css) applyCss(el, sp.css); else if (sp.anim) { el.__rkAnimKey = JSON.stringify(sp.anim); applyAnims(el, sp.anim); if (d.play) for (const x of el.__rkAnims) { x.currentTime = 0; x.play(); } } else if (sp.text != null) { el.__rkWords = el.__rkWords || norm(el); el.textContent = sp.text; } }
+      const el = at(sp.at); if (el) { if (sp.css) applyCss(el, sp.css); else if (sp.anim) { el.__rkAnimKey = JSON.stringify(sp.anim); applyAnims(el, sp.anim); if (d.play && !paused) for (const x of el.__rkAnims) { x.currentTime = 0; x.play(); } } else if (sp.text != null) { el.__rkWords = el.__rkWords || norm(el); el.textContent = sp.text; } }
     }
     if (d.rkSampleDo === 'unspot' && d.at) {
       const el = at(d.at), anim = d.kind === 'anim'; spots = spots.filter(x => !((anim ? x.anim : x.css) && same(x.at, d.at)));
@@ -891,7 +894,12 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     if (d.rkSampleDo === 'anim-seek' && Number.isFinite(+d.t)) for (const x of allMine()) { x.pause(); x.currentTime = Math.max(0, +d.t); }
     if (d.rkSampleDo === 'select' && d.at) { const el = at(d.at); if (el) { el.scrollIntoView({ block: 'center' }); choose(el, el.hasAttribute('data-rk-pic') ? { key: picKey(el), at: addr(el) } : null); } }
     if (d.rkSampleDo === 'pause') pauseAll(!!d.on);
-    if (d.rkSampleDo === 'css-anim' && typeof d.name === 'string') { tweaks.set(d.name.slice(0, 120), { dur: +d.dur, ease: M ? M.easeCss(d.ease) : '' }); if (d.dur == null && d.ease == null) tweaks.delete(d.name); tweak(); }
+    if (d.rkSampleDo === 'css-anim' && typeof d.name === 'string') {
+      const name = d.name.slice(0, 120);
+      // "as built" for both: its own timing comes back
+      if (d.dur == null && !d.ease) { tweaks.delete(name); for (const a of document.getAnimations()) if (a.animationName === name && a.__rkOrig) try { a.effect.updateTiming(a.__rkOrig); } catch (e) {} }
+      else { tweaks.set(name, { dur: d.dur == null ? NaN : +d.dur, ease: M && d.ease ? M.easeCss(d.ease) : '' }); for (const a of document.getAnimations()) if (a.animationName === name && a.__rkOrig) try { a.effect.updateTiming(a.__rkOrig); } catch (e) {} tweak(); }
+    }
     if (d.rkSampleDo === 'grab' && d.at) {
       const el = at(d.at), G = typeof RkGrab !== 'undefined' ? RkGrab : null;
       if (!el || !G) say({ grabbed: { kind: d.kind, data: null } });

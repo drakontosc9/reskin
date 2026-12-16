@@ -67,7 +67,7 @@
   }
   function mount() {
     stage.replaceChildren();
-    const hold = q('[data-do=pause]'); if (hold) { hold.setAttribute('aria-pressed', 'false'); hold.textContent = 'Hold all motion'; }
+    const hold = q('[data-do=pause]'); if (hold) hold.setAttribute('aria-pressed', 'false');
     frames.length = 0;
     urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
     for (const role of compare ? ['original', 'main'] : ['main']) {
@@ -123,7 +123,7 @@
       const i = [...panel.querySelectorAll('[data-was]')].find(x => x.dataset.was === was); if (i && document.activeElement !== i) i.value = now === was ? '' : now;
     }
     if (d.picked && f.role === 'main') showPicked(d.picked);
-    if (d.grabbed && f.role === 'main') saveGrab(d.grabbed);
+    if (d.grabbed && f.role === 'main' && grabbing && d.grabbed.kind === grabbing) { grabbing = ''; saveGrab(d.grabbed); }   // only an answer to your own click
     if (d.link) say(`That link goes to ${d.link}. A sample stays on its one page.`);
   });
 
@@ -255,7 +255,7 @@
   function saveAnims(play) {
     if (!sel) return;
     spots = spots.filter(s => !(s.anim && same(s.at, sel.at)));
-    if (sel.anim.length) spots.push({ at: sel.at, anim: sel.anim, label: sel.label });
+    if (sel.anim.length) spots.push({ at: sel.at, anim: sel.anim.slice(), label: sel.label });
     frames.filter(f => f.role === 'main').forEach(f => send(f, sel.anim.length ? { rkSampleDo: 'spot', spot: { at: sel.at, anim: sel.anim }, play } : { rkSampleDo: 'unspot', at: sel.at, kind: 'anim' }));
     drawTimeline();
   }
@@ -311,7 +311,7 @@
     tlRows.innerHTML = list.flatMap((s, si) => s.anim.map((a, ai) => {
       const P = M.PROPS.find(x => x.id === a.prop), on = sel && same(sel.at, s.at);
       return `<div class="sm-tl-row ${on ? 'on' : ''}"><button type="button" data-spot="${si}">${esc(s.label || 'Element')} · ${esc(P.name)}</button>
-        <div class="sm-tl-track"><span class="sm-tl-bar" data-spot="${si}" data-a="${ai}" style="left:${a.delay / T * 100}%;width:${a.dur / T * 100}%" title="${a.delay}s – ${+(a.delay + a.dur).toFixed(2)}s · drag to move, drag its end to change how long"><i></i></span></div></div>`;
+        <div class="sm-tl-track"><span class="sm-tl-bar" tabindex="0" role="slider" aria-label="${esc(s.label || 'Element')} · ${esc(P.name)}: start time. Arrow keys move it, Shift with arrows changes how long" aria-valuemin="0" aria-valuemax="20" aria-valuenow="${a.delay}" aria-valuetext="starts at ${a.delay}s, lasts ${a.dur}s" data-spot="${si}" data-a="${ai}" style="left:${a.delay / T * 100}%;width:${a.dur / T * 100}%" title="${a.delay}s – ${+(a.delay + a.dur).toFixed(2)}s · drag to move, drag its end to change how long"><i></i></span></div></div>`;
     })).join('');
   }
   tlRows.addEventListener('click', e => {
@@ -338,14 +338,26 @@
     };
     bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
   });
+  tlRows.addEventListener('keydown', e => {
+    const bar = e.target.closest('.sm-tl-bar'); if (!bar || !/^Arrow(Left|Right)$/.test(e.key)) return;
+    const s = animSpots()[+bar.dataset.spot], ai = +bar.dataset.a; if (!s) return;
+    e.preventDefault(); const d = e.key === 'ArrowLeft' ? -0.05 : 0.05, a0 = s.anim[ai];
+    const n = M.cleanAnim(e.shiftKey ? { ...a0, dur: Math.max(0.05, a0.dur + d) } : { ...a0, delay: Math.max(0, a0.delay + d) }); if (!n) return;
+    s.anim[ai] = n; frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'spot', spot: { at: s.at, anim: s.anim } }));
+    if (sel && same(sel.at, s.at)) { sel.anim = s.anim.slice(); drawAnims(); }
+    const key = `[data-spot="${bar.dataset.spot}"][data-a="${ai}"]`; drawTimeline(); const again = tlRows.querySelector('.sm-tl-bar' + key); if (again) again.focus();
+  });
   q('.sm-tl-play').addEventListener('click', () => { range.value = 0; frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'anim-play' })); });
   range.addEventListener('input', () => frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'anim-seek', t: +range.value })));
 
   /* ---------- saving the selected element as a picture ---------- */
+  let grabbing = '';
+  // an SVG is kept as a picture: no scripts, event handlers or javascript: links
+  const tameSvg = t => t.replace(/<script[\s\S]*?<\/script\s*>/gi, '').replace(/<script[^>]*\/?>/gi, '').replace(/<foreignObject[\s\S]*?<\/foreignObject\s*>/gi, '').replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(href\s*=\s*["']?)\s*javascript:[^"'\s>]*/gi, '$1#');
   function saveGrab(g) {
     const ok = g && (g.kind === 'png' ? typeof g.data === 'string' && /^data:image\/png;base64,/.test(g.data) : typeof g.data === 'string' && /^\s*<svg[\s>]/.test(g.data));
     if (!ok) return say(g && g.kind === 'png' ? 'That one couldn’t be drawn as a picture (it uses pictures or fonts from another site).' : 'That isn’t an SVG.');
-    const a = document.createElement('a'), blob = g.kind === 'svg' ? new Blob([g.data], { type: 'image/svg+xml' }) : null;
+    const a = document.createElement('a'), blob = g.kind === 'svg' ? new Blob([tameSvg(g.data)], { type: 'image/svg+xml' }) : null;
     a.href = blob ? URL.createObjectURL(blob) : g.data; a.download = `${(sel && sel.label || 'element').replace(/[^\w -]+/g, '').trim() || 'element'}.${g.kind}`;
     document.body.append(a); a.click(); a.remove(); if (blob) setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     say(`Saved it as ${g.kind.toUpperCase()}.`);
@@ -355,7 +367,7 @@
     if (b.dataset.radius) { for (const x of selBox.querySelectorAll('[data-radius]')) x.setAttribute('aria-checked', x === b); styleSel('radius', b.dataset.radius === 'as-is' ? null : b.dataset.radius); }
     if (b.dataset.do === 'pic-replace') { picking = sel.pic; q('#smPic').click(); }
     if (b.dataset.align) { const on = b.getAttribute('aria-checked') !== 'true'; for (const x of selBox.querySelectorAll('[data-align]')) x.setAttribute('aria-checked', on && x === b); styleSel('align', on ? b.dataset.align : null); }
-    if (b.dataset.do === 'grab-png' || b.dataset.do === 'grab-svg') { say('Drawing it…'); frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'grab', at: sel.at, kind: b.dataset.do.slice(5) })); }
+    if (b.dataset.do === 'grab-png' || b.dataset.do === 'grab-svg') { say('Drawing it…'); grabbing = b.dataset.do.slice(5); setTimeout(() => { grabbing = ''; }, 15000); frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'grab', at: sel.at, kind: b.dataset.do.slice(5) })); }
     if (b.dataset.do === 'sel-reset') { sel.css = {}; styleSel('size', null); frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'select', at: sel.at })); say('Its own style is back.'); }
   });
   /* words drawn by code */
@@ -405,9 +417,10 @@
   }
   q('.sm-cssanims').addEventListener('change', e => {
     const row = e.target.closest('.sm-cssanim'); if (!row) return;
-    const name = row.dataset.name, dur = +row.querySelector('input').value, ease = row.querySelector('select').value;
-    const t = { dur: dur >= 0.05 && dur <= 60 ? dur : null, ease: ease || null };
-    cssAnims.set(name, t);
+    const name = row.dataset.name, raw = row.querySelector('input').value, dur = +raw, ease = row.querySelector('select').value;
+    const own = arr(info.motion.css.animations).find(a => a.name === name), ownDur = own ? parseFloat(own.dur) : NaN;
+    const t = { dur: raw !== '' && dur >= 0.05 && dur <= 60 && dur !== ownDur ? dur : null, ease: ease || null };
+    if (t.dur == null && !t.ease) cssAnims.delete(name); else cssAnims.set(name, t);
     frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'css-anim', name, dur: t.dur, ease: t.ease || '' }));
     say(`${name} now takes ${t.dur || 'its own'}${t.dur ? 's' : ' time'}${t.ease ? ', ' + M.EASES.find(x => x.id === t.ease).name.toLowerCase() : ''}.`);
   });
@@ -575,7 +588,7 @@
     }
     if (b.dataset.do === 'fill') fillWith(q('#smSite').value.trim());
     if (b.dataset.do === 'colors-reset') { swaps = new Map(); apply(); draw(); say('Your colour picks are cleared.'); }
-    if (b.dataset.do === 'pause') { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.textContent = on ? 'Play motion' : 'Hold all motion'; frames.forEach(f => send(f, { rkSampleDo: 'pause', on })); say(on ? 'Motion held. Edit, then press Play motion.' : 'Motion is running again.'); }
+    if (b.dataset.do === 'pause') { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); frames.forEach(f => send(f, { rkSampleDo: 'pause', on })); say(on ? 'Motion held. Edit, then press Hold all motion again to let it run.' : 'Motion is running again.'); }
     if (b.dataset.do === 'reread') { frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'read' })); say('Read again.'); }
   });
   panel.addEventListener('change', e => {
