@@ -2,12 +2,12 @@
    Run by background.js after it has loaded the editing helper into the page (sample-agent.js). Pressing
    "Edit this page" again while the panel is open closes it. */
 (() => {
-  const old = document.querySelector('iframe[data-rk-panel]');
+  const ticket = globalThis.__rkTicket; delete globalThis.__rkTicket;
+  const mine = chrome.runtime.getURL('edit.html'), old = [...document.querySelectorAll('iframe[data-rk-panel]')].find(f => f.src.startsWith(mine));
   if (old) { old.contentWindow.postMessage({ rkSample: true, close: true }, '*'); setTimeout(() => old.remove(), 60); return; }
-  const page = location.origin + location.pathname;
   const f = document.createElement('iframe');
   f.setAttribute('data-rk-panel', ''); f.setAttribute('data-rk', ''); f.title = 'Reskin editor';
-  f.src = chrome.runtime.getURL('edit.html') + '?page=' + encodeURIComponent(page);
+  f.src = mine + '?t=' + encodeURIComponent(ticket || '');
   let left = false;
   const place = () => { f.style.cssText = `all:initial!important;position:fixed!important;top:0!important;${left ? 'left' : 'right'}:0!important;width:360px!important;height:100vh!important;border:0!important;z-index:2147483647!important;box-shadow:0 0 40px rgba(0,0,0,.35)!important;background:#1e1c1a!important;color-scheme:dark!important`; };
   place();

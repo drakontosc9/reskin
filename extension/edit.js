@@ -5,7 +5,9 @@
    Your edits are kept in this browser for that page (chrome.storage.local) and put back when you open the editor again. */
 (() => {
   const q = s => document.querySelector(s), M = RkMotion;
-  const page = new URLSearchParams(location.search).get('page') || '', KEY = 'edit:' + page;
+  // which page this is comes from background.js (the tab's own address), by a ticket only this panel was given
+  const ticket = new URLSearchParams(location.search).get('t') || '';
+  let KEY = '';
   const say = t => { q('.ed-say').textContent = t; };
   const send = msg => parent.postMessage(Object.assign({ rkSampleDo: true }, msg), '*');
   const str = (v, n = 300) => String(v == null ? '' : v).slice(0, n), arr = v => (Array.isArray(v) ? v : []);
@@ -21,6 +23,7 @@
   /* ---------- kept edits ---------- */
   let saveT = 0;
   function keep() {
+    if (!KEY) return;
     clearTimeout(saveT);
     saveT = setTimeout(() => chrome.storage.local.set({ [KEY]: { spots, cssAnims: Object.fromEntries(cssAnims), swaps: [...swaps], at: Date.now() } }).catch(() => say('Your edits couldn’t be kept: the browser’s storage for extensions is full.')), 300);
   }
@@ -38,7 +41,7 @@
       keep();
     }
     if (d.close) send({ rkSampleDo: 'edit', on: false });   // the extension's button was pressed again: the page goes back to normal clicks
-    if (d.grabbed && grabbing && d.grabbed.kind === grabbing) { grabbing = ''; saveGrab(d.grabbed); }   // only an answer to your own click
+    if (d.grabbed && grabbing) { const k = grabbing; grabbing = ''; if (d.grabbed.kind === k) saveGrab(d.grabbed); }   // only an answer to your own click
   });
   function clean(i) {
     const m = i.motion && typeof i.motion === 'object' ? i.motion : {}, c = m.css && typeof m.css === 'object' ? m.css : {};
@@ -305,11 +308,12 @@
   range.addEventListener('input', () => send({ rkSampleDo: 'anim-seek', t: +range.value }));
 
   /* ---------- saving the selected element as a picture ---------- */
-  const tameSvg = t => t.replace(/<script[\s\S]*?<\/script\s*>/gi, '').replace(/<script[^>]*\/?>/gi, '').replace(/<foreignObject[\s\S]*?<\/foreignObject\s*>/gi, '').replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(href\s*=\s*["']?)\s*javascript:[^"'\s>]*/gi, '$1#');
+  // an SVG that could run anything (scripts, event handlers, embedded pages, javascript: links) isn't saved at all
+  const risky = t => /<script|<foreignObject|<iframe|<embed|<object|<handler|javascript:|data:text\/html|[\s\/"']on[a-z]+\s*=/i.test(t);
   function saveGrab(g) {
-    const ok = g.kind === 'png' ? typeof g.data === 'string' && /^data:image\/png;base64,/.test(g.data) : typeof g.data === 'string' && /^\s*<svg[\s>]/.test(g.data);
-    if (!ok) return say(g.kind === 'png' ? 'That one couldn’t be drawn as a picture (it uses pictures or fonts from another site).' : 'That isn’t an SVG.');
-    const a = document.createElement('a'), blob = g.kind === 'svg' ? new Blob([tameSvg(g.data)], { type: 'image/svg+xml' }) : null;
+    const ok = g.kind === 'png' ? typeof g.data === 'string' && /^data:image\/png;base64,/.test(g.data) : typeof g.data === 'string' && /^\s*<svg[\s>]/.test(g.data) && !risky(g.data);
+    if (!ok) return say(g.kind === 'png' ? 'That one couldn’t be drawn as a picture (it uses pictures or fonts from another site).' : 'That SVG wasn’t saved: it isn’t one, or it carries scripts.');
+    const a = document.createElement('a'), blob = g.kind === 'svg' ? new Blob([g.data], { type: 'image/svg+xml' }) : null;
     a.href = blob ? URL.createObjectURL(blob) : g.data; a.download = `${(sel && sel.label || 'element').replace(/[^\w -]+/g, '').trim() || 'element'}.${g.kind}`;
     document.body.append(a); a.click(); a.remove(); if (blob) setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     say(`Saved it as ${g.kind.toUpperCase()}.`);
@@ -326,14 +330,20 @@
       for (const s of spots) if (s.css) send({ rkSampleDo: 'unspot', at: s.at }); else if (s.anim) send({ rkSampleDo: 'unspot', at: s.at, kind: 'anim' });
       for (const name of cssAnims.keys()) send({ rkSampleDo: 'css-anim', name, dur: null, ease: '' });
       const words = spots.some(s => s.text != null || s.pic);
-      spots = []; cssAnims = new Map(); swaps = new Map(); look(); chrome.storage.local.remove(KEY);
+      spots = []; cssAnims = new Map(); swaps = new Map(); look(); if (KEY) chrome.storage.local.remove(KEY);
       sel = null; selBox.hidden = true; drawTimeline(); draw();
       say(words ? 'Cleared. Reload the page to get its own words and pictures back.' : 'Cleared: the page is as built.');
     }
   });
 
   /* ---------- start: your kept edits are already on the page (background.js passed them in) ---------- */
-  chrome.storage.local.get(KEY).then(r => {
+  chrome.storage.session.get('panel:' + ticket).then(t => {
+    const p = ticket && t['panel:' + ticket];
+    if (!p || typeof p.page !== 'string') { say('Open the editor from the Reskin button on the page you want to edit.'); throw new Error('no ticket'); }
+    KEY = 'edit:' + p.page;
+    chrome.storage.session.remove('panel:' + ticket);   // used once
+    return chrome.storage.local.get(KEY);
+  }).then(r => {
     const k = r[KEY] || {};
     spots = arr(k.spots).map(x => ({ at: place(x && x.at), text: x && typeof x.text === 'string' ? str(x.text, 600) : undefined, pic: x && typeof x.pic === 'string' && /^data:image\//.test(x.pic) ? x.pic : undefined,
       css: x && x.css && typeof x.css === 'object' ? x.css : undefined, anim: x && Array.isArray(x.anim) ? x.anim.map(M.cleanAnim).filter(Boolean).slice(0, 8) : undefined, label: x && typeof x.label === 'string' ? str(x.label, 40) : undefined }))
@@ -341,6 +351,14 @@
     cssAnims = new Map(Object.entries(k.cssAnims && typeof k.cssAnims === 'object' ? k.cssAnims : {}).slice(0, 40).map(([n, v]) => [str(n, 120), { dur: +(v && v.dur) >= 0.05 && +v.dur <= 60 ? +v.dur : null, ease: v && M.EASES.some(e => e.id === v.ease) ? v.ease : null }]));
     swaps = new Map(arr(k.swaps).filter(x => Array.isArray(x) && HEXRE.test(x[0]) && HEXRE.test(x[1])));
     drawTimeline();
+    // the helper may have been on this page since an earlier visit (or another address, after the site changed pages): it gets them again
+    for (const s of spots) {
+      if (s.pic) send({ rkSampleDo: 'pic', at: s.at, to: s.pic });
+      else send({ rkSampleDo: 'spot', spot: s.css ? { at: s.at, css: s.css } : s.anim ? { at: s.at, anim: s.anim } : { at: s.at, text: s.text } });
+    }
+    for (const [name, t] of cssAnims) send({ rkSampleDo: 'css-anim', name, dur: t.dur, ease: t.ease || '' });
+    if (swaps.size) look();
     if (spots.length || swaps.size) say('Your edits on this page are back. Click anything to keep going.');
-  }).finally(() => { send({ rkSampleDo: 'edit', on: true }); send({ rkSampleDo: 'read' }); });
+    send({ rkSampleDo: 'edit', on: true }); send({ rkSampleDo: 'read' });
+  }).catch(() => {});
 })();

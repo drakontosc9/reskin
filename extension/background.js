@@ -31,12 +31,17 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 async function edit(tab) {
   const u = new URL(tab.url || 'about:blank'), page = u.origin + u.pathname, key = 'edit:' + page;
   const kept = (await chrome.storage.local.get(key))[key] || {};
+  // the panel learns which page it's on from here (the tab's address), never from the page: a ticket only this panel gets
+  const ticket = crypto.randomUUID();
+  await chrome.storage.session.set({ ['panel:' + ticket]: { page, tabId: tab.id, at: Date.now() } });
   const swap = Array.isArray(kept.swaps) ? kept.swaps.filter(x => Array.isArray(x) && /^#[0-9a-f]{6}$/i.test(x[0]) && /^#[0-9a-f]{6}$/i.test(x[1])) : [];
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const cfg = { live: true, spots: Array.isArray(kept.spots) ? kept.spots : [], cssAnims: kept.cssAnims && typeof kept.cssAnims === 'object' ? kept.cssAnims : {}, recipe: swap.length ? { swap: swap.map(([a, b]) => [rgb(a), rgb(b)]) } : null };
+  const cfg = { live: true, panel: chrome.runtime.getURL('edit.html'), spots: Array.isArray(kept.spots) ? kept.spots.filter(s => s && typeof s === 'object' && s.at).slice(0, 400) : [], cssAnims: kept.cssAnims && typeof kept.cssAnims === 'object' ? kept.cssAnims : {}, recipe: swap.length ? { swap: swap.map(([a, b]) => [rgb(a), rgb(b)]) } : null };
   const target = { tabId: tab.id };
-  await chrome.scripting.executeScript({ target, world: 'MAIN', args: [cfg], func: c => { if (!window.__rkSample) window.__rkSampleCfg = c; } });
-  await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['motionkit.js', 'grabkit.js', 'sample-agent.js'] });
+  // the helper goes in once per page load (its files declare globals); after that the panel sends it your edits itself
+  const [{ result: there } = {}] = await chrome.scripting.executeScript({ target, world: 'MAIN', args: [cfg], func: c => { if (window.__rkSample) return true; window.__rkSampleCfg = c; return false; } });
+  if (!there) await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['motionkit.js', 'grabkit.js', 'sample-agent.js'] });
+  await chrome.scripting.executeScript({ target, args: [ticket], func: t => { globalThis.__rkTicket = t; } });
   await chrome.scripting.executeScript({ target, files: ['edit-host.js'] });
   return { ok: true };
 }

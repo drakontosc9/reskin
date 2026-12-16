@@ -157,7 +157,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   const cfg = window.__rkSampleCfg, S = RkSample;
   /* who it talks to: in a sample, the page around its frame (sample.js); on a live site (the extension's "Edit this page"),
      the editor panel the extension put on the page, in its own frame */
-  const peer = () => { if (!cfg.live) return parent; const f = document.querySelector('iframe[data-rk-panel]'); return f && f.contentWindow; };
+  const peer = () => { if (!cfg.live) return parent; const f = [...document.querySelectorAll('iframe[data-rk-panel]')].find(x => typeof cfg.panel === 'string' && x.src.startsWith(cfg.panel)); return f && f.contentWindow; };
   const say = msg => { const p = peer(); if (p) p.postMessage(Object.assign({ rkSample: true }, msg), '*'); };
   window.__rkSample = true;
 
@@ -462,7 +462,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
       editStyle = document.createElement('style'); editStyle.setAttribute('data-rk', '');
       if (cfg.live && window.CSSStyleSheet && 'replaceSync' in CSSStyleSheet.prototype) {   // a live site's CSP may refuse a <style>: a constructed sheet always applies
         const sheet = new CSSStyleSheet(); editStyle.__sheet = sheet;
-        new MutationObserver((_, o) => { if (!editStyle || editStyle.__sheet !== sheet) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(x => x !== sheet); o.disconnect(); } }).observe(document.head, { childList: true });
+        new MutationObserver((_, o) => { if (!editStyle || editStyle.__sheet !== sheet) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(x => x !== sheet); o.disconnect(); } }).observe(document.head || document.documentElement, { childList: true });
         queueMicrotask(() => { if (editStyle && editStyle.__sheet === sheet) { sheet.replaceSync(editStyle.textContent); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; } });
       }
       editStyle.textContent = '[data-rk-editable]:hover{outline:2px dashed #ff6a45!important;outline-offset:3px!important;cursor:text!important}[contenteditable=true][data-rk-editable]{outline:2px solid #ff6a45!important;outline-offset:3px!important;-webkit-user-select:text!important;user-select:text!important;pointer-events:auto!important}'
