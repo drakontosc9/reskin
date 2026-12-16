@@ -110,7 +110,9 @@
     if (d.info && f.role === 'main') {   // it's the sample talking: nothing it says is trusted to be well formed
       const first = !info; info = clean(d.info);
       if (first) { looks = S.variations(info); if (savedLook) looks.splice(1, 0, savedLook); }
+      const a = document.activeElement, mark = a && a.closest && a.closest('.sm-secs') ? [...a.attributes].filter(x => /^data-/.test(x.name)).map(x => `[${x.name}="${CSS.escape(x.value)}"]`).join('') : '';
       try { draw(); } catch (err) { say('Part of what the sample said couldn’t be shown.'); }
+      const back = mark && panel.querySelector('.sm-secs ' + mark); if (back && !back.disabled && document.activeElement !== back) back.focus();   // the list is drawn again: keep the key where it was
     }
     if (d.error) say('The sample couldn’t be read: ' + d.error);
     if (d.filled && f.role === 'main') filled(d.filled);
@@ -574,7 +576,8 @@
       lay = { order: fullOrder().filter(y => y !== x.key).map(re), hidden: lay.hidden.filter(y => y !== x.key).map(re), copies: lay.copies.filter((y, j) => j !== k) };
       spots = spots.filter(s => s.at.copy !== k).map(s => (s.at.copy != null && s.at.copy > k ? { ...s, at: { ...s.at, copy: s.at.copy - 1 } } : s));
       info.sections = info.sections.filter(y => y !== x).map((y, n) => ({ ...y, i: n, key: re(y.key) }));
-      setLayout(); say('That copy is gone.');
+      if (sel && sel.at.copy === k) { sel = null; selBox.hidden = true; } else if (sel && sel.at.copy > k) sel = { ...sel, at: { ...sel.at, copy: sel.at.copy - 1 } };   // the pick follows its copy
+      setLayout(); drawTimeline(); say('That copy is gone.');
     }
     if (b.dataset.do === 'download') download();
     if (b.dataset.do === 'pics-reset') { pics = []; spots = spots.filter(s => !s.pic); info = null; mount(); drawPics(); say('Its own pictures are back.'); }
@@ -613,7 +616,9 @@
     const b = e.target.closest('[role=radio]'); if (!b || !/^Arrow(Up|Down|Left|Right)$/.test(e.key)) return;
     const all = [...b.parentElement.querySelectorAll('[role=radio]')], i = all.indexOf(b) + (/Up|Left/.test(e.key) ? -1 : 1);
     const to = all[(i + all.length) % all.length]; e.preventDefault(); to.click();
-    const again = panel.querySelector(`[role=radio][data-look="${to.dataset.look}"],[role=radio][data-speed="${to.dataset.speed}"]`); if (again) again.focus();
+    // a look or a speed list is drawn again after the click: find the same one; the other groups stay as they are
+    const key = to.dataset.look != null ? 'look' : to.dataset.speed != null ? 'speed' : null;
+    (to.isConnected || !key ? to : panel.querySelector(`[role=radio][data-${key}="${CSS.escape(to.dataset[key])}"]`) || to).focus();
   });
   q('.sm-compare').addEventListener('click', e => { compare = !compare; e.currentTarget.setAttribute('aria-pressed', compare); mount(); });
   q('.sm-size').addEventListener('click', e => {
@@ -657,6 +662,7 @@
       say(`Opened your version of ${name}. Your words, pictures and sections are back: turn on “Edit on the page” to keep going.`);
     }
     drawPics();
+    for (const c of ['.sm-words', '.sm-secs', '.sm-moves', '.sm-anims']) panel.querySelectorAll(c).forEach(x => { x.innerHTML = ''; });   // nothing of the last file stays to be read back in
     panel.hidden = false; q('.sm-looks').innerHTML = '<p class="sm-note">Reading the sample… its variations appear here.</p>';
     clearTimeout(waiting); waiting = setTimeout(() => { if (!info && me === opening) say('The sample hasn’t answered yet: it may still be on its loader. Scroll or click it, then press “Read it again”.'); }, 12000);
     document.body.classList.add('sm-open'); mount(); drawTimeline();

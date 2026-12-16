@@ -476,7 +476,7 @@ function __rkElem(D) {
       if (b && before(b, first)) setTxt(b, NAV.brand);
     }
   }
-  var WORDS = false, wEl = null, wWas = '';
+  var WORDS = false, wEl = null, wWas = '', wHtml = '';
   var wst = document.createElement('style');
   wst.textContent = '[data-rk-w]{outline:2px dashed #2f6bff!important;outline-offset:2px;cursor:text!important}[contenteditable=true][data-rk-wed]{outline:2px solid #2f6bff!important;outline-offset:2px}';
   (document.head || document.documentElement).appendChild(wst);
@@ -485,7 +485,7 @@ function __rkElem(D) {
   function wordsDone(save) {
     var el = wEl; if (!el) return; wEl = null; el.contentEditable = 'false'; el.removeAttribute('data-rk-wed');
     var t = el.innerText.replace(/\s+/g, ' ').trim();
-    if (!save || !t) { el.innerText = wWas; return; }
+    if (!save || !t) { el.innerHTML = wHtml; return; }   // put the markup back as it was (icons, links), not just its text
     if (t !== wWas.replace(/\s+/g, ' ').trim()) {
       var it = { path: pathOf(el), label: wWas.trim().slice(0, 40), text: t, was: wWas.replace(/\s+/g, ' ').trim() }, at = -1;
       INNER.forEach(function (x, i) { if (x.path === it.path) at = i; }); if (at >= 0) INNER[at].text = t; else INNER.push(it);
@@ -500,7 +500,7 @@ function __rkElem(D) {
     var el = wordsAt(e.target); if (el && el !== wEl) el.setAttribute('data-rk-w', '');
   }, true);
   function wordsStart(el) {
-    wordsDone(true); wEl = el; wWas = el.innerText; el.removeAttribute('data-rk-w'); el.setAttribute('data-rk-wed', '');
+    wordsDone(true); wEl = el; wWas = el.innerText; wHtml = el.innerHTML; el.removeAttribute('data-rk-w'); el.setAttribute('data-rk-wed', '');
     el.contentEditable = 'true'; el.focus();
     var r = document.createRange(); r.selectNodeContents(el); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(r);
   }
@@ -568,7 +568,7 @@ function __rkElem(D) {
   addEventListener('resize', function () { setTimeout(report, 60); });
   // frameworks may re-render after load: keep re-applying the edits for a while, then on every change
   var n = 0, iv = setInterval(function () { if (n < 12) label(); navFill(); applyAllInner(); report(); if (++n > 25) { clearInterval(iv); setInterval(report, 2000); } }, 350);
-  if (INNER.length || NAV) try { new MutationObserver(function () { clearTimeout(iv.t); iv.t = setTimeout(function () { navFill(); applyAllInner(); }, 60); }).observe(document.documentElement, { subtree: true, childList: true }); } catch (e) {}
+  var reT = 0; if (INNER.length || NAV) try { new MutationObserver(function () { clearTimeout(reT); reT = setTimeout(function () { navFill(); applyAllInner(); }, 60); }).observe(document.documentElement, { subtree: true, childList: true }); } catch (e) {}
 }
 
 // the page runtime: applies edits (bento tiles, swapped buttons), runs click actions,
@@ -1631,7 +1631,7 @@ function __rkStudio(EDITS, MODE, IC) {
   }
 
   // ---- words: double-click to type them; right-click for the few things you might want
-  var editing = null, before = '';
+  var editing = null, before = '', beforeHtml = '';
   var TEXTY = { heading: 1, text: 1, button: 1, link: 1, node: 1 };
   // the words under the pointer that aren't a heading, a paragraph… (the small line over a headline, a figure's label).
   // Not for dragging: there, they're still part of their section.
@@ -1648,7 +1648,7 @@ function __rkStudio(EDITS, MODE, IC) {
   function typed(el) { return getComputedStyle(el).textTransform === 'none' ? el.innerText : el.textContent; }
   function startText(el, addr) {
     if (editing) finishText(true);
-    editing = el; before = typed(el); editing._addr = addr;
+    editing = el; before = typed(el); beforeHtml = el.innerHTML; editing._addr = addr;
     el.contentEditable = 'true'; el.style.outline = '2px solid #2f6bff'; el.style.outlineOffset = '3px'; el.focus();
     var r = document.createRange(); r.selectNodeContents(el); var sl = getSelection(); sl.removeAllRanges(); sl.addRange(r);
   }
@@ -1656,7 +1656,7 @@ function __rkStudio(EDITS, MODE, IC) {
     var el = editing; if (!el) return; editing = null;
     el.contentEditable = 'false'; el.style.outline = ''; el.style.outlineOffset = '';
     var t = typed(el).replace(/\s+/g, ' ').trim();
-    if (!save || !t) { el.innerText = before; return; }
+    if (!save || !t) { el.innerHTML = beforeHtml; return; }
     if (t !== before.replace(/\s+/g, ' ').trim()) parent.postMessage({ rkText: { addr: el._addr, text: t, was: before.trim() } }, '*');
   }
   document.addEventListener('keydown', function (ev) {
@@ -1963,7 +1963,7 @@ function renderFilm() {
       if (st.pro && motionFor(p) < 3) proOffer(st);
     };
     el.onclick = e => { if (e.target.closest('.film-zoom')) { openModal(st); return; } use(); };
-    el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); use(); } };
+    el.onkeydown = e => { if (e.target !== el) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); use(); } };   // the zoom button inside keeps its own Enter
     strip.appendChild(el);
   });
   box.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => { state.mood = b.dataset.mood; state.varOf = null; state.styles = batch(12, state.mood, true); renderFilm(); });
@@ -2518,13 +2518,14 @@ function carryUp(e) {
     CARRY.scroll = 0; clearInterval(CARRY.iv); CARRY.drop = CARRY.at;
     if (CARRY.ghost) CARRY.ghost.classList.add('landing');
     if (CARRY.ready) stPost({ rkCarryDrop: CARRY.drop });   // otherwise it's sent the moment the page is ready
-    setTimeout(() => { if (CARRY.id) { endCarry(); toast('Your page didn’t load in time — try again'); } }, 8000);
+    clearTimeout(CARRY.dropT); CARRY.dropT = setTimeout(() => { if (CARRY.id) { endCarry(); toast('Your page didn’t load in time — try again'); } }, 8000);
     return;
   }
   if (CARRY.sticky) return carryCancel();   // clicked away from the page
   stPost({ rkCarry: null }); S.drag = null; endCarry(); toast('Not placed — let go over your page to put it there');
 }
 function endCarry() {
+  clearTimeout(CARRY.dropT);   // a late timer must not end a carry that began after it
   removeEventListener('pointermove', carryMove, true); removeEventListener('pointerup', carryUp, true);
   removeEventListener('pointerdown', carryDown, true);
   removeEventListener('wheel', carryWheel, true); removeEventListener('keydown', carryKey, true);

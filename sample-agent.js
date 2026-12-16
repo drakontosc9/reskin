@@ -789,7 +789,9 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     const want = (l.copies || []).filter(k => typeof k === 'string'), old = copies;
     copies = want.map((of, k) => (old[k] && old[k].of === of && old[k].el ? old[k] : { of, el: makeCopy(of) }));   // a copy whose section isn't there (yet) keeps its number
     for (const c of old) if (c.el && !copies.includes(c)) c.el.remove();
-    const map = byKey(), keys = [...map.keys()], parentEl = list[0].parentElement, anchor = list[list.length - 1].nextSibling;
+    const map = byKey(), keys = [...map.keys()], parentEl = list[0].parentElement;
+    // what follows the last section as the page has it now (earlier moves may have put another one last)
+    const here = [...list, ...copies.map(c => c.el)].filter(e => e && e.parentNode === parentEl).sort((a, b) => a.compareDocumentPosition(b) & 4 ? -1 : 1), anchor = here.length ? here[here.length - 1].nextSibling : null;
     const order = (l.order || []).filter(k => map.has(k));
     for (const k of keys) if (!order.includes(k)) {   // not placed by you: a copy right after its original, anything else where it was
       const c = /^copy:(\d+)$/.exec(k), src = c ? copies[+c[1]].of : keys[keys.indexOf(k) - 1], at = src ? order.lastIndexOf(src) : -1;
@@ -890,7 +892,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
       if (el) { if (anim) { el.__rkAnimKey = ''; applyAnims(el, []); } else applyCss(el, {}); }
     }
     // the timeline: play every animation of yours from the start, or hold them all at one moment
-    if (d.rkSampleDo === 'anim-play') for (const x of allMine()) { x.currentTime = 0; x.play(); }
+    if (d.rkSampleDo === 'anim-play') for (const x of allMine()) { x.currentTime = 0; if (!paused) x.play(); }   // held motion stays held
     if (d.rkSampleDo === 'anim-seek' && Number.isFinite(+d.t)) for (const x of allMine()) { x.pause(); x.currentTime = Math.max(0, +d.t); }
     if (d.rkSampleDo === 'select' && d.at) { const el = at(d.at); if (el) { el.scrollIntoView({ block: 'center' }); choose(el, el.hasAttribute('data-rk-pic') ? { key: picKey(el), at: addr(el) } : null); } }
     if (d.rkSampleDo === 'pause') pauseAll(!!d.on);

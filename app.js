@@ -61,7 +61,7 @@ function pushToast(o) {
   el.innerHTML = `<span class="tst-t">${esc(o.text)}</span><span class="tst-n"></span>${more.map((x, i) => `<button type="button" class="tst-more" data-i="${i}">${esc(x.short || x.label)}</button>`).join('')}${o.undo ? '<button type="button" class="tst-undo">Undo</button>' : ''}`;
   const it = { el, text: o.text, plain, key: o.key, n: 1, ms: o.ms || (plain ? 2200 : 8000) };
   // an older Undo also takes back what came after it: it says so, and the newer Undo messages go with it
-  if (o.undo) { it.undo = true; el.querySelector('.tst-undo').onclick = () => { TOASTS.items.slice(TOASTS.items.indexOf(it)).filter(i => i.undo).forEach(toastGone); o.undo(); }; }
+  if (o.undo) { it.undo = true; el.querySelector('.tst-undo').onclick = () => { if (it.used || TOASTS.items.indexOf(it) < 0) return; it.used = true; TOASTS.items.slice(TOASTS.items.indexOf(it)).filter(i => i.undo).forEach(toastGone); o.undo(); }; }
   el.querySelectorAll('.tst-more').forEach(b => b.onclick = () => { toastGone(it); more[+b.dataset.i].run(); });
   box.appendChild(el); TOASTS.items.push(it); requestAnimationFrame(() => el.classList.add('show'));
   // more than 3: the oldest plain message goes first; messages you can undo are the last to go
@@ -182,7 +182,9 @@ async function loadSource() {
   const link = onlyLink($('src').value);
   if (link) {
     busy('Reading your site…');
-    $('src').value = await pageAt(link); $('base').value = link; state.srcName = ''; state.srcAssets = new Map();
+    const was = $('src').value, page = await pageAt(link);
+    if ($('src').value !== was) { toast('You changed the box while it was loading, so it was left as you have it'); return false; }
+    $('src').value = page; $('base').value = link; state.srcName = ''; state.srcAssets = new Map();
   }
   const text = $('src').value.trim();
   if (!text) { shakeSrc(); toast('Paste or drop your site first'); return false; }
@@ -577,13 +579,14 @@ function removeGalleryImg(si, ii) {
   renderAdvanced();
 }
 async function addImageFiles(files) {
-  const added = [];
+  const added = []; let big = 0;
   for (const f of files) {
-    if (!/^image\//.test(f.type) || f.size > 8e6) continue;
+    if (!/^image\//.test(f.type)) continue;
+    if (f.size > 8e6) { big++; continue; }
     const d = await readDataUrl(f);
     if (d) { const im = { src: d, alt: f.name.replace(/\.[^.]+$/, '') }; state.extraImgs.push(im); added.push(im); }
   }
-  if (!added.length) toast('Drop image files (PNG, JPG, SVG, WebP…)');
+  if (!added.length) toast(big ? `That picture is too big. Pictures must be under 8 MB.` : 'Drop image files (PNG, JPG, SVG, WebP…)');
   return added;
 }
 
@@ -604,7 +607,7 @@ function renderAdvanced() {
     <p class="note">Palette and hero apply to every generated style. Animated remixes take your palette colour but keep the original page's hero.</p>`;
   let slots = look + `<h4>Brand</h4><div class="slot-row">${slot('logo', 'Logo', 'Shown in the nav and footer', v.logo)}</div>
     <label class="chk"><input type="checkbox" id="hideName" ${A.hideName ? 'checked' : ''}> Logo only (hide the site name “${esc(v.brand)}”)</label>
-    <h4>Hero</h4><div class="slot-row">${slot('hero', 'Hero image', esc(v.hero.title).slice(0, 40), v.hero.img)}</div>`;
+    <h4>Hero</h4><div class="slot-row">${slot('hero', 'Hero image', String(v.hero.title || '').slice(0, 40), v.hero.img)}</div>`;
   v.sections.forEach((s, si) => {
     const title = s.title || (s.intro[0] || '').slice(0, 40) || `Section ${si + 1}`;
     let inner = s.cards.map((c, ci) => slot(`card:${si}:${ci}`, c.title, 'Feature card image', c.img)).join('');
