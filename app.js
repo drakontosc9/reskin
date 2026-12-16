@@ -324,7 +324,7 @@ function restoreDesign(s) {
   const c = comps.list.find(x => x.name === s.target); if (!c) return Promise.resolve(false);
   let t = DESIGNS.get(s.target);
   if (!t || t.text !== c.code) DESIGNS.set(s.target, t = { name: c.name, text: c.code, kind: c.kind, assets: new Map(), tokens: null });
-  return (t.loading || (t.loading = loadTarget(t))).then(() => !!designFor(s));
+  return (t.loading || (t.loading = loadTarget(t).catch(() => {}))).then(() => !!designFor(s));   // a failed read is an answer (false), not an error to cache
 }
 async function loadTarget(t = state.tgt) {
   if (!t || t.tokens || !t.text.trim()) return;
@@ -333,10 +333,10 @@ async function loadTarget(t = state.tgt) {
     Object.assign(t, newDesign(t.text, '', t.assets));
     try { t.text = await withStyles(withAddress(await pageAt(t.link), t.link)); } catch (e) { t.error = e.message; renderTargetCard(); return; }
   }
-  let viewHtml, liveHtml;
-  if (t.kind === 'tsx') viewHtml = tsxDoc(t.text, 'view');
-  else { const prep = await prepareHtml(t.text, t.assets); t.missing = prep.missing; t.guessed = prep.guessed; viewHtml = prep.html; liveHtml = prep.liveHtml; }
   try {
+    let viewHtml, liveHtml;
+    if (t.kind === 'tsx') viewHtml = tsxDoc(t.text, 'view');
+    else { const prep = await prepareHtml(t.text, t.assets); t.missing = prep.missing; t.guessed = prep.guessed; viewHtml = prep.html; liveHtml = prep.liveHtml; }
     const res = await runSandbox(id => t.kind === 'tsx' ? tsxDoc(t.text, id) : withProbe(viewHtml, id));
     t.tokens = { ...res.tokens, name: t.name };
     t.viewHtml = viewHtml;
@@ -390,7 +390,7 @@ async function generate() {
     if (state.tgt && state.tgt.text.trim() && !state.tgt.tokens) {
       busy('Sampling the design…');
       await loadTarget();
-      if (state.tgt.error) toast(state.tgt.error, 4000);
+      if (state.tgt && state.tgt.error) toast(state.tgt.error, 4000);   // the target may have been cleared meanwhile
     }
     const hasT = !!(state.tgt && state.tgt.tokens);
     if (hasT) { busy('Reading your brand…'); await measureSource(); }
@@ -1163,8 +1163,9 @@ async function switchToTarget() {
   try {
     busy('Reading your site…');
     if (!await loadSource()) { setView('all'); return; }
+    if (!state.tgt) return;
     if (!state.tgt.tokens) { busy('Sampling the design…'); await loadTarget(); }
-    if (!state.tgt.tokens) { toast(state.tgt.error || 'Couldn’t read that design', 5000); return; }
+    if (!state.tgt || !state.tgt.tokens) { if (state.tgt) toast(state.tgt.error || 'Couldn’t read that design', 5000); return; }
     busy('Reading your brand…'); await measureSource();
     state.mood = 'target'; renderChips();
     state.styles = batch(12, 'target', true); state.varOf = null;
@@ -1271,7 +1272,7 @@ async function useDesign(t) {
   }
   else if (state.model) { // already generated once: sample right away and switch to it
     busy('Sampling the design…');
-    try { await loadTarget(); await measureSource(); if (state.tgt.tokens) { state.mood = 'target'; renderChips(); state.styles = batch(12, 'target', true); state.varOf = null; setView('studio'); } else toast(state.tgt.error, 4000); }
+    try { await loadTarget(); await measureSource(); if (!state.tgt) return; if (state.tgt.tokens) { state.mood = 'target'; renderChips(); state.styles = batch(12, 'target', true); state.varOf = null; setView('studio'); } else toast(state.tgt.error, 4000); }
     finally { busy(null); }
   }
 }

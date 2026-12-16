@@ -2113,6 +2113,7 @@ function applyStyleDialog(c) {
 
 /* ---- 3. Editor ---- */
 function renderEditorWs() {
+  if (!$('wsAdd')) return;   // Studio is parked (an Undo from a toast, after leaving it)
   if (S.swapFor || S.addAt || S.flash) S.tab = 'add';
   const addBlock = S.addAt && blockById(S.addAt.scope); if (!addBlock) S.addAt = null;
   // the list of components is only rebuilt when they change (each one is a running preview)

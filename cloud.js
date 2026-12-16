@@ -106,7 +106,7 @@ const Cloud = (() => {
     if (error) { b.disabled = false; toast(`Couldn’t sign out: ${error.message}`, 5000); }
   }
   async function start(uid) {
-    if (store.get('reskin.offerWork', '') === uid) {
+    if (store.get('reskin.offerWork', '') === uid) try {   // a failed read must not stop the account syncing
       const w = await signedOutWork(), any = w.pages + w.components + w.styles;
       const add = any ? await askToAdd(w) : false;
       if (add === true) {
@@ -114,7 +114,7 @@ const Cloud = (() => {
         toast('That couldn’t be added to your account, so nothing was moved. It’s safe: you’ll see it when you’re signed out. Reskin will ask again next time.', 9000);
       }
       if (add === false) store.set('reskin.offerWork', '');   // closed without choosing (null): ask again next time
-    }
+    } catch (e) { console.warn('[reskin] couldn’t look at your signed-out work:', e); }
     pull(uid); checkPro(uid);
   }
   // Pro by account: a row in pro_accounts with this account's email (supabase/migrations, ..._pro_accounts.sql).
@@ -192,12 +192,14 @@ const Cloud = (() => {
     if (w.google) q('.si-google').onclick = async () => {
       const b = q('.si-google'); b.disabled = true; b.querySelector('span').textContent = 'Opening Google…';
       // your work is saved in this browser, so leaving the page for Google loses nothing
-      const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: back() } });
+      const error = await ask(() => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: back() } }));
       if (error) { b.disabled = false; b.querySelector('span').textContent = 'Continue with Google'; err('siErr', `Google sign-in didn’t start: ${error.message}`); }
     };
     let to = '', cool = 0;
+    // the sign-in module may not have loaded (offline, blocked host): say so, never throw, never leave a button stuck
+    const ask = async f => { if (!sb) return { message: 'Sign-in isn’t available right now. Try again later.' }; try { return (await f()).error; } catch (e) { return { message: e.message || 'Something went wrong' }; } };
     const send = async () => {
-      const { error } = await sb.auth.signInWithOtp({ email: to, options: { emailRedirectTo: back() } });
+      const error = await ask(() => sb.auth.signInWithOtp({ email: to, options: { emailRedirectTo: back() } }));
       if (error) return error;
       // sending again waits 30 s (Supabase limits how often a link can be sent)
       const r = q('.si-resend'); let n = 30; r.disabled = true; r.textContent = 'Send again (30)'; clearInterval(cool);
@@ -210,8 +212,7 @@ const Cloud = (() => {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { err('siErr', 'That doesn’t look like an email address.'); input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
       input.removeAttribute('aria-invalid'); err('siErr', '');
       const b = q('.si-send'); b.disabled = true; b.textContent = 'Sending…'; to = v;
-      const error = await send();
-      b.disabled = false; b.textContent = 'Email me a sign-in link';
+      let error; try { error = await send(); } finally { b.disabled = false; b.textContent = 'Email me a sign-in link'; }
       if (error) return err('siErr', `Couldn’t send the link: ${error.message}`);
       q('.si-to').textContent = to; q('[data-step="pick"]').hidden = true; q('[data-step="sent"]').hidden = false; q('.si-again').focus();
     };
