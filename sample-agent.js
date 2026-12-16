@@ -234,7 +234,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     return realCtx.apply(this, arguments);
   };
   if (window.IntersectionObserver) {
-    const IO = window.IntersectionObserver;
+    const IO = window.IntersectionObserver; seen.IO = IO;   // the real one, for Reskin's own reveals (not counted as the site's)
     window.IntersectionObserver = function (cb, opt) { seen.observers++; return new IO(cb, opt); };
     window.IntersectionObserver.prototype = IO.prototype;
   }
@@ -398,10 +398,11 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     }
     const names = {};
     for (const a of document.getAnimations ? document.getAnimations() : []) {
+      if (a.id === 'rk') continue;   // Reskin's own (Animate panel)
       const name = a.animationName || (a.transitionProperty ? 'transition:' + a.transitionProperty : a.id || 'script');
       if (/^transition:/.test(name)) continue;
       const d = a.effect && a.effect.getTiming ? a.effect.getTiming().duration : 0;
-      names[name] = names[name] || { name, props: kf[name] || (a.effect && a.effect.getKeyframes ? [...new Set(a.effect.getKeyframes().flatMap(k => Object.keys(k).filter(x => !/^(offset|easing|composite|computedOffset)$/.test(x))))].slice(0, 4) : []), dur: typeof d === 'number' ? (d / 1000).toFixed(2).replace(/\.?0+$/, '') + 's' : String(d), n: 0 };
+      names[name] = names[name] || { name, css: !!a.animationName, ease: a.effect && a.effect.getTiming ? String(a.effect.getTiming().easing || '') : '', props: kf[name] || (a.effect && a.effect.getKeyframes ? [...new Set(a.effect.getKeyframes().flatMap(k => Object.keys(k).filter(x => !/^(offset|easing|composite|computedOffset)$/.test(x))))].slice(0, 4) : []), dur: typeof d === 'number' ? (d / 1000).toFixed(2).replace(/\.?0+$/, '') + 's' : String(d), n: 0 };
       names[name].n++;
     }
     m.css.animations = Object.values(names).sort((a, b) => b.n - a.n);
@@ -415,6 +416,10 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     L.Framer = !!document.querySelector('[data-framer-name],[data-framer-component-type]');
     L.Spline = !!document.querySelector('spline-viewer,canvas[data-engine*=spline]');
     L.SplitText = !!(window.SplitText || document.querySelector('.split-line,.char,[data-split]'));
+    L['Anime.js'] = !!(window.anime && window.anime.timeline); L.Motion = !!(window.Motion && window.Motion.animate);
+    L.AOS = !!(window.AOS || document.querySelector('[data-aos]')); L.ScrollReveal = !!window.ScrollReveal;
+    L['Theatre.js'] = !!(window.Theatre || window.__TheatreJS_StudioBundle); L.Splitting = !!(window.Splitting || document.querySelector('[data-splitting]'));
+    L.Velocity = !!window.Velocity; L.Matter = !!window.Matter; L.Babylon = !!window.BABYLON; L.OGL = !!document.querySelector('canvas[data-engine*=ogl]');
     return m;
   }
   function readWords() {
@@ -559,7 +564,9 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     const mine = spots.find(s => s.css && same(s.at, a));
     say({ picked: { at: a, pic: pic || null, tag: el.tagName.toLowerCase(), words: words.slice(0, 600), now: words ? norm(el).slice(0, 600) : '', svg,
       color: rgbHex(svg ? cs.fill : cs.color), fill: rgbHex(svg ? cs.fill : cs.backgroundColor), line: rgbHex(cs.borderTopColor), w: Math.round(r.width), h: Math.round(r.height),
-      radius: parseFloat(cs.borderTopLeftRadius) || 0, css: mine ? mine.css : {} } });
+      radius: parseFloat(cs.borderTopLeftRadius) || 0, css: mine ? mine.css : {}, anim: (spots.find(s => s.anim && same(s.at, a)) || {}).anim || [],
+      type: words ? { font: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(), fs: Math.round(parseFloat(el.__rkCss && el.__rkCss.fs0 || cs.fontSize) || 16),
+        lh: cs.lineHeight === 'normal' ? 120 : Math.round(parseFloat(cs.lineHeight) / (parseFloat(cs.fontSize) || 16) * 100), ls: Math.round((parseFloat(cs.letterSpacing) || 0) / (parseFloat(cs.fontSize) || 16) * 100), align: cs.textAlign } : null } });
   }
   const same = (a, b) => !!a && !!b && a.copy === b.copy && !!a.pic === !!b.pic && !!a.el === !!b.el && a.was === b.was && (a.n || 0) === (b.n || 0);
   /* your style on one element, on top of the site's: colour, fill, size, corners, hidden. Size uses the CSS scale
@@ -567,7 +574,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   const HEX = /^#[0-9a-f]{6}$/i;
   function applyCss(el, c) {
     const st = el.style, imp = 'important', svg = el instanceof SVGElement;
-    if (!el.__rkCss) { const cs = getComputedStyle(el); el.__rkCss = { fs: parseFloat(cs.fontSize) || 16 }; }
+    if (!el.__rkCss) { const cs = getComputedStyle(el); el.__rkCss = { fs: parseFloat(cs.fontSize) || 16, fs0: cs.fontSize, ff: cs.fontFamily || 'inherit' }; }
     const set = (p, v) => (v == null || v === '' ? st.removeProperty(p) : st.setProperty(p, v, imp));
     const text = !svg && !!ownWords(el) && el.childElementCount <= 6;   // words: bigger type, not a stretched box
     set(svg ? 'fill' : 'color', HEX.test(c.color || '') ? c.color : null);
@@ -579,7 +586,53 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     if (c.radius === 'circle' && !svg) set('aspect-ratio', '1'); else set('aspect-ratio', null);
     if (c.radius && c.radius !== 'as-is' && !svg) set('overflow', 'hidden'); else set('overflow', null);
     set('visibility', c.hide ? 'hidden' : null);
+    // type, Jitter-style: its own font, size in px, line height and letter spacing in % of the size, alignment
+    const font = typeof c.font === 'string' && FONTRE.test(c.font) ? c.font : '';
+    if (font) loadFont(font);
+    set('font-family', font ? `"${font}", ${el.__rkCss.ff}` : null);
+    if (+c.fs >= 4 && +c.fs <= 400) set('font-size', +c.fs + 'px');
+    set('line-height', +c.lh >= 50 && +c.lh <= 300 ? String(+c.lh / 100) : null);
+    set('letter-spacing', +c.ls >= -20 && +c.ls <= 50 && c.ls !== '' && c.ls != null ? +c.ls / 100 + 'em' : null);
+    set('text-align', ['left', 'center', 'right', 'justify'].includes(c.align) ? c.align : null);
   }
+  const FONTRE = /^[A-Za-z0-9][\w \-]{0,59}$/;
+  // a font that isn't on the page yet comes from Google Fonts (silently nothing if it isn't one there)
+  function loadFont(f) {
+    if (document.querySelector(`link[data-rk-font="${f}"]`) || [...document.fonts].some(x => x.family.replace(/["']/g, '') === f)) return;
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.setAttribute('data-rk', ''); l.setAttribute('data-rk-font', f);
+    l.href = `https://fonts.googleapis.com/css2?family=${f.replace(/ /g, '+')}:wght@300;400;500;600;700;800&display=swap`; document.head.appendChild(l);
+  }
+
+  /* ---------- the Animate panel: your animations on one element ----------
+     Web Animations on the individual translate / scale / rotate properties, so they add to the site's own transforms
+     (GSAP and CSS keep theirs). Started on load, when it scrolls into view, or on hover. */
+  const M = typeof RkMotion !== 'undefined' ? RkMotion : null;
+  const mine = new Set();   // Reskin's running animations, for play / scrub
+  function applyAnims(el, list) {
+    for (const x of el.__rkAnims || []) { x.cancel(); mine.delete(x); }
+    if (el.__rkWatch) { el.__rkWatch(); el.__rkWatch = null; }
+    el.__rkAnims = [];
+    if (!M || !el.animate) return;
+    const clean = (Array.isArray(list) ? list : []).map(M.cleanAnim).filter(Boolean).slice(0, 8);
+    for (const a of clean) {
+      const kf = M.keyframes(a); if (!kf) continue;
+      const x = el.animate(kf, { duration: a.dur * 1000, delay: a.delay * 1000, easing: M.easeCss(a.ease), iterations: a.repeat === 'once' ? 1 : Infinity,
+        direction: a.repeat === 'yoyo' ? 'alternate' : 'normal', fill: 'both', composite: /^(x|y|scale|rotate)$/.test(a.prop) ? 'add' : 'replace' });   // a move across and a move up both count
+      if (x.persist) x.persist();   // kept when finished, even if another one animates the same property
+      x.id = 'rk'; x.__rk = a; if (speedNow !== 1) x.playbackRate = speedNow;
+      el.__rkAnims.push(x); mine.add(x);
+    }
+    const later = el.__rkAnims.filter(x => x.__rk.start !== 'load');
+    for (const x of later) { x.pause(); x.currentTime = 0; }
+    if (!later.length) return;
+    const go = start => { for (const x of later) if (x.__rk.start === start) { x.currentTime = 0; x.play(); } };
+    const IO = seen.IO || window.IntersectionObserver;
+    const io = IO ? new IO(es => { if (es.some(e => e.isIntersecting)) { go('view'); io.disconnect(); } }, { threshold: 0.15 }) : null;
+    if (io && later.some(x => x.__rk.start === 'view')) io.observe(el);
+    const hover = () => go('hover'); el.addEventListener('pointerenter', hover);
+    el.__rkWatch = () => { if (io) io.disconnect(); el.removeEventListener('pointerenter', hover); };
+  }
+  function allMine() { for (const x of mine) if (!x.effect || !x.effect.target || !x.effect.target.isConnected) mine.delete(x); return [...mine]; }
   // words shown once on the page are kept by their words (put back before the site's scripts run); words shown more than
   // once, or in a copied section, are kept by where they are, so only that one changes
   addEventListener('input', e => {
@@ -722,6 +775,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     for (const s of list || []) {
       const el = at(s.at); if (!el) continue;
       if (s.css) { applyCss(el, s.css); continue; }
+      if (s.anim) { if (JSON.stringify(s.anim) !== el.__rkAnimKey) { el.__rkAnimKey = JSON.stringify(s.anim); applyAnims(el, s.anim); } continue; }
       if (s.pic) { if (picKey(el) !== s.pic) setPic(el, s.pic); }
       else if (typeof s.text === 'string' && norm(el) !== s.text) { el.__rkWords = el.__rkWords || norm(el); el.textContent = s.text; if (el === chosen) choose(el); }
     }
@@ -786,8 +840,30 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     for (const a of timed()) if (a.playbackRate !== s) try { a.playbackRate = s; } catch (e) {}
   }
   let speedNow = cfg.speed || 1;
+  const kindOf = s => (s.css ? 'css' : s.anim ? 'anim' : s.text != null ? 'text' : s.pic ? 'pic' : '');
+  /* the site's own CSS animations, retimed from the panel (name -> { dur seconds, easing }) */
+  const tweaks = new Map(Object.entries(cfg.cssAnims || {}).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [k, { dur: +v.dur, ease: M ? M.easeCss(v.ease) : '' }]));
+  function tweak() {
+    if (!tweaks.size) return;
+    for (const a of document.getAnimations ? document.getAnimations() : []) {
+      const t = a.animationName && tweaks.get(a.animationName); if (!t || !a.effect || !a.effect.updateTiming) continue;
+      const want = {}; if (t.dur >= 0.05 && t.dur <= 60) want.duration = t.dur * 1000; if (t.ease) want.easing = t.ease;
+      const now = a.effect.getTiming(); if ((want.duration == null || now.duration === want.duration) && (!want.easing || now.easing === want.easing)) continue;
+      try { a.effect.updateTiming(want); } catch (e) {}
+    }
+  }
+  setInterval(tweak, 700);
+  // hold everything still while you edit: CSS and Web Animations, GSAP's clock, and the page's own clock
+  let paused = false, held = [];
+  function pauseAll(on) {
+    paused = on;
+    try { const g = window.gsap; if (g && g.globalTimeline) g.globalTimeline.paused(on); } catch (e) {}
+    clock.set(on ? 0 : speedNow);
+    if (on) { held = timed().filter(a => a.playState === 'running'); for (const a of held) try { a.pause(); } catch (e) {} }
+    else { for (const a of held) try { a.play(); } catch (e) {} held = []; }
+  }
   // CSS animations started later get the speed too
-  setInterval(() => { if (speedNow !== 1) for (const a of timed()) if (a.playbackRate !== speedNow) try { a.playbackRate = speedNow; } catch (e) {} }, 700);
+  setInterval(() => { if (speedNow !== 1 && !paused) for (const a of timed()) if (a.playbackRate !== speedNow) try { a.playbackRate = speedNow; } catch (e) {} }, 700);
   addEventListener('message', e => {
     const d = e.data; if (e.source !== parent || !d || !d.rkSampleDo) return;
     if (d.rkSampleDo === 'read') report();
@@ -803,10 +879,25 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     if (d.rkSampleDo === 'fill') say({ filled: fill(Array.isArray(d.content) ? d.content : []) });
     if (d.rkSampleDo === 'layout') { if (Array.isArray(d.spots)) spots = d.spots; lay = d.layout; layout(d.layout); report(); }
     if (d.rkSampleDo === 'spot' && d.spot && d.spot.at) {   // a style or words for one element, from the panel
-      const sp = d.spot; spots = spots.filter(x => !(same(x.at, sp.at) && !!x.css === !!sp.css && (x.css || x.text != null) && (sp.css || sp.text != null))).concat(sp.css || sp.text != null ? [sp] : []);
-      const el = at(sp.at); if (el) { if (sp.css) applyCss(el, sp.css); else if (sp.text != null) { el.__rkWords = el.__rkWords || norm(el); el.textContent = sp.text; } }
+      const sp = d.spot, k = kindOf(sp); spots = spots.filter(x => !(same(x.at, sp.at) && kindOf(x) === k)).concat(k ? [sp] : []);
+      const el = at(sp.at); if (el) { if (sp.css) applyCss(el, sp.css); else if (sp.anim) { el.__rkAnimKey = JSON.stringify(sp.anim); applyAnims(el, sp.anim); if (d.play) for (const x of el.__rkAnims) { x.currentTime = 0; x.play(); } } else if (sp.text != null) { el.__rkWords = el.__rkWords || norm(el); el.textContent = sp.text; } }
     }
-    if (d.rkSampleDo === 'unspot' && d.at) { const el = at(d.at); spots = spots.filter(x => !(x.css && same(x.at, d.at))); if (el) applyCss(el, {}); }
+    if (d.rkSampleDo === 'unspot' && d.at) {
+      const el = at(d.at), anim = d.kind === 'anim'; spots = spots.filter(x => !((anim ? x.anim : x.css) && same(x.at, d.at)));
+      if (el) { if (anim) { el.__rkAnimKey = ''; applyAnims(el, []); } else applyCss(el, {}); }
+    }
+    // the timeline: play every animation of yours from the start, or hold them all at one moment
+    if (d.rkSampleDo === 'anim-play') for (const x of allMine()) { x.currentTime = 0; x.play(); }
+    if (d.rkSampleDo === 'anim-seek' && Number.isFinite(+d.t)) for (const x of allMine()) { x.pause(); x.currentTime = Math.max(0, +d.t); }
+    if (d.rkSampleDo === 'select' && d.at) { const el = at(d.at); if (el) { el.scrollIntoView({ block: 'center' }); choose(el, el.hasAttribute('data-rk-pic') ? { key: picKey(el), at: addr(el) } : null); } }
+    if (d.rkSampleDo === 'pause') pauseAll(!!d.on);
+    if (d.rkSampleDo === 'css-anim' && typeof d.name === 'string') { tweaks.set(d.name.slice(0, 120), { dur: +d.dur, ease: M ? M.easeCss(d.ease) : '' }); if (d.dur == null && d.ease == null) tweaks.delete(d.name); tweak(); }
+    if (d.rkSampleDo === 'grab' && d.at) {
+      const el = at(d.at), G = typeof RkGrab !== 'undefined' ? RkGrab : null;
+      if (!el || !G) say({ grabbed: { kind: d.kind, data: null } });
+      else if (d.kind === 'svg') say({ grabbed: { kind: 'svg', data: G.svgOf(el) } });
+      else G.pngOf(el, 2).then(data => say({ grabbed: { kind: 'png', data } }), () => say({ grabbed: { kind: 'png', data: null } }));
+    }
     if (d.rkSampleDo === 'drawn' && typeof d.was === 'string') { if (d.now) drawMap.set(d.was, String(d.now)); else drawMap.delete(d.was); }
     if (d.rkSampleDo === 'pic' && typeof d.to === 'string') {
       if (d.at) { spots = spots.filter(s => !(s.pic && JSON.stringify(s.at) === JSON.stringify(d.at))).concat([{ at: d.at, pic: d.to }]); applySpots(spots); }

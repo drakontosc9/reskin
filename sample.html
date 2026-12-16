@@ -99,6 +99,57 @@
   .sm-sel-hide{font-size:13px;display:flex;gap:8px;align-items:center}
   .sm-missed{margin:18px 0 0;padding:10px 12px;border-radius:10px;background:#2b2620;color:#e9cfa0;font-size:13px}
   .sm-mini{font-size:13px;min-height:34px;padding:6px 12px}
+
+  /* Jitter-style editing: Design / Animate tabs, type, easing presets, the timeline */
+  .sm-tabs{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:10px}
+  .sm-tabs button{flex:1;min-height:32px;border:0;border-radius:7px;background:none;font-size:13px;font-weight:600;cursor:pointer;color:var(--soft)}
+  .sm-tabs [aria-selected=true]{background:var(--ink);color:#151413}
+  .sm-pane{display:grid;gap:10px}
+  .sm-type{border:0;margin:0;padding:0;display:grid;gap:6px}.sm-type legend{font-size:12.5px;color:var(--soft);padding:0;margin-bottom:3px}
+  .sm-type-row{display:flex;gap:6px;align-items:center}
+  .sm-font{flex:1;min-width:0;min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+  .sm-num{display:flex;align-items:center;gap:6px;flex:1;min-width:0;min-height:34px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:12px;color:var(--soft)}
+  .sm-num input{flex:1;min-width:0;width:100%;border:0;background:none;padding:6px 0;font-variant-numeric:tabular-nums;color:var(--ink)}
+  .sm-num i{font-style:normal}
+  .sm-seg{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:8px}
+  .sm-seg button{min-width:34px;min-height:28px;border:0;border-radius:6px;background:none;color:var(--soft);cursor:pointer}
+  .sm-seg [aria-checked=true]{background:var(--ink);color:#151413}
+  .sm-anims{display:grid;gap:10px}
+  .sm-anim{border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:8px}
+  .sm-anim-top{display:flex;gap:6px;align-items:center}
+  .sm-anim select{flex:1;min-width:0;min-height:32px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);padding:4px 6px;font:inherit;font-size:13px}
+  .sm-anim .sm-type-row .sm-num{min-height:32px}
+  .sm-eases{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+  .sm-ease{display:grid;justify-items:center;gap:2px;padding:6px 2px 4px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--soft);font-size:10.5px;cursor:pointer;line-height:1.1}
+  .sm-ease svg{width:36px;height:28px;overflow:visible}.sm-ease path{fill:none;stroke:currentColor;stroke-width:1.6}
+  .sm-ease[aria-checked=true]{background:#2f7df6;border-color:#2f7df6;color:#fff}
+  .sm-bez{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.sm-bez input{width:100%;min-height:30px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:4px;font-size:12px}
+  .sm-work{grid-template-rows:minmax(0,1fr) auto}
+  .sm-stage{grid-column:1;grid-row:1}.sm-panel{grid-column:2;grid-row:1/3}
+  .sm-tl{grid-column:1;grid-row:2;border-top:1px solid var(--line);background:var(--panel);padding:8px 14px 10px;max-height:34vh;overflow:auto;display:grid;gap:4px}
+  .sm-tl-head,.sm-tl-row{display:grid;grid-template-columns:170px 1fr;align-items:center;gap:10px}
+  .sm-tl-play{width:30px;height:30px;border:1px solid var(--line);border-radius:50%;background:none;color:var(--ink);cursor:pointer}
+  .sm-tl-ruler{position:relative;height:18px;font-size:11px;color:var(--soft)}.sm-tl-ruler span{position:absolute;top:0;transform:translateX(-50%)}
+  .sm-tl-row>button{all:unset;cursor:pointer;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
+  .sm-tl-row>button:focus-visible{outline:2px solid #fff}
+  .sm-tl-row.on>button{color:var(--ink);font-weight:600}
+  .sm-tl-track{position:relative;height:22px;border-radius:6px;background:rgba(255,255,255,.04)}
+  .sm-tl-bar{position:absolute;top:3px;bottom:3px;border-radius:5px;background:#8f6bff;cursor:grab;touch-action:none;min-width:6px}
+  .sm-tl-row.on .sm-tl-bar{background:#b39bff}
+  .sm-tl-bar i{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:ew-resize}
+  .sm-tl-range{width:100%;accent-color:#ff3d5a}
+  .sm-cssanims{display:grid;gap:8px}
+  .sm-cssanim{display:grid;grid-template-columns:1fr 78px 110px;gap:6px;align-items:center;font-size:12.5px}
+  .sm-cssanim span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sm-cssanim select,.sm-cssanim input{min-height:30px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;font-size:12px;padding:2px 4px;min-width:0;width:100%}
+  .sm-colors{grid-template-columns:1fr!important;gap:6px!important}
+  .sm-brand{display:grid!important;grid-template-columns:1fr 92px 34px;align-items:center;justify-items:stretch!important;gap:8px!important;font-size:13px!important}
+  .sm-brand b{font-weight:500;color:var(--soft)}
+  .sm-brand input[type=text]{min-height:34px;border:1px solid var(--line);border-radius:7px;background:var(--bg);padding:4px 8px;font-variant-numeric:tabular-nums;text-transform:uppercase;width:100%}
+  .sm-brand input[type=color]{width:34px!important;height:34px!important}
+  .sm-tl[hidden]{display:none}
+  .sm-sel,.sm-pane,.sm-anims,.sm-anim,.sm-type{grid-template-columns:minmax(0,1fr);min-width:0}.sm-type-row>*{min-width:0}.sm-num span{white-space:nowrap}.sm-anim select{width:100%}
+  @media (max-width:900px){.sm-stage,.sm-tl,.sm-panel{grid-column:1;grid-row:auto}.sm-tl-head,.sm-tl-row{grid-template-columns:110px 1fr}}
   @media (max-width:900px){
     body{grid-template-rows:auto auto}
     .sm-work{grid-template-columns:1fr}
@@ -130,6 +181,11 @@
 
 <main class="sm-work">
   <div class="sm-stage" aria-label="The sample"></div>
+  <section class="sm-tl" aria-label="Your animations timeline" hidden>
+    <div class="sm-tl-head"><button type="button" class="sm-tl-play" data-do="tl-play" aria-label="Play your animations">▶</button><div class="sm-tl-ruler" aria-hidden="true"></div></div>
+    <div class="sm-tl-rows"></div>
+    <div class="sm-tl-head sm-tl-scrub"><span></span><input type="range" min="0" max="4000" step="10" value="0" aria-label="Scrub your animations" class="sm-tl-range"></div>
+  </section>
   <aside class="sm-panel" aria-label="Remix" hidden>
     <p class="sm-title"></p>
     <p class="sm-url"></p>
@@ -147,7 +203,17 @@
     <section class="sm-sel" aria-labelledby="selH" hidden>
       <h2 id="selH">Selected</h2>
       <p class="sm-sel-name"></p>
+      <div class="sm-tabs" role="tablist" aria-label="Edit it"><button type="button" role="tab" id="tabDesign" aria-controls="paneDesign" aria-selected="true">Design</button><button type="button" role="tab" id="tabAnim" aria-controls="paneAnim" aria-selected="false" tabindex="-1">Animate</button></div>
+      <div class="sm-pane" id="paneDesign" role="tabpanel" aria-labelledby="tabDesign">
       <label class="sm-sel-words"><span>Words</span><textarea rows="2" aria-label="Its words"></textarea></label>
+      <fieldset class="sm-type" hidden>
+        <legend>Type</legend>
+        <div class="sm-type-row"><input class="sm-font" data-type="font" list="smFontList" aria-label="Font" placeholder="Font" spellcheck="false"><label class="sm-num" title="Size"><span aria-hidden="true">Tт</span><input type="number" data-type="fs" min="4" max="400" step="1" aria-label="Size in pixels"></label></div>
+        <div class="sm-type-row">
+          <div class="sm-seg" role="radiogroup" aria-label="Alignment"><button type="button" role="radio" data-align="left" aria-label="Align left">⟸</button><button type="button" role="radio" data-align="center" aria-label="Centre">≡</button><button type="button" role="radio" data-align="right" aria-label="Align right">⟹</button></div>
+        </div>
+        <div class="sm-type-row"><label class="sm-num" title="Line height"><span>Line</span><input type="number" data-type="lh" min="50" max="300" step="5" aria-label="Line height, % of the size"><i>%</i></label><label class="sm-num" title="Letter spacing"><span>Letters</span><input type="number" data-type="ls" min="-20" max="50" step="1" aria-label="Letter spacing, % of the size"><i>%</i></label></div>
+      </fieldset>
       <div class="sm-sel-row">
         <label><input type="color" data-css="color"><span>Text</span></label>
         <label><input type="color" data-css="fill"><span>Fill</span></label>
@@ -159,7 +225,15 @@
       </div>
       <label class="sm-sel-hide"><input type="checkbox" data-css="hide"> Hide it</label>
       <div class="sm-tools"><button type="button" class="btn sm-mini go" data-do="pic-replace" hidden>Replace picture</button><button type="button" class="btn sm-mini" data-do="sel-reset">Reset its style</button></div>
+      <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="grab-png">Save as PNG</button><button type="button" class="btn sm-mini" data-do="grab-svg" hidden>Save as SVG</button></div>
+      </div>
+      <div class="sm-pane" id="paneAnim" role="tabpanel" aria-labelledby="tabAnim" hidden>
+        <div class="sm-anims"></div>
+        <button type="button" class="btn sm-mini sm-add" data-do="anim-add">Add animation</button>
+        <p class="sm-note">Your animations add to the sample’s own motion. They show on the timeline under the sample.</p>
+      </div>
     </section>
+    <datalist id="smFontList"></datalist>
 
     <h2 id="looksH">Variations of this sample</h2>
     <div class="sm-looks" role="radiogroup" aria-labelledby="looksH"></div>
@@ -178,7 +252,7 @@
     <p class="sm-note sm-pics">In “Edit on the page”, click a picture on the sample to swap it.</p>
     <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="pics-reset" hidden>Put its pictures back</button></div>
 
-    <h2 id="colorsH">Your colours</h2>
+    <h2 id="colorsH">Brand</h2>
     <div class="sm-colors" role="group" aria-labelledby="colorsH"></div>
     <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="colors-reset">Clear my colours</button></div>
 
@@ -193,11 +267,15 @@
 
     <h2>What moves</h2>
     <dl class="sm-moves"></dl>
-    <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="reread">Read it again</button></div>
+    <div class="sm-tools"><button type="button" class="btn sm-mini" data-do="reread">Read it again</button><button type="button" class="btn sm-mini" data-do="pause" aria-pressed="false">Hold all motion</button></div>
+    <h2 id="cssAnimH">Its CSS animations</h2>
+    <p class="sm-note sm-cssanim-note">Animations the sample’s CSS runs show here: change how long they take and how they ease.</p>
+    <div class="sm-cssanims" role="group" aria-labelledby="cssAnimH"></div>
     <p class="sm-missed" hidden></p>
   </aside>
 </main>
 
+<script src="motionkit.js"></script>
 <script src="sample-agent.js"></script>
 <script src="sample.js"></script>
 </body>

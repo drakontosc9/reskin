@@ -18,6 +18,7 @@
     html = html.slice(0, at) + html.slice(end + 9);
     return cfg && typeof cfg === 'object' ? cfg : null;
   }
+  let cssAnims = new Map();   // the sample's own CSS animations, retimed: name -> { dur, ease }
   let swaps = new Map(), editing = false, waiting = 0, pics = [], lay = { order: [], hidden: [], copies: [] }, spots = [], picking = null;   // spots: edits kept by where they are ({ at, text } or { at, pic })   // swaps: your own colours, original hex -> new hex
   const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   // the chosen look, with your own colour picks on top
@@ -40,7 +41,7 @@
   function doc(role, exported) {
     const at = splitAt(html), v = role === 'main' ? looks.find(l => l.id === look) || {} : {};
     const main = role === 'main';
-    const cfg = { words: main ? words : [], drawn: main ? drawnWords : [], pics: main ? pics : [], spots: main ? spots : [], layout: main && (lay.order.length || lay.hidden.length || lay.copies.length) ? lay : null, speed, recipe: main ? recipeNow() : null, font: v.font || null, exported: !!exported };
+    const cfg = { words: main ? words : [], drawn: main ? drawnWords : [], pics: main ? pics : [], spots: main ? spots : [], layout: main && (lay.order.length || lay.hidden.length || lay.copies.length) ? lay : null, speed, recipe: main ? recipeNow() : null, font: v.font || null, cssAnims: main ? Object.fromEntries(cssAnims) : {}, exported: !!exported };
     const inject = `<script data-rk="agent">window.__rkSampleCfg=${safe(JSON.stringify(cfg))};\n${safe(agentSrc)}</script>`;
     return new Blob([html.slice(0, at), inject, html.slice(at)], { type: 'text/html' });
   }
@@ -66,6 +67,7 @@
   }
   function mount() {
     stage.replaceChildren();
+    const hold = q('[data-do=pause]'); if (hold) { hold.setAttribute('aria-pressed', 'false'); hold.textContent = 'Hold all motion'; }
     frames.length = 0;
     urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
     for (const role of compare ? ['original', 'main'] : ['main']) {
@@ -121,6 +123,7 @@
       const i = [...panel.querySelectorAll('[data-was]')].find(x => x.dataset.was === was); if (i && document.activeElement !== i) i.value = now === was ? '' : now;
     }
     if (d.picked && f.role === 'main') showPicked(d.picked);
+    if (d.grabbed && f.role === 'main') saveGrab(d.grabbed);
     if (d.link) say(`That link goes to ${d.link}. A sample stays on its one page.`);
   });
 
@@ -158,6 +161,9 @@
     if (+css.size >= 0.2 && +css.size <= 4) clean.size = +css.size;
     if (['as-is', 'square', 'round', 'pill', 'circle'].includes(css.radius)) clean.radius = css.radius;
     if (css.hide) clean.hide = true;
+    if (typeof css.font === 'string' && FONTRE.test(css.font)) clean.font = css.font;
+    for (const [k, a, b] of [['fs', 4, 400], ['lh', 50, 300], ['ls', -20, 50]]) if (css[k] !== '' && css[k] != null && +css[k] >= a && +css[k] <= b) clean[k] = +css[k];
+    if (['left', 'center', 'right'].includes(css.align)) clean.align = css.align;
     sel = { at: a, css: clean, words: str(p.words, 600), pic: p.pic ? { key: str(p.pic.key, 4000), at: place(p.pic.at), w: +p.pic.w || 0, h: +p.pic.h || 0 } : null };
     picking = sel.pic;
     selBox.hidden = false;
@@ -170,6 +176,20 @@
     for (const b of selBox.querySelectorAll('[data-radius]')) b.setAttribute('aria-checked', b.dataset.radius === (clean.radius || 'as-is'));
     selBox.querySelector('[data-css=hide]').checked = !!clean.hide;
     q('[data-do=pic-replace]').hidden = !sel.pic;
+    q('[data-do=grab-svg]').hidden = !p.svg;
+    sel.label = (sel.words ? '“' + (sel.words.length > 28 ? sel.words.slice(0, 26) + '…' : sel.words) + '”' : kind).slice(0, 40);
+    // type, as it is now (or as you set it)
+    const t = p.type && typeof p.type === 'object' ? p.type : null;
+    q('.sm-type').hidden = !t;
+    if (t) {
+      const v = (k, d) => (clean[k] != null ? clean[k] : d);
+      q('[data-type=font]').value = v('font', str(t.font, 60)); q('[data-type=fs]').value = v('fs', Math.round(+t.fs || 16));
+      q('[data-type=lh]').value = v('lh', Math.round(+t.lh || 120)); q('[data-type=ls]').value = v('ls', Math.round(+t.ls || 0));
+      const al = v('align', /^(left|center|right)$/.test(t.align) ? t.align : t.align === 'start' ? 'left' : t.align === 'end' ? 'right' : '');
+      for (const b of selBox.querySelectorAll('[data-align]')) b.setAttribute('aria-checked', b.dataset.align === al);
+    }
+    sel.anim = arr(p.anim).map(M.cleanAnim).filter(Boolean).slice(0, 8);
+    drawAnims(); drawTimeline();
     say(sel.pic ? 'Picture selected: replace it, or change its size and corners.' : sel.words ? 'Type on the page or in the panel; change its colour and size in the panel.' : 'Shape selected: change its colour, size and corners in the panel.');
   }
   function styleSel(k, v) {
@@ -191,12 +211,152 @@
       }, 200);
     }
   });
-  selBox.addEventListener('change', e => { if (e.target.matches('[data-css=hide]')) styleSel('hide', e.target.checked); });
+  selBox.addEventListener('change', e => {
+    if (e.target.matches('[data-css=hide]')) styleSel('hide', e.target.checked);
+    if (e.target.matches('[data-type=font]')) { const f = e.target.value.trim(); styleSel('font', FONTRE.test(f) ? f : null); }
+  });
+  // type: numbers live as you type or nudge them
+  selBox.addEventListener('input', e => {
+    const t = e.target.closest('[data-type]'); if (!t || t.dataset.type === 'font' || !sel) return;
+    const k = t.dataset.type, v = t.value === '' ? null : +t.value, ok = { fs: [4, 400], lh: [50, 300], ls: [-20, 50] }[k];
+    clearTimeout(t.__t); t.__t = setTimeout(() => styleSel(k, v != null && v >= ok[0] && v <= ok[1] ? v : null), 60);
+  });
+  // Design / Animate tabs
+  const tabs = [...selBox.querySelectorAll('[role=tab]')];
+  function tab(to) { for (const b of tabs) { const on = b === to; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; q('#' + b.getAttribute('aria-controls')).hidden = !on; } }
+  selBox.querySelector('.sm-tabs').addEventListener('click', e => { const b = e.target.closest('[role=tab]'); if (b) tab(b); });
+  selBox.querySelector('.sm-tabs').addEventListener('keydown', e => {
+    if (!/^Arrow(Left|Right)$/.test(e.key)) return; const i = tabs.indexOf(document.activeElement); if (i < 0) return;
+    const to = tabs[(i + (e.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length]; tab(to); to.focus(); e.preventDefault();
+  });
+
+  /* ---------- Animate: your animations on the selected element ---------- */
+  const M = RkMotion, FONTRE = /^[A-Za-z0-9][\w \-]{0,59}$/;
+  const icon = ease => `<svg viewBox="0 0 36 28" aria-hidden="true"><path d="${M.curvePath(ease, 36, 28)}"/></svg>`;
+  function drawAnims() {
+    const box = q('.sm-anims'); if (!sel) return;
+    box.innerHTML = sel.anim.map((a, i) => {
+      const P = M.PROPS.find(x => x.id === a.prop), custom = typeof a.ease === 'object';
+      return `<div class="sm-anim" data-anim="${i}">
+        <div class="sm-anim-top"><select data-k="prop" aria-label="What it animates">${M.PROPS.map(x => `<option value="${x.id}" ${x.id === a.prop ? 'selected' : ''}>${x.name}</option>`).join('')}</select>
+          <button type="button" class="sm-icon" data-do="anim-del" aria-label="Remove this animation">×</button></div>
+        <div class="sm-type-row"><label class="sm-num"><span>From</span><input type="number" data-k="from" value="${a.from}" min="${P.min}" max="${P.max}" aria-label="From"><i>${P.unit}</i></label>
+          <label class="sm-num"><span>To</span><input type="number" data-k="to" value="${a.to}" min="${P.min}" max="${P.max}" aria-label="To"><i>${P.unit}</i></label></div>
+        <div class="sm-type-row"><label class="sm-num"><span>Duration</span><input type="number" data-k="dur" value="${a.dur}" min="0.05" max="20" step="0.05" aria-label="Duration in seconds"><i>s</i></label>
+          <label class="sm-num"><span>Delay</span><input type="number" data-k="delay" value="${a.delay}" min="0" max="20" step="0.05" aria-label="Delay in seconds"><i>s</i></label></div>
+        <div class="sm-type-row"><select data-k="start" aria-label="When it starts"><option value="view" ${a.start === 'view' ? 'selected' : ''}>When it scrolls into view</option><option value="load" ${a.start === 'load' ? 'selected' : ''}>When the page opens</option><option value="hover" ${a.start === 'hover' ? 'selected' : ''}>On hover</option></select>
+          <select data-k="repeat" aria-label="Repeat"><option value="once" ${a.repeat === 'once' ? 'selected' : ''}>Once</option><option value="loop" ${a.repeat === 'loop' ? 'selected' : ''}>Loop</option><option value="yoyo" ${a.repeat === 'yoyo' ? 'selected' : ''}>Back and forth</option></select></div>
+        <div class="sm-eases" role="radiogroup" aria-label="Easing">${M.EASES.map(x => `<button type="button" role="radio" class="sm-ease" data-ease="${x.id}" aria-checked="${!custom && a.ease === x.id}">${icon(x.id)}${x.name}</button>`).join('')}
+          <button type="button" role="radio" class="sm-ease" data-ease="custom" aria-checked="${custom}">${icon(custom ? a.ease : { bezier: [0.5, 0, 0.2, 1] })}Custom</button></div>
+        <div class="sm-bez" ${custom ? '' : 'hidden'}>${[0, 1, 2, 3].map(j => `<input type="number" step="0.01" data-bez="${j}" value="${custom ? a.ease.bezier[j] : [0.5, 0, 0.2, 1][j]}" aria-label="Curve ${['x1', 'y1', 'x2', 'y2'][j]}">`).join('')}</div>
+      </div>`;
+    }).join('') || '<p class="sm-note">No animations on this yet.</p>';
+  }
+  function saveAnims(play) {
+    if (!sel) return;
+    spots = spots.filter(s => !(s.anim && same(s.at, sel.at)));
+    if (sel.anim.length) spots.push({ at: sel.at, anim: sel.anim, label: sel.label });
+    frames.filter(f => f.role === 'main').forEach(f => send(f, sel.anim.length ? { rkSampleDo: 'spot', spot: { at: sel.at, anim: sel.anim }, play } : { rkSampleDo: 'unspot', at: sel.at, kind: 'anim' }));
+    drawTimeline();
+  }
+  const animBox = q('.sm-anims');
+  animBox.addEventListener('input', e => {
+    const c = e.target.closest('.sm-anim'), k = e.target.dataset.k, j = e.target.dataset.bez; if (!c || !sel) return;
+    const a = { ...sel.anim[+c.dataset.anim] };
+    if (j != null) { const b = [...c.querySelectorAll('[data-bez]')].map(x => +x.value); a.ease = { bezier: b }; }
+    else if (k && e.target.tagName === 'INPUT') { if (e.target.value === '') return; a[k] = +e.target.value; }
+    else return;
+    const n = M.cleanAnim(a); if (!n) return; sel.anim[+c.dataset.anim] = n;
+    clearTimeout(animBox.__t); animBox.__t = setTimeout(() => { saveAnims(true); if (j != null) c.querySelector('[data-ease=custom] svg path').setAttribute('d', M.curvePath(n.ease, 36, 28)); }, 150);
+  });
+  animBox.addEventListener('change', e => {
+    const c = e.target.closest('.sm-anim'), k = e.target.dataset.k; if (!c || !sel || e.target.tagName !== 'SELECT') return;
+    const i = +c.dataset.anim, a = { ...sel.anim[i], [k]: e.target.value };
+    if (k === 'prop') { const P = M.PROPS.find(x => x.id === a.prop); a.from = P.from; a.to = P.to; }
+    const n = M.cleanAnim(a); if (!n) return; sel.anim[i] = n; saveAnims(true); if (k === 'prop') { drawAnims(); animBox.querySelector(`[data-anim="${i}"] select`).focus(); }
+  });
+  animBox.addEventListener('click', e => {
+    const b = e.target.closest('button'), c = e.target.closest('.sm-anim'); if (!b || !c || !sel) return;
+    const i = +c.dataset.anim;
+    if (b.dataset.do === 'anim-del') { sel.anim.splice(i, 1); saveAnims(false); drawAnims(); q('[data-do=anim-add]').focus(); return; }
+    if (b.dataset.ease) {
+      const ease = b.dataset.ease === 'custom' ? { bezier: [...c.querySelectorAll('[data-bez]')].map(x => +x.value) } : b.dataset.ease;
+      const n = M.cleanAnim({ ...sel.anim[i], ease }); if (!n) return; sel.anim[i] = n;
+      for (const x of c.querySelectorAll('[data-ease]')) x.setAttribute('aria-checked', x === b);
+      c.querySelector('.sm-bez').hidden = b.dataset.ease !== 'custom'; saveAnims(true);
+    }
+  });
+  animBox.addEventListener('keydown', e => {
+    const b = e.target.closest('.sm-ease'); if (!b || !/^Arrow(Up|Down|Left|Right)$/.test(e.key)) return;
+    const all = [...b.parentElement.querySelectorAll('.sm-ease')], to = all[(all.indexOf(b) + (/Up|Left/.test(e.key) ? -1 : 1) + all.length) % all.length];
+    e.preventDefault(); to.focus(); to.click();
+  });
+  q('[data-do=anim-add]').addEventListener('click', () => {
+    if (!sel) return; if (sel.anim.length >= 8) return say('Eight animations on one element is the most.');
+    const used = new Set(sel.anim.map(a => a.prop)), P = M.PROPS.find(x => !used.has(x.id)) || M.PROPS[0];
+    const last = sel.anim[sel.anim.length - 1];
+    sel.anim.push(M.cleanAnim({ prop: P.id, from: P.from, to: P.to, dur: 1, delay: last ? last.delay : 0, ease: 'slow-down', start: last ? last.start : 'view' }));
+    saveAnims(true); drawAnims(); const cards = animBox.querySelectorAll('.sm-anim'); cards[cards.length - 1].querySelector('select').focus();
+  });
+
+  /* ---------- the timeline: every animation of yours, as bars you can drag ---------- */
+  const tl = q('.sm-tl'), tlRows = q('.sm-tl-rows'), range = q('.sm-tl-range');
+  const animSpots = () => spots.filter(s => s.anim && s.anim.length);
+  const span = () => Math.max(2, Math.ceil(Math.max(0, ...animSpots().flatMap(s => s.anim.map(a => a.delay + a.dur))) + 0.5));
+  function drawTimeline() {
+    const list = animSpots(); tl.hidden = !list.length; fit();
+    if (!list.length) return;
+    const T = span(); range.max = T * 1000;
+    q('.sm-tl-ruler').innerHTML = Array.from({ length: T + 1 }, (_, i) => `<span style="left:${i / T * 100}%">${i}s</span>`).join('');
+    tlRows.innerHTML = list.flatMap((s, si) => s.anim.map((a, ai) => {
+      const P = M.PROPS.find(x => x.id === a.prop), on = sel && same(sel.at, s.at);
+      return `<div class="sm-tl-row ${on ? 'on' : ''}"><button type="button" data-spot="${si}">${esc(s.label || 'Element')} · ${esc(P.name)}</button>
+        <div class="sm-tl-track"><span class="sm-tl-bar" data-spot="${si}" data-a="${ai}" style="left:${a.delay / T * 100}%;width:${a.dur / T * 100}%" title="${a.delay}s – ${+(a.delay + a.dur).toFixed(2)}s · drag to move, drag its end to change how long"><i></i></span></div></div>`;
+    })).join('');
+  }
+  tlRows.addEventListener('click', e => {
+    const b = e.target.closest('button[data-spot]'); if (!b) return; const s = animSpots()[+b.dataset.spot]; if (!s) return;
+    if (!editing) q('[data-do=edit]').click();
+    frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'select', at: s.at }));
+    tab(tabs[1]);
+  });
+  tlRows.addEventListener('pointerdown', e => {
+    const bar = e.target.closest('.sm-tl-bar'); if (!bar) return;
+    const s = animSpots()[+bar.dataset.spot], ai = +bar.dataset.a; if (!s) return;
+    const track = bar.parentElement.getBoundingClientRect(), T = span(), end = e.target.tagName === 'I', x0 = e.clientX, a0 = { ...s.anim[ai] };
+    bar.setPointerCapture(e.pointerId); e.preventDefault();
+    const move = ev => {
+      const dt = Math.round((ev.clientX - x0) / track.width * T * 20) / 20;
+      const n = M.cleanAnim(end ? { ...a0, dur: Math.max(0.05, a0.dur + dt) } : { ...a0, delay: Math.max(0, a0.delay + dt) }); if (!n) return;
+      s.anim[ai] = n; bar.style.left = n.delay / T * 100 + '%'; bar.style.width = n.dur / T * 100 + '%';
+    };
+    const up = () => {
+      bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
+      frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'spot', spot: { at: s.at, anim: s.anim }, play: true }));
+      if (sel && same(sel.at, s.at)) { sel.anim = s.anim.slice(); drawAnims(); }
+      drawTimeline();
+    };
+    bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+  });
+  q('.sm-tl-play').addEventListener('click', () => { range.value = 0; frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'anim-play' })); });
+  range.addEventListener('input', () => frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'anim-seek', t: +range.value })));
+
+  /* ---------- saving the selected element as a picture ---------- */
+  function saveGrab(g) {
+    const ok = g && (g.kind === 'png' ? typeof g.data === 'string' && /^data:image\/png;base64,/.test(g.data) : typeof g.data === 'string' && /^\s*<svg[\s>]/.test(g.data));
+    if (!ok) return say(g && g.kind === 'png' ? 'That one couldn’t be drawn as a picture (it uses pictures or fonts from another site).' : 'That isn’t an SVG.');
+    const a = document.createElement('a'), blob = g.kind === 'svg' ? new Blob([g.data], { type: 'image/svg+xml' }) : null;
+    a.href = blob ? URL.createObjectURL(blob) : g.data; a.download = `${(sel && sel.label || 'element').replace(/[^\w -]+/g, '').trim() || 'element'}.${g.kind}`;
+    document.body.append(a); a.click(); a.remove(); if (blob) setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    say(`Saved it as ${g.kind.toUpperCase()}.`);
+  }
   selBox.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !sel) return;
     if (b.dataset.radius) { for (const x of selBox.querySelectorAll('[data-radius]')) x.setAttribute('aria-checked', x === b); styleSel('radius', b.dataset.radius === 'as-is' ? null : b.dataset.radius); }
     if (b.dataset.do === 'pic-replace') { picking = sel.pic; q('#smPic').click(); }
-    if (b.dataset.do === 'sel-reset') { sel.css = {}; styleSel('size', null); showPicked({ at: sel.at, words: sel.words, now: q('.sm-sel textarea').value, pic: sel.pic, css: {}, w: 0, h: 0 }); say('Its own style is back.'); }
+    if (b.dataset.align) { const on = b.getAttribute('aria-checked') !== 'true'; for (const x of selBox.querySelectorAll('[data-align]')) x.setAttribute('aria-checked', on && x === b); styleSel('align', on ? b.dataset.align : null); }
+    if (b.dataset.do === 'grab-png' || b.dataset.do === 'grab-svg') { say('Drawing it…'); frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'grab', at: sel.at, kind: b.dataset.do.slice(5) })); }
+    if (b.dataset.do === 'sel-reset') { sel.css = {}; styleSel('size', null); frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'select', at: sel.at })); say('Its own style is back.'); }
   });
   /* words drawn by code */
   let drawnWords = [];
@@ -224,6 +384,34 @@
   }
   const host = u => { try { return new URL(u).hostname; } catch (e) { return ''; } };
 
+  /* Brand: the sample's palette as named slots, Jitter-style */
+  function brandRoles(pal) {
+    const n = { bg: 0, text: 0, line: 0, accent: 0 }, base = { bg: 'Background', text: 'Text', line: 'Line' };
+    return pal.slice(0, 8).map(p => {
+      const k = base[p.role] && !n[p.role] ? p.role : 'accent'; n[k]++;
+      return k === 'accent' ? (n.accent === 1 ? 'Accent' : 'Accent ' + n.accent) : base[k];
+    });
+  }
+  /* its own CSS animations: how long, and how they ease */
+  function drawCssAnims() {
+    const list = arr(info && info.motion && info.motion.css && info.motion.css.animations).filter(a => a && a.css && typeof a.name === 'string' && a.name && a.name !== 'script').slice(0, 12);
+    q('.sm-cssanim-note').textContent = list.length ? 'Change how long the sample’s own CSS animations take and how they ease.' : 'No CSS animations running yet. Scroll the sample, then read it again.';
+    q('.sm-cssanims').innerHTML = list.map(a => {
+      const name = str(a.name, 120), t = cssAnims.get(name) || {}, d = t.dur != null ? t.dur : parseFloat(a.dur) || '';
+      return `<div class="sm-cssanim" data-name="${esc(name)}"><span title="${esc(name)} · ${esc(arr(a.props).join(', '))}">${esc(name)}</span>
+        <input type="number" min="0.05" max="60" step="0.05" value="${d}" aria-label="${esc(name)}: seconds">
+        <select aria-label="${esc(name)}: easing"><option value="">As built</option>${M.EASES.map(x => `<option value="${x.id}" ${t.ease === x.id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div>`;
+    }).join('');
+  }
+  q('.sm-cssanims').addEventListener('change', e => {
+    const row = e.target.closest('.sm-cssanim'); if (!row) return;
+    const name = row.dataset.name, dur = +row.querySelector('input').value, ease = row.querySelector('select').value;
+    const t = { dur: dur >= 0.05 && dur <= 60 ? dur : null, ease: ease || null };
+    cssAnims.set(name, t);
+    frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'css-anim', name, dur: t.dur, ease: t.ease || '' }));
+    say(`${name} now takes ${t.dur || 'its own'}${t.dur ? 's' : ' time'}${t.ease ? ', ' + M.EASES.find(x => x.id === t.ease).name.toLowerCase() : ''}.`);
+  });
+
   /* ---------- the panel ---------- */
   const SPEEDS = [[0.5, 'Calm'], [1, 'As built'], [1.6, 'Lively'], [2.4, 'Rush']];
   const speedName = () => (SPEEDS.find(x => x[0] === speed) || [0, speed + '×'])[1];
@@ -243,10 +431,14 @@
     q('.sm-speed').innerHTML = SPEEDS.map(([v, n]) => `<button type="button" role="radio" data-speed="${v}" aria-checked="${v === speed}">${n}</button>`).join('');
     drawSections();
     const r = recipeNow();
-    q('.sm-colors').innerHTML = (info.pal || []).slice(0, 8).map(p => {
+    const roles = brandRoles(info.pal || []);
+    q('.sm-colors').innerHTML = (info.pal || []).slice(0, 8).map((p, i) => {
       const from = S.hex(p.rgb), now = S.hex(r ? S.mapColor(p.rgb, r) : p.rgb);
-      return `<label title="${esc(p.role)}"><input type="color" data-from="${from}" value="${now}" aria-label="Change the ${esc({ bg: 'background', text: 'text', line: 'line' }[p.role] || '')} colour ${from}"><span>${now}</span></label>`;
+      return `<div class="sm-brand"><b>${esc(roles[i])}</b><input type="text" data-hex="${from}" value="${now.slice(1).toUpperCase()}" maxlength="7" spellcheck="false" aria-label="${esc(roles[i])} colour, hex"><input type="color" data-from="${from}" value="${now}" aria-label="Pick the ${esc(roles[i])} colour"></div>`;
     }).join('');
+    drawCssAnims();
+    const fl = new Set([info.fonts && info.fonts.display, info.fonts && info.fonts.body, ...S.PAIRS.flat(), 'Inter', 'Manrope', 'Playfair Display', 'Syne', 'Sora', 'Outfit', 'DM Sans', 'Libre Caslon Text', 'IBM Plex Mono'].filter(Boolean));
+    q('#smFontList').innerHTML = [...fl].map(f => `<option value="${esc(f)}">`).join('');
     const m = S.describe(info.motion);
     q('.sm-moves').innerHTML = m.map(x => `<dt>${esc(x.k)}</dt><dd>${esc(x.v)}</dd>`).join('');
     q('.sm-fonts').textContent = info.fonts ? `Type: ${info.fonts.display}${info.fonts.body && info.fonts.body !== info.fonts.display ? ' and ' + info.fonts.body : ''}` : '';
@@ -383,6 +575,7 @@
     }
     if (b.dataset.do === 'fill') fillWith(q('#smSite').value.trim());
     if (b.dataset.do === 'colors-reset') { swaps = new Map(); apply(); draw(); say('Your colour picks are cleared.'); }
+    if (b.dataset.do === 'pause') { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.textContent = on ? 'Play motion' : 'Hold all motion'; frames.forEach(f => send(f, { rkSampleDo: 'pause', on })); say(on ? 'Motion held. Edit, then press Play motion.' : 'Motion is running again.'); }
     if (b.dataset.do === 'reread') { frames.filter(f => f.role === 'main').forEach(f => send(f, { rkSampleDo: 'read' })); say('Read again.'); }
   });
   panel.addEventListener('change', e => {
@@ -393,7 +586,9 @@
   // colours: live while you drag in the picker
   panel.addEventListener('input', e => {
     const c = e.target.closest('.sm-colors input[type=color]');
-    if (c) { swaps.set(c.dataset.from, c.value); c.nextElementSibling.textContent = c.value; clearTimeout(c.__t); c.__t = setTimeout(apply, 60); return; }
+    if (c) { swaps.set(c.dataset.from, c.value); c.previousElementSibling.value = c.value.slice(1).toUpperCase(); clearTimeout(c.__t); c.__t = setTimeout(apply, 60); return; }
+    const hx = e.target.closest('.sm-colors [data-hex]');
+    if (hx) { const v = '#' + hx.value.replace(/^#/, '').trim().toLowerCase(); if (!/^#[0-9a-f]{6}$/.test(v)) return; swaps.set(hx.dataset.hex, v); hx.nextElementSibling.value = v; clearTimeout(hx.__t); hx.__t = setTimeout(apply, 60); return; }
     const w = e.target.closest('[data-was]');
     if (w) {   // words: live too; "Replay with my words" puts them in before the site's scripts run
       words = words.filter(x => x[0] !== w.dataset.was); if (w.value.trim()) words.push([w.dataset.was, w.value.trim()]);
@@ -421,7 +616,7 @@
     say(`Opening ${file.name} (${(file.size / 1048576).toFixed(1)} MB)…`);
     let text;
     try {
-      [text, agentSrc] = await Promise.all([file.text(), agentSrc || fetch('sample-agent.js').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })]);
+      [text, agentSrc] = await Promise.all([file.text(), agentSrc || Promise.all(['motionkit.js', 'grabkit.js', 'sample-agent.js'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }))).then(t => t.join('\n;\n'))]);
     } catch (e) { if (me === opening) say('That file couldn’t be opened. Try again, or try another sample.'); return; }
     if (me !== opening) return;   // another file was chosen meanwhile
     html = text;
@@ -429,12 +624,15 @@
     name = file.name.replace(/\s*offline\.html?$/i, '').replace(/\.html?$/i, '');
     if (!/data-site-saver/.test(html.slice(0, 4e6))) say('This file wasn’t made by Site Saver, so it plays without its recorded files. Opening it anyway.');
     else say(`Playing ${name}. Its own scripts are running, so what you see moving is the real thing.`);
-    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map(); pics = []; spots = []; picking = null; lay = { order: [], hidden: [], copies: [] }; savedLook = null; drawnWords = []; sel = null; selBox.hidden = true;
+    info = null; looks = []; look = 'original'; words = []; speed = 1; swaps = new Map(); pics = []; spots = []; cssAnims = new Map(); picking = null; lay = { order: [], hidden: [], copies: [] }; savedLook = null; drawnWords = []; sel = null; selBox.hidden = true;
     if (saved) {
       const A = v => (Array.isArray(v) ? v : []);
       words = A(saved.words).filter(w => Array.isArray(w) && typeof w[0] === 'string' && typeof w[1] === 'string').map(w => [str(w[0], 600), str(w[1], 600)]);
       pics = A(saved.pics).filter(x => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string' && /^(https?:|data:image\/)/.test(x[1])).map(x => [str(x[0], 4000), x[1]]);
-      spots = A(saved.spots).map(x => ({ at: place(x && x.at), text: x && typeof x.text === 'string' ? str(x.text, 600) : undefined, pic: x && typeof x.pic === 'string' && /^(https?:|data:image\/)/.test(x.pic) ? x.pic : undefined, css: x && x.css && typeof x.css === 'object' ? x.css : undefined })).filter(x => x.at && (x.text != null || x.pic || x.css));
+      spots = A(saved.spots).map(x => ({ at: place(x && x.at), text: x && typeof x.text === 'string' ? str(x.text, 600) : undefined, pic: x && typeof x.pic === 'string' && /^(https?:|data:image\/)/.test(x.pic) ? x.pic : undefined, css: x && x.css && typeof x.css === 'object' ? x.css : undefined,
+        anim: x && Array.isArray(x.anim) ? x.anim.map(M.cleanAnim).filter(Boolean).slice(0, 8) : undefined, label: x && typeof x.label === 'string' ? str(x.label, 40) : undefined }))
+        .filter(x => x.at && (x.text != null || x.pic || x.css || (x.anim && x.anim.length)));
+      cssAnims = new Map(Object.entries(saved.cssAnims && typeof saved.cssAnims === 'object' ? saved.cssAnims : {}).slice(0, 40).map(([k, v]) => [str(k, 120), { dur: +(v && v.dur) >= 0.05 && +v.dur <= 60 ? +v.dur : null, ease: v && M.EASES.some(e => e.id === v.ease) ? v.ease : null }]));
       drawnWords = A(saved.drawn).filter(w => Array.isArray(w) && typeof w[0] === 'string' && typeof w[1] === 'string').map(w => [str(w[0], 200), str(w[1], 200)]);
       const L = saved.layout || {}, K = v => A(v).filter(k => typeof k === 'string').map(k => str(k, 200));
       lay = { order: K(L.order), hidden: K(L.hidden), copies: K(L.copies) };
@@ -447,12 +645,12 @@
     drawPics();
     panel.hidden = false; q('.sm-looks').innerHTML = '<p class="sm-note">Reading the sample… its variations appear here.</p>';
     clearTimeout(waiting); waiting = setTimeout(() => { if (!info && me === opening) say('The sample hasn’t answered yet: it may still be on its loader. Scroll or click it, then press “Read it again”.'); }, 12000);
-    document.body.classList.add('sm-open'); mount();
+    document.body.classList.add('sm-open'); mount(); drawTimeline();
   }
   for (const i of document.querySelectorAll('input[type=file]')) i.addEventListener('change', e => { open(e.target.files[0]); e.target.value = ''; });
   addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('sm-drag'); } });
   addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('sm-drag'); });
   addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('sm-drag'); open(e.dataTransfer.files[0]); });
 
-  window.__rkSamplePage = { open, frames, get info() { return info; } };   // for tests
+  window.__rkSamplePage = { open, frames, get info() { return info; }, get spots() { return spots; } };   // for tests
 })();
