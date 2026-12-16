@@ -411,7 +411,12 @@ function closeGear() {
     if ($('gearSheet') && !$('gearSheet').hidden && state.view === 'studio') { clearTimeout(openGear.t); openGear.t = setTimeout(() => { renderStudioPreview(); if (typeof renderFilm === 'function') renderFilm(); }, 250); }
   };
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeGear(); closeGrab(); closeCtx(); } });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  closeGear(); closeGrab(); closeCtx();
+  const ms = $('motionSheet'); if (ms && !ms.hidden) ms.hidden = true;   // "How it moves"
+  const dl = document.querySelector('.st-dlg'); if (dl) { dl.remove(); if (dl.__back && dl.__back.isConnected) dl.__back.focus(); }   // "Apply style to…"
+});
 
 /* ------------------------------------------------------------------ 4. the app wears your style */
 // on: the "Page style" button. rest: the style night mode set aside — only that one: choosing another is worn as usual.

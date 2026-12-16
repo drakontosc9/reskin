@@ -411,7 +411,7 @@ async function generate() {
 
 async function setView(v) {
   state.view = v;
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === v; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (v === 'components' || v === 'component') { $('results').hidden = false; renderGrid(); $('results').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (!state.model) {
     // nothing pasted yet: Explore is just the box to paste into, and the other tabs send you there
@@ -448,7 +448,9 @@ function tile(s) {
   f.srcdoc = renderSite(viewModel(), s, { preview: true, thumb: true, base: state.base });
   restoreDesign(s).then(ok => { if (ok && f.isConnected) f.srcdoc = renderSite(viewModel(), s, { preview: true, thumb: true, base: state.base }); });
   el.querySelector('.thumb').prepend(f);
-  el.querySelector('.thumb').onclick = () => openModal(s);
+  const th = el.querySelector('.thumb'); th.onclick = () => openModal(s);
+  th.tabIndex = 0; th.setAttribute('role', 'button'); th.setAttribute('aria-label', `Preview ${s.name}`);
+  th.onkeydown = e => { if (e.target === th && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openModal(s); } };
   el.querySelector('.var').onclick = () => showVariations(s);
   el.querySelector('.heart').onclick = e => { toggleSave(s); e.currentTarget.classList.toggle('on', isSaved(s)); };
   return el;
@@ -1230,7 +1232,7 @@ $('mDl').onclick = () => {
 };
 $('device').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  document.querySelectorAll('#device button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('#device button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
   $('mStage').classList.toggle('mobile', b.dataset.d === 'mobile');
 };
 

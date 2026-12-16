@@ -2076,13 +2076,14 @@ function templateDialog() {
 function applyStyleDialog(c) {
   if (!state.model) return toast('Paste your site on the Explore tab first');
   ensureProject();   // the Library can be open before Studio has been
-  const d = document.createElement('div'); d.className = 'st-dlg';
+  const d = document.createElement('div'); d.className = 'st-dlg'; d.__back = document.activeElement;
+  d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', `Apply ${c.name}’s style`);
   d.innerHTML = `<div class="st-dlg-box"><h3>Apply “${esc(c.name)}”’s style to…</h3>
     ${c.id && compById(c.id) ? `<button class="st-opt" data-a="btns"><b>Just my buttons</b><span>Every button on your site gets this component’s colour, shape and lettering.</span></button>
     <button class="st-opt" data-a="site"><b>My whole site</b><span>New templates built from this component’s colours, fonts and effects. You pick one in Site.</span></button>` : '<p class="st-muted">That component has been deleted.</p>'}
     ${B.project.btnCss ? '<button class="st-opt" data-a="undo"><b>Put my buttons back</b><span>Remove the button style you applied earlier.</span></button>' : ''}
     <div class="bx-row" style="justify-content:flex-end;margin-top:6px"><button class="ghost" data-a="x">Cancel</button></div></div>`;
-  document.body.appendChild(d);
+  document.body.appendChild(d); (d.querySelector('.st-opt') || d.querySelector('button')).focus();
   d.onclick = async e => {
     const a = (e.target.closest('[data-a]') || {}).dataset?.a;
     if (e.target === d || a === 'x') return d.remove();
@@ -2156,12 +2157,16 @@ function renderEditorWs() {
     if (c.icon) th.innerHTML = `<img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(c.svg)}" style="width:44px;height:44px;margin:auto;display:block;position:relative;top:50%;transform:translateY(-50%)">`;
     else { const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('tabindex', '-1'); f.setAttribute('loading', 'lazy'); f.srcdoc = compThumbDoc(c); th.appendChild(f); const fit = () => { if (th.clientWidth) f.style.transform = `scale(${th.clientWidth / 600})`; }; fit(); new ResizeObserver(fit).observe(th); }
     // drag it onto the page, or click it and then click where it should go (the same carry as the Library's cards)
-    makeCarryable(el, c, e => {
+    const pick = e => {
       if (S.swapFor) { const w = S.swapFor; S.swapFor = null; return placeComp(c.id, w.editId ? { kind: 'swap', editId: w.editId } : { kind: 'swapblock', scope: w.blockId }); }
       if (S.addAt) return placeComp(c.id, { kind: 'gap', ...S.addAt });
       if (CARRY.id === c.id) return carryCancel();   // clicking it again puts it back
       startCarry(c, e.clientX, e.clientY, { sticky: true });
-    });
+    };
+    makeCarryable(el, c, pick);
+    // the keyboard does what a click does: the same pick, from the middle of the chip
+    el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', `${c.name}: ${S.swapFor ? 'swap this one in' : S.addAt ? 'add it here' : 'pick it, then choose where it goes'}`);
+    el.addEventListener('keydown', e => { if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); const r = el.getBoundingClientRect(); pick({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }); });
     return el;
   };
   if (freshRail) comps.list.forEach(c => rail.appendChild(chip(c)));

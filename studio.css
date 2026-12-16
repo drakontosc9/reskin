@@ -571,6 +571,10 @@ body.sec-moving,body.sec-moving *{cursor:grabbing!important;user-select:none}
   .ws-dock button{padding:0 11px;height:42px}
   .ws-dock span,.ws-dl span{display:none}
   .ws-dl{width:38px;padding:0;justify-content:center}
+  /* the toolbar sits under the page, not over its headline */
+  .ws .st-stage{display:flex;flex-direction:column}
+  .ws .st-prev .bx-frame{flex:1 1 0;height:auto;min-height:0}
+  .ws-dock{position:static;transform:none;margin:8px auto;flex:none}
 }
 @media (prefers-reduced-motion:reduce){.ws-side,body.ws-open .ws-side{transition:none}}
 

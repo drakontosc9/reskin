@@ -291,7 +291,7 @@
   <a class="logo" id="home" href="./" aria-label="Reskin: about"><i></i>reskin</a>
   <div class="app-bar" id="appBar"></div>
   <div class="tabs" id="tabs">
-    <button data-view="all" class="on">Explore</button>
+    <button data-view="all" class="on" aria-current="page">Explore</button>
     <button data-view="studio">Studio</button>
     <button data-view="library">Library <span id="savedCount"></span></button>
   </div>
@@ -315,7 +315,7 @@
         </div>
       </div>
       <div class="warn" id="srcInfo" hidden></div>
-      <textarea id="src" spellcheck="false" placeholder="Your site’s link, like mysite.com. Or drag and drop an .html file here."></textarea>
+      <textarea id="src" aria-label="Your site’s link, or its HTML" spellcheck="false" placeholder="Your site’s link, like mysite.com. Or drag and drop an .html file here."></textarea>
     </div>
 
     <div class="input-card" id="tgtCard">
@@ -332,7 +332,7 @@
   </div>
 
   <div class="run-row">
-    <input id="base" placeholder="Your site's link, so its images, videos and interactive parts load (optional) — e.g. https://mysite.com/">
+    <input id="base" aria-label="Your site’s link (optional)" placeholder="Your site's link, so its images, videos and interactive parts load (optional) — e.g. https://mysite.com/">
     <button class="primary accent" id="gen">Generate styles <span>→</span></button>
   </div>
   <p class="hint">Your work stays in this browser, and pages run in a locked sandbox. When you paste a link, Reskin’s reader fetches that page for you. Ctrl + Enter to generate.</p>
@@ -415,7 +415,7 @@
 <div class="modal" id="modal" hidden>
   <div class="mbar">
     <div class="txt"><h3 id="mName"></h3><p id="mInfo"></p></div>
-    <div class="seg" id="device"><button class="on" data-d="desktop">Desktop</button><button data-d="mobile">Mobile</button></div>
+    <div class="seg" id="device"><button class="on" data-d="desktop" aria-pressed="true">Desktop</button><button data-d="mobile" aria-pressed="false">Mobile</button></div>
     <button class="ghost" id="mVar">Variations</button>
     <button class="ghost" id="mSave">Save</button>
     <button class="ghost" id="mCopy">Copy HTML</button>
