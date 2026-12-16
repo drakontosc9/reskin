@@ -282,7 +282,7 @@ function composeDoc({ edit = false, rules = true, preview = false, studio = null
     if (!c) return { id: b.id, html: '', attrs };
     let doc = compBlockDoc(c, { fill: b.fill, content: b.content, recolor: b.recolor, reportHeight: b.id, props: b.props });
     // Studio's "Edit in detail" reaches inside added components too: pick parts, apply text / style / hide edits
-    if (typeof __rkElem === 'function') doc = injectEnd(doc, `<script>${mode === 'edit' && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: b.id, mode: 'fit', act: false, links: [], inner: b.inner || [], fix: mode === 'edit' })});<\/script>`);
+    if (typeof __rkElem === 'function') doc = injectEnd(doc, `<script>${safeUrl};${mode === 'edit' && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: b.id, mode: 'fit', act: false, links: [], inner: b.inner || [], fix: mode === 'edit' })});<\/script>`);
     if (pick) doc = injectEnd(doc, pickerScript());
     return { id: b.id, attrs, html: `<iframe class="rk-comp" data-rk="${esc(b.id)}" title="${esc(c.name)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" loading="lazy" srcdoc="${esc(doc)}" style="display:block;width:100%;height:420px;border:0;background:transparent"></iframe>` };
   });

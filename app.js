@@ -984,7 +984,8 @@ function reviveSaved(html) {
 function frozenInfo(c) {
   if (c.kind === 'tsx' || c.icon) return null;
   if (c.frozenV === 2) return c.frozen || null;
-  const html = String(c.code || ''), from = (/<meta name="savepage-url" content="([^"]+)"/.exec(html) || [])[1] || (/saved from url=\(\d+\)(\S+)/.exec(html) || [])[1] || null;
+  const html = String(c.code || ''); let from = (/<meta name="savepage-url" content="([^"]+)"/.exec(html) || [])[1] || (/saved from url=\(\d+\)(\S+)/.exec(html) || [])[1] || null, host = '';
+  try { const u = new URL(from); if (/^https?:$/.test(u.protocol)) host = u.hostname; else from = null; } catch { from = null; }   // only a real web address; a relative or javascript: one is not a link
   let lost = 0, kept = 0;
   html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (m, attrs, body) => {
     if (/json|text\/plain(?![\s\S]*data-savepage-type)/.test(attrs) && !/data-savepage/.test(attrs)) return m;
@@ -994,7 +995,7 @@ function frozenInfo(c) {
     return m;
   });
   const appRoot = /<div[^>]+id="(root|__next|app|__nuxt)"/.test(html);
-  c.frozen = lost && (!kept || appRoot) ? { from, why: 'Its app code stayed on ' + (from ? new URL(from).hostname : 'the original site') + ' when it was saved.' } : null;
+  c.frozen = lost && (!kept || appRoot) ? { from, why: 'Its app code stayed on ' + (host || 'the original site') + ' when it was saved.' } : null;
   c.frozenV = 2;
   return c.frozen;
 }

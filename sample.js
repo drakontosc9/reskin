@@ -353,7 +353,8 @@
   /* ---------- saving the selected element as a picture ---------- */
   let grabbing = '';
   // an SVG is kept as a picture: no scripts, event handlers or javascript: links
-  const tameSvg = t => t.replace(/<script[\s\S]*?<\/script\s*>/gi, '').replace(/<script[^>]*\/?>/gi, '').replace(/<foreignObject[\s\S]*?<\/foreignObject\s*>/gi, '').replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(href\s*=\s*["']?)\s*javascript:[^"'\s>]*/gi, '$1#');
+  const tameSvg = t => t.replace(/<script[\s\S]*?<\/script\s*>/gi, '').replace(/<script[^>]*\/?>/gi, '').replace(/<foreignObject[\s\S]*?<\/foreignObject\s*>/gi, '').replace(/<set\b[^>]*>/gi, '').replace(/<animate\b[^>]*attributeName\s*=\s*["']?(?:xlink:)?href[^>]*>/gi, '').replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(\shref\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)|(:href\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/gi, (m, a, v, b, w) => /^["']?\s*(#|https?:|data:image\/(png|jpe?g|gif|webp);)/i.test(v || w) ? m : (a || b) + '"#"');   // links: only "#here", the web, or a picture
   function saveGrab(g) {
     const ok = g && (g.kind === 'png' ? typeof g.data === 'string' && /^data:image\/png;base64,/.test(g.data) : typeof g.data === 'string' && /^\s*<svg[\s>]/.test(g.data));
     if (!ok) return say(g && g.kind === 'png' ? 'That one couldn’t be drawn as a picture (it uses pictures or fonts from another site).' : 'That isn’t an SVG.');

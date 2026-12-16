@@ -416,7 +416,7 @@ function __rkElem(D) {
     var a = e.target.closest && e.target.closest('a[href]'); if (!a) return;
     var h = a.getAttribute('href') || ''; e.preventDefault();
     // a site link carried in ("/pricing", "#about") is relative to the site, not to this frame
-    if (h && h !== '#' && !/^javascript:/i.test(h)) parent.postMessage({ rkGo: /^[a-z][\w+.-]*:/i.test(h) ? a.href : h, newTab: a.target === '_blank' }, '*');
+    if (h && h !== '#' && safeUrl(h)) parent.postMessage({ rkGo: /^[a-z][\w+.-]*:/i.test(h) ? a.href : h, newTab: a.target === '_blank' }, '*');
   });
   // ---- a navigation bar standing in for the site's own: its menu gets the site's links, brand and call to action.
   // The menu is the biggest group of same-shaped clickable items with words (icons stay); found once, re-found only
@@ -1046,9 +1046,9 @@ function __rkStudio(EDITS, MODE, IC) {
     if (a.type === 'page' && a.href) { var pl = document.createElement('a'); pl.href = a.href; document.body.appendChild(pl); pl.click(); pl.remove(); }   // like a link in your menu: pages.js follows it in the preview
     if (a.type === 'keep' && a.href) {   // "goes where the old button went": scroll in the page for #links, else follow it
       if (a.href.charAt(0) === '#') { var to = a.href.length > 1 && document.getElementById(a.href.slice(1)); if (to) goTo(to); else if (a.href === '#') scrollTo({ top: 0, behavior: 'smooth' }); }
-      else if (MODE === 'try') window.open(a.href, '_blank', 'noopener'); else location.href = a.href;
+      else if (safeUrl(a.href)) { if (MODE === 'try') window.open(a.href, '_blank', 'noopener'); else location.href = a.href; }
     }
-    if (a.type === 'link' && a.href) { if (a.newTab || MODE === 'try') window.open(a.href, '_blank', 'noopener'); else location.href = a.href; }
+    if (a.type === 'link' && a.href && safeUrl(a.href)) { if (a.newTab || MODE === 'try') window.open(a.href, '_blank', 'noopener'); else location.href = a.href; }
     if (a.type === 'section') { var t = document.querySelector('.rk-block[data-block="' + a.block + '"]'); if (t) goTo(t); }
     if (a.type === 'top') scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -1075,7 +1075,8 @@ function __rkStudio(EDITS, MODE, IC) {
       return;
     }
     if (d.rkE) onReport(d);
-    if (d.rkGo && MODE !== 'edit' && MODE !== 'show') {
+    if (d.rkGo && typeof d.rkGo === 'string' && MODE !== 'edit' && MODE !== 'show' && Object.keys(F).some(function (k) { return F[k].f && F[k].f.contentWindow === ev.source; }) && safeUrl(d.rkGo)) {   // only from our own frames, and only a link
+      d.rkGo = d.rkGo.trim();
       if (d.rkGo.charAt(0) === '#') { var to = d.rkGo.length > 1 && document.getElementById(d.rkGo.slice(1)); if (to) goTo(to); }
       else if (d.newTab || MODE === 'try') window.open(d.rkGo, '_blank', 'noopener'); else location.href = d.rkGo;
     }
@@ -1087,7 +1088,7 @@ function __rkStudio(EDITS, MODE, IC) {
       tt.style.left = Math.min(tx + 14, innerWidth - tt.offsetWidth - 8) + 'px'; tt.style.top = Math.max(ty - 30, 6) + 'px';
     }
     if (d.rkElCtx || d.rkElWords || d.rkElWordsEnd) {
-      var id = d.rkElCtx || d.rkElWords || d.rkElWordsEnd, k = F[id]; if (!k) return;
+      var id = d.rkElCtx || d.rkElWords || d.rkElWordsEnd, k = F[id]; if (!k || k.f.contentWindow !== ev.source) return;   // a component speaks only for itself
       if (d.rkElWords) return parent.postMessage({ rkInnerWords: { editId: id, item: d.item } }, '*');
       if (d.rkElWordsEnd) { (k.tile || k.wrap).classList.remove('rk-wording'); return; }
       var r = k.f.getBoundingClientRect(), sc = r.width / (k.f.offsetWidth || r.width);
@@ -1737,7 +1738,7 @@ function elemDoc(c, e, mode, act, edit, pick) {
     ? '<style>html{overflow:hidden!important}html,body{background:transparent!important}</style>'
     : '<style>html{overflow:hidden!important}</style>';
   const links = (e.links || []).map(l => ({ path: l.path, label: l.label }));
-  return injectEnd(html, css + `<script>${edit && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, pop: !!e.pop, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e, e.app ? e.app.model : undefined) : null, app: e.app ? e.app.goes : null, still: !!e.app && c.kind === 'html' && !/<script/i.test(c.code), edit: !!edit, fix: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
+  return injectEnd(html, css + `<script>${safeUrl};${edit && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkElem})(${jsonForScript({ id: e.id, text: e.text || null, mode, act: !!act, pop: !!e.pop, links, inner: e.inner || [], nav: e.navFill ? navFillFor(c, e, e.app ? e.app.model : undefined) : null, app: e.app ? e.app.goes : null, still: !!e.app && c.kind === 'html' && !/<script/i.test(c.code), edit: !!edit, fix: !!edit })});<\/script>` + (pick ? pickerScript() : ''));
 }
 /* ---- a navigation bar from the Library standing in for the site's own ----
    Navish by structure only: a <nav> / role=navigation in it, or a setting that is a list of links. */
@@ -1814,7 +1815,7 @@ function studioScript(p, mode, pick) {
   if (mode === 'edit') S.edits = edits;   // an update to the stage needs them on their own too
   if (!edits.length && mode !== 'edit') return '';
   const icons = mode === 'edit' ? { move: ic('move'), size: ic('unfold-vertical'), place: ic('layout-grid'), swap: ic('arrow-left-right'), remove: ic('x'), up: ic('arrow-up'), down: ic('arrow-down'), hide: ic('eye-off'), plus: ic('plus'), ...(typeof renderInsp === 'function' ? { set: ic('sliders-horizontal') } : {}) } : {};   // Settings: only where section settings exist
-  return `<script>${mode === 'edit' && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkStudio})(${jsonForScript(edits)}, ${JSON.stringify(mode)}, ${jsonForScript(icons)});<\/script>`;
+  return `<script>${safeUrl};${mode === 'edit' && typeof __rkFix === 'function' ? __rkFix + ';' : ''}(${__rkStudio})(${jsonForScript(edits)}, ${JSON.stringify(mode)}, ${jsonForScript(icons)});<\/script>`;
 }
 // "make all my buttons look like this one"
 function btnCssFrom(b) {
@@ -2630,7 +2631,7 @@ addEventListener('message', e => {
     return;
   }
   if (d.rkInnerWords) {
-    const e = editById(d.rkInnerWords.editId), it = d.rkInnerWords.item; if (!e || !it) return;
+    const e = editById(d.rkInnerWords.editId), it = d.rkInnerWords.item; if (!e || !it || typeof it.text !== 'string') return;
     const snap = snapshotPage(), c = compById(e.compId), how = innerWords(e, c, it);
     saveProject(); if (how !== 'inner') { S.reveal = e.id; renderStudioPreview(); }   // shown again with the new setting, where you were
     toastUndo(`Changed to “${it.text.slice(0, 40)}”`, snap); return;

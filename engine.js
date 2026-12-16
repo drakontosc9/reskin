@@ -3,6 +3,13 @@
 /* =========================================================
    1. SAMPLE
    ========================================================= */
+// A link a page may follow: web, mail, phone, "#here" or a relative path. Anything else (javascript:, data:, vbscript:…) comes back ''.
+// Spaces, tabs and control characters are ignored when the scheme is read, because browsers ignore them too ("java\tscript:").
+// It is also sent into pages and components as text, so it uses nothing outside itself.
+function safeUrl(u) {
+  var t = String(u == null ? '' : u).trim(), m = /^([a-z][a-z0-9+.-]*):/i.exec(t.replace(/[\u0000-\u0020\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff]/g, ''));
+  return m && !/^(https?|mailto|tel)$/i.test(m[1]) ? '' : t;
+}
 const SAMPLE = `<!DOCTYPE html>
 <html>
 <head><title>Northbound Coffee</title><meta name="theme-color" content="#b4532a"></head>

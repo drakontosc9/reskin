@@ -54,10 +54,10 @@ function renderLibrary() {
     $('libBack').onclick = () => { LIB.detail = null; renderLibrary(); };
     if (B.compSel !== LIB.detail) { insStop(); B.compVar = null; }
     B.compSel = LIB.detail;
-    const c = compById(LIB.detail), fz = frozenInfo(c);
+    const c = compById(LIB.detail), fz = frozenInfo(c); if (fz && fz.from && !/^https?:\/\//i.test(fz.from)) fz.from = null;
     if (fz) {
       $('libDetail').insertAdjacentHTML('beforebegin', `<div class="frozen-help"><b>${ic('cloud-snow')} This is a still snapshot.</b> ${esc(fz.why)} It looks right, but clicks, hovers and animations that need its code won’t run.
-        <ol><li>Open its page${fz.from ? ` (<a href="${esc(fz.from)}" target="_blank" rel="noopener">${esc(new URL(fz.from).hostname + new URL(fz.from).pathname)}</a>)` : ''} and use its <b>Code</b> / <b>Copy</b> button to copy the component’s code (React / TSX / JSX).</li>
+        <ol><li>Open its page${fz.from ? ` (<a href="${esc(fz.from)}" target="_blank" rel="noopener">${esc(fz.from.replace(/^https?:\/\//i, '').replace(/[?#].*/, ''))}</a>)` : ''} and use its <b>Code</b> / <b>Copy</b> button to copy the component’s code (React / TSX / JSX).</li>
         <li>Paste it here — Reskin runs it, with its packages (motion, gsap, three…), and it replaces this snapshot everywhere it’s used.</li></ol>
         <div class="bx-row">${fz.from ? `<button class="ghost" id="fzOpen">Open its page ${ic('square-arrow-out-up-right')}</button>` : ''}<button class="primary" id="fzPaste">Paste its code</button></div>
         <textarea id="fzCode" hidden spellcheck="false" placeholder="Paste the component’s code here — one file, or all its files at once (21st.dev’s “Copy all files”). TSX / JSX, or HTML with its CSS."></textarea>
@@ -490,8 +490,11 @@ function wearStyle(s) {
   // fonts: generated styles from Google Fonts; imported designs bring their own files
   let faces = $('appFaces'); if (!faces) { faces = document.createElement('div'); faces.id = 'appFaces'; faces.hidden = true; document.head.appendChild(faces); }
   if (T) {
-    const html = (T.fontLinks || []).map(l => `<link rel="stylesheet" href="${esc(l)}">`).join('') + (T.faces ? `<style>${T.faces}</style>` : '');
-    if (faces.dataset.k !== T.name) { faces.innerHTML = html; faces.dataset.k = T.name; }
+    if (faces.dataset.k !== T.name) {   // built as elements, never as markup: font data holding </style> must stay text
+      faces.replaceChildren(...(T.fontLinks || []).map(l => { const k = document.createElement('link'); k.rel = 'stylesheet'; k.href = l; return k; }));
+      if (T.faces) { const st = document.createElement('style'); st.textContent = T.faces; faces.appendChild(st); }
+      faces.dataset.k = T.name;
+    }
     set('--font-d', T.headFont ? `${T.headFont}, Georgia, serif` : null); set('--font-b', T.bodyFont ? `${T.bodyFont}, Inter, system-ui, sans-serif` : null);
     set('--head-w', T.headWeight || null); set('--head-ls', T.headLs ? T.headLs + 'em' : null); set('--head-tt', T.headCaps ? 'uppercase' : null);
   } else {
