@@ -1948,7 +1948,7 @@ function renderFilm() {
     el.className = 'film-item' + (st.id === p.style.id ? ' on' : '') + (st.live ? ' live' : ''); el.dataset.id = st.id; el.tabIndex = 0;
     el.innerHTML = `<div class="film-th"><button class="film-zoom" title="Full preview" aria-label="Full preview">${ic('square-arrow-up-right')}</button></div><b>${st.pro ? PRO_TAG : ''}${esc(st.name)}</b><small>${st.live ? ic('sparkles') + ' animated · preview only' : st.pro ? 'Expert look · story at level 3' : esc(st.label)}</small>`;
     const f = document.createElement('iframe'); f.setAttribute('sandbox', sandboxFor(st)); f.setAttribute('tabindex', '-1'); f.setAttribute('loading', 'lazy'); f.title = st.name;
-    f.srcdoc = renderSite(viewModel(), st, { preview: true, thumb: true, base: state.base });
+    f.srcdoc = renderPage(viewModel(), st, { preview: true, thumb: true, base: state.base });
     const th = el.querySelector('.film-th'), fit = () => { if (th.clientWidth) f.style.transform = `scale(${th.clientWidth / 1280})`; };
     th.prepend(f); fit(); new ResizeObserver(fit).observe(th);
     const use = () => {

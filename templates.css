@@ -1,0 +1,28 @@
+/* Templates (stories.js) */
+  #storyGallery{width:min(1380px,96vw);max-width:none;height:94dvh;max-height:none;border:0;padding:0 3vw 4vw;border-radius:22px;background:#f8f7f4;color:#19191b;font:15px Arial,sans-serif}
+  #storyGallery::backdrop{background:#101014ae;backdrop-filter:blur(9px)}
+  #storyGallery .sgHead,#storyGallery .sgIntro,#storyGallery .sgLabel{display:flex;align-items:center;justify-content:space-between;gap:16px}
+  #storyGallery .sgHead{position:sticky;top:0;background:inherit;z-index:1;border-bottom:1px solid #dcdcd8;padding:14px 0;font-size:17px;letter-spacing:-.6px}
+  #storyGallery button{border:0;color:inherit;background:none;padding:0;text-align:left;cursor:pointer;font:inherit}
+  #storyGallery .sgHead button{border:1px solid #ccc;border-radius:50%;width:34px;height:34px;text-align:center}
+  #storyGallery h2{font:500 clamp(38px,5.4vw,84px)/1 Arial;letter-spacing:-.08em;margin:0}
+  #storyGallery h2 span{color:#ff5934}
+  #storyGallery .sgIntro{margin:3vw 0;flex-wrap:wrap}
+  #storyGallery p{max-width:300px;line-height:1.45;color:#595959;margin:0}
+  #storyGallery .sgCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:26px 18px}
+  #storyGallery .sgPreview{display:block;position:relative;overflow:hidden;aspect-ratio:1.6;border-radius:12px}
+  #storyGallery iframe{border:0;pointer-events:none;width:1200px;height:750px;transform-origin:top left}
+  #storyGallery .sgLabel{margin-top:12px;font-size:18px;letter-spacing:-.5px}
+  #storyGallery small{display:block;font:13px Arial;color:#656562;margin-top:3px}
+  #storyGallery .sgLabel i{font:20px Arial;border-radius:50%;padding:6px 10px;background:#e9e8e4}
+  #storyGallery button:is(:hover,:focus-visible) i{color:white;background:#3824d3}
+  #storyGallery button:hover .sgPreview{outline:3px solid #3824d3;outline-offset:2px}
+  #rkStory:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:9px;margin-bottom:8px;border-bottom:1px solid #444}
+  #rkStory label{display:flex;align-items:center;gap:5px}
+  #rkStory input[type=color]{width:38px}
+  #rkStory input[type=file]{width:176px}
+  #rkStory input[type=text]{width:160px}
+  #rkStory button{background:#5d46db}
+  #storyTab{font-size:14px;padding:6px 10px;font-weight:600;white-space:nowrap}
+  @media(max-width:760px){#storyTab{font-size:12px;padding:5px}}
+

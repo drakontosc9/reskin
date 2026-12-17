@@ -221,10 +221,7 @@
     apply(doc,patches);
     return '<!doctype html>'+doc.documentElement.outerHTML;
   }
-  const render = renderSite;
-  renderSite = function(m,s,opt) {
-    return output(s.originalPage || render(m,s,opt),s);
-  };
+  PAGE_PASSES.push((html,s)=>output(html,s));
 
   // Keep callbacks pending while inspecting script-driven movement.
   function frameClock(){
@@ -386,18 +383,6 @@
     <select id="rkEase" aria-label="Easing"><option value="">Easing</option><option>linear</option><option>ease-in</option><option>ease-out</option><option>ease-in-out</option></select>
     <select id="rkLoop" aria-label="Repeat"><option value="">Repeat</option><option value="1">Once</option><option value="infinite">Loop</option></select>
     <button type="submit">Apply</button></form>`;
-  const sheet=document.createElement('style');
-  sheet.textContent=`
-    #rkMotion{background:#181822;color:#f7f6ff;padding:10px;max-height:36vh;overflow:auto;font:13px system-ui}
-    #rkMotion>div,#rkFields:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:6px}
-    #rkFields:not([hidden]){margin-top:8px}
-    #rkMotion :is(input,button,select,textarea){font:inherit;background:#30303e;color:white;border:1px solid #515161;border-radius:6px;height:32px;padding:5px;max-width:180px}
-    #rkMotion :is(button:hover,button[type=submit]){background:#5945dc}
-    #rkMotion input[type=number]{width:86px}#rkMotion input::placeholder{color:#ccc}
-    #rkMotion textarea{flex:1;min-width:155px;max-width:420px}#rkStatus{color:#cdc7ff;overflow-wrap:anywhere}
-    #rkMotion [hidden]{display:none!important}
-  `;
-  document.head.append(sheet);
   let frame, current, slots, color;
   const send=data=>frame?.contentWindow?.postMessage(data,'*');
   const form=$('rkFields');
@@ -430,14 +415,13 @@
   }
   function end(){
     drawer.hidden=true;panel.hidden=true;frame=null;edit.textContent='Edit content & motion';
-    $('mPick').disabled=false;
+    const pick=$('mPick');if(pick)pick.disabled=false;   // grab.js creates it after the hooks run on the first preview
   }
-  const show=setModalDoc;
-  setModalDoc=function(html,s){
-    show(html,s);end();
+  MODAL_HOOKS.push((html,s)=>{
+    end();
     edit.hidden=!!(state.current?._built||state.current?._tgt);
     if(state.current?.originalPage) $('mVar').hidden=$('mSave').hidden=true;
-  };
+  });
   edit.onclick=()=>{
     if(!panel.hidden){setModalDoc(MPICK.html,MPICK.s);return}
     closeModalPick(); $('mPick').disabled=true;
@@ -453,20 +437,6 @@
   const stage=$('mStage');
   const layout=document.createElement('div');
   layout.id='rkLayout';stage.before(layout);layout.append(stage,drawer);
-  sheet.textContent+=`
-    #rkLayout{display:flex;flex:1;min-height:0}
-    #rkDrawer{width:min(270px,40vw);background:#fafafa;color:#202029;padding:12px;display:flex;flex-direction:column;gap:10px;border-left:1px solid #dedee5}
-    #rkDrawer[hidden],#rkLayout[hidden]{display:none}
-    #rkDrawer header,#rkDrawer nav{display:flex;align-items:center;justify-content:space-between;gap:4px}
-    #rkDrawer :is(input,button){background:white;color:#272632;border:1px solid #e1e1e8;padding:8px;border-radius:7px;min-width:0;font:13px system-ui;text-align:left}
-    #rkDrawer nav button{flex:1;text-align:center}
-    #rkDrawer section{overflow:auto;min-height:0;display:flex;flex-direction:column;gap:5px}
-    #rkDrawer section button{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
-    #rkDrawer section b{font:600 10px system-ui;color:#715cc1;min-width:23px}
-    #rkDrawer button:is(:hover,.active){background:#edeaff;border-color:#8d77f3}
-    #rkMotion #rkImage{max-width:255px}
-    @media(max-width:700px){#rkLayout{flex-direction:column}#rkDrawer{width:100%;max-height:32%;padding:6px}#rkDrawer header,#rkDrawer nav{display:none}}
-  `;
   let hasCoins=false,activeCoin=null;
   function chooseCoin(i){
     activeCoin=i;activeCaption=null;current=null;selectedImage=true;
@@ -549,7 +519,7 @@
   });
   function save(){
     const s=state.current;
-    MPICK.html=renderSite(viewModel(),s,{preview:true,base:state.base});
+    MPICK.html=renderPage(viewModel(),s,{preview:true,base:state.base});
     if(isSaved(s)){
       state.saved=state.saved.map(x=>x.id===s.id?s:x);
       store.set('reskin.saved',state.saved);

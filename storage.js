@@ -272,6 +272,7 @@ async function openStore({ ls, connect = openIdb, channel = null } = {}) {
 /* ---- start ---- */
 let store = null;
 async function startReskin(version, files) {
+  window.RESKIN_VERSION = version;   // lazy loads (stories.js) reuse this cache-busting version
   let ls; try { ls = window.localStorage; ls.getItem('reskin.owner'); } catch { ls = null; }
   if (!ls) {   // storage is blocked altogether: works until the tab is closed
     const m = new Map();

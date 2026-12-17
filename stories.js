@@ -1,3 +1,6 @@
+// The 3D runtime (~600 KB) and the template artwork (~300 KB) load only when someone opens Templates.
+const lazyScript=(()=>{const seen={};return name=>seen[name]??=new Promise((ok,fail)=>{const s=document.createElement('script');s.src=name+'.js?v='+(window.RESKIN_VERSION||'');s.onload=ok;s.onerror=()=>{delete seen[name];fail(new Error('Could not load '+name))};document.head.append(s)})})();
+const loadArt=()=>lazyScript('object-art'), loadRuntime=()=>lazyScript('objects');
 const storyLibrary = [
   ['Solar Drift','Scroll story','Helios','Solar Drift','A field recording of light in motion.','Solar observatory','The long exposure','A single orbit traces the changing temperature of a star. Follow the light from its first flare to the last ember.','#171411','#fff4de','#ff6739','Arial'],
   ['Orbit Works','3D showcase','Orbit Works','In good company.','A collection of objects that move together.','Series 01','A closer look','Drag the sculpture to turn it. Each face in the orbit belongs to a different collaborator.','#d5f4ea','#093d39','#67edbe','Georgia'],
@@ -65,14 +68,14 @@ function storyRuntime(config){
 }
 function storyPage(o,thumb=false){
   const {i}=o;
-  const art=k=>objectArt[k%6];
+  const art=k=>window.objectArt[k%6];
   const logos=['✦','◉','✳','◒','✚','↗','✿','◆'].map((char,k)=>{
     const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text x="50" y="70" font-size="60" text-anchor="middle" fill="#0b5344">${char}</text></svg>`;
     return `<img alt="Orbit logo ${k+1}" style="--a:${k*45}deg" src="${o.logos[k]||'data:image/svg+xml,'+encodeURIComponent(svg)}">`;
   }).join('');
   const interactive=i===1&&!thumb;
   const config={kind:i,color:o.accent,speed:o.speed,model:o.model,ext:o.ext};
-  const script=interactive?`<script>${objectRuntime.replace(/<\/script/gi,'<\\/script')}</script>`:'';
+  const script=interactive?`<script>${window.objectRuntime.replace(/<\/script/gi,'<\\/script')}</script>`:'';
   const pictures=i===4?[4,3,0,2,5,1]:[i,(i+2)%6,(i+4)%6];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.brand)} — ${esc(o.title)}</title>
 <style>
@@ -147,38 +150,14 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
   dialog.innerHTML=`<div class="sgHead"><b>reskin　/　Templates</b><button aria-label="Close templates">✕</button></div>
   <div class="sgIntro"><h2>Stories in motion<span>.</span></h2><p>Choose a starting point. Replace the artwork, set the pace and make it yours.</p></div>
   <div class="sgCards"></div>`;
-  const style=document.createElement('style');
-  style.textContent=`
-  #storyGallery{width:min(1380px,96vw);max-width:none;height:94dvh;max-height:none;border:0;padding:0 3vw 4vw;border-radius:22px;background:#f8f7f4;color:#19191b;font:15px Arial,sans-serif}
-  #storyGallery::backdrop{background:#101014ae;backdrop-filter:blur(9px)}
-  #storyGallery .sgHead,#storyGallery .sgIntro,#storyGallery .sgLabel{display:flex;align-items:center;justify-content:space-between;gap:16px}
-  #storyGallery .sgHead{position:sticky;top:0;background:inherit;z-index:1;border-bottom:1px solid #dcdcd8;padding:14px 0;font-size:17px;letter-spacing:-.6px}
-  #storyGallery button{border:0;color:inherit;background:none;padding:0;text-align:left;cursor:pointer;font:inherit}
-  #storyGallery .sgHead button{border:1px solid #ccc;border-radius:50%;width:34px;height:34px;text-align:center}
-  #storyGallery h2{font:500 clamp(38px,5.4vw,84px)/1 Arial;letter-spacing:-.08em;margin:0}
-  #storyGallery h2 span{color:#ff5934}
-  #storyGallery .sgIntro{margin:3vw 0;flex-wrap:wrap}
-  #storyGallery p{max-width:300px;line-height:1.45;color:#595959;margin:0}
-  #storyGallery .sgCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:26px 18px}
-  #storyGallery .sgPreview{display:block;position:relative;overflow:hidden;aspect-ratio:1.6;border-radius:12px}
-  #storyGallery iframe{border:0;pointer-events:none;width:1200px;height:750px;transform-origin:top left}
-  #storyGallery .sgLabel{margin-top:12px;font-size:18px;letter-spacing:-.5px}
-  #storyGallery small{display:block;font:13px Arial;color:#656562;margin-top:3px}
-  #storyGallery .sgLabel i{font:20px Arial;border-radius:50%;padding:6px 10px;background:#e9e8e4}
-  #storyGallery button:is(:hover,:focus-visible) i{color:white;background:#3824d3}
-  #storyGallery button:hover .sgPreview{outline:3px solid #3824d3;outline-offset:2px}
-  #rkStory:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:9px;margin-bottom:8px;border-bottom:1px solid #444}
-  #rkStory label{display:flex;align-items:center;gap:5px}
-  #rkStory input[type=color]{width:38px}
-  #rkStory input[type=file]{width:176px}
-  #rkStory input[type=text]{width:160px}
-  #rkStory button{background:#5d46db}
-  #storyTab{font-size:14px;padding:6px 10px;font-weight:600;white-space:nowrap}
-  @media(max-width:760px){#storyTab{font-size:12px;padding:5px}}
-  `;
-  document.head.append(style);document.body.append(dialog);
+  document.body.append(dialog);
   const drafts=new Map();
-  function openStory(i){
+  async function loadTemplateAssets(i=-1){
+    try{await loadArt();if(i===1)await loadRuntime();return true}
+    catch{toast('Templates could not load. Check your connection.');return false}
+  }
+  async function openStory(i){
+    if(!await loadTemplateAssets(i))return;
     dialog.close();
     const o=newStory(i);
     const s=drafts.get(i)||{id:newId(),name:o.name,live:true,story:o,originalPage:storyPage(o)};
@@ -186,13 +165,14 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
     state.current=s;
     $('modal').hidden=false;document.body.style.overflow='hidden';
     $('mName').textContent=s.name;$('mInfo').textContent=s.story.category+' · Download to keep changes';
-    setModalDoc(renderSite(null,s),s);$('rkEdit').click();
+    setModalDoc(renderPage(null,s),s);$('rkEdit').click();
   }
   const resize=new ResizeObserver(entries=>entries.forEach(({target,contentRect})=>{
     target.firstChild.style.transform=`scale(${contentRect.width/1200})`;
   }));
   dialog.querySelector('button').onclick=()=>dialog.close();
-  function gallery(){
+  async function gallery(){
+    if(!await loadTemplateAssets())return;
     if(!dialog.querySelector('iframe')){
       storyLibrary.forEach(([name,category],i)=>{
         const b=document.createElement('button');
@@ -232,9 +212,11 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
   }
   $('rkEdit').addEventListener('click',sync);
   $('storyBack').onclick=()=>{closeModal();gallery()};
-  function update(s,o){
+  async function update(s,o){
+    if(!await loadTemplateAssets(o.i))return;
+    if(state.current!==s||$('modal').hidden)return;
     s.story=o;s.originalPage=storyPage(o);
-    setModalDoc(renderSite(null,s),s);$('rkEdit').click();
+    setModalDoc(renderPage(null,s),s);$('rkEdit').click();
   }
   $('storyRestore').onclick=()=>update(state.current,newStory(state.current.story.i));
   $('storyApply').onclick=async()=>{
@@ -252,6 +234,6 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
       for(let j=0;j<bytes.length;j+=8192)raw+=String.fromCharCode(...bytes.subarray(j,j+8192));
       o.model=btoa(raw);
     }
-    if(s===state.current&&!$('modal').hidden)update(s,o);
+    if(s===state.current&&!$('modal').hidden)await update(s,o);
   };
 })();

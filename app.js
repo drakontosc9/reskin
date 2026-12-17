@@ -4,6 +4,9 @@
    ========================================================= */
 const $ = id => document.getElementById(id);
 const VIEWS = {};   // extra tabs (builder.js registers Component + Build)
+const PAGE_PASSES = [];   // (html, style) => html, run on every page Reskin renders (motion.js: your content and motion edits)
+const MODAL_HOOKS = [];   // (html, style) => void, run after the full preview shows a page (motion.js: editor buttons)
+function renderPage(m, s, opt) { let html = s.originalPage || renderSite(m, s, opt); for (const pass of PAGE_PASSES) html = pass(html, s, opt); return html; }
 // store (your work and settings) comes from storage.js
 const state = {
   model: null, srcKey: null, srcName: '', srcAssets: new Map(), base: '',
@@ -495,8 +498,8 @@ function tile(s) {
     <button class="icon heart ${isSaved(s) ? 'on' : ''}" title="Save">${ICON_HEART}</button></div>`;
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', sandboxFor(s)); f.setAttribute('tabindex', '-1'); f.title = s.name;
-  f.srcdoc = renderSite(viewModel(), s, { preview: true, thumb: true, base: state.base });
-  restoreDesign(s).then(ok => { if (ok && f.isConnected) f.srcdoc = renderSite(viewModel(), s, { preview: true, thumb: true, base: state.base }); });
+  f.srcdoc = renderPage(viewModel(), s, { preview: true, thumb: true, base: state.base });
+  restoreDesign(s).then(ok => { if (ok && f.isConnected) f.srcdoc = renderPage(viewModel(), s, { preview: true, thumb: true, base: state.base }); });
   el.querySelector('.thumb').prepend(f);
   const th = el.querySelector('.thumb'); th.onclick = () => openModal(s);
   th.tabIndex = 0; th.setAttribute('role', 'button'); th.setAttribute('aria-label', `Preview ${s.name}`);
@@ -741,7 +744,7 @@ function renderAdvPreview() {
   if (!s) { box.innerHTML = '<div class="empty">Generate styles first</div>'; return; }
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', sandboxFor(s)); f.setAttribute('tabindex', '-1');
-  f.srcdoc = renderSite(viewModel(), s, { preview: true, base: state.base });
+  f.srcdoc = renderPage(viewModel(), s, { preview: true, base: state.base });
   box.replaceChildren(f);
   const fit = () => { if (box.clientWidth) f.style.transform = `scale(${box.clientWidth / 1280})`; };
   fit(); new ResizeObserver(fit).observe(box);
@@ -1244,6 +1247,7 @@ function setModalDoc(html, s) {
   f.setAttribute('sandbox', sandboxFor(s)); f.title = 'Full preview';
   $('mStage').replaceChildren(f);
   f.srcdoc = injectPreviewCss(html);
+  for (const hook of MODAL_HOOKS) hook(html, s);
 }
 function openModal(s) {
   state.current = s;
@@ -1252,12 +1256,12 @@ function openModal(s) {
   $('mSave').innerHTML = saveLabel(isSaved(s));
   $('modal').hidden = false;
   document.body.style.overflow = 'hidden';
-  const show = () => setModalDoc(renderSite(viewModel(), s, { preview: true, base: state.base }), s);
+  const show = () => setModalDoc(renderPage(viewModel(), s, { preview: true, base: state.base }), s);
   show();
   restoreDesign(s).then(ok => { if (ok && state.current === s && !$('modal').hidden) show(); });
 }
 function closeModal() { $('modal').hidden = true; document.body.style.overflow = ''; $('mStage').replaceChildren(); }
-const fullHtml = () => state.current && state.current._built ? composeDoc({}) : renderSite(viewModel(), state.current, { base: state.base });
+const fullHtml = () => state.current && state.current._built ? composeDoc({}) : renderPage(viewModel(), state.current, { base: state.base });
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 // the Save button: an outline heart, filled once it's saved
 const saveLabel = (on, long) => on ? `${ic('heart', 'ic-on')} Saved` : `${ic('heart')} ${long ? 'Save this style' : 'Save'}`;

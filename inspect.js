@@ -388,7 +388,7 @@ function insTweak(list, what) {
 }
 function insShowStyle() { insPost({ rkInspectCss: tweakCss({ tweaks: JSON.parse(INS.draft.code) }) }); insRender(); if (typeof paintStyleEditor === 'function') paintStyleEditor(); }
 function styleInspectDoc(c) {
-  let html = renderSite(viewModel(), { ...c.style, tweaks: null }, { preview: true, base: state.base });
+  let html = renderPage(viewModel(), { ...c.style, tweaks: null }, { preview: true, base: state.base });
   if (!c.style.live) html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');   // only animated styles run code of their own
   return injectEnd(injectPreviewCss(html), `<script>window.__RK_STYLE=window.__RK_HTML=1;window.__RK_MAP=[];(${__rkInspect})();<\/script>`);
 }
