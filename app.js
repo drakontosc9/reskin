@@ -4,6 +4,12 @@
    ========================================================= */
 const $ = id => document.getElementById(id);
 const VIEWS = {};   // extra tabs (builder.js registers Component + Build)
+const VIEW_BANNERS = {   // each extra tab's heading and one line under it
+  build: ['Build your site', 'Move parts around, swap in components, and choose when each part shows.'],
+  studio: ['Studio', 'Pick a template, collect components, then drop them onto your page.'],
+  component: ['Component', 'Preview one component on its own, try variations, then add it to your site.'],
+};
+const NO_SITE_VIEWS = new Set(['components', 'component', 'templates']);   // tabs that work before you've pasted a site
 const PAGE_PASSES = [];   // (html, style) => html, run on every page Reskin renders (motion.js: your content and motion edits)
 const MODAL_HOOKS = [];   // (html, style) => void, run after the full preview shows a page (motion.js: editor buttons)
 function renderPage(m, s, opt) { let html = s.originalPage || renderSite(m, s, opt); for (const pass of PAGE_PASSES) html = pass(html, s, opt); return html; }
@@ -465,7 +471,7 @@ async function generate() {
 async function setView(v) {
   state.view = v;
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === v; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  if (v === 'components' || v === 'component') { $('results').hidden = false; renderGrid(); $('results').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (NO_SITE_VIEWS.has(v)) { $('results').hidden = false; renderGrid(); $('results').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (!state.model) {
     // nothing pasted yet: Explore is just the box to paste into, and the other tabs send you there
     if (!$('src').value.trim()) { $('results').hidden = true; if (v !== 'all') { setView('all'); shakeSrc(); toast('Link to your site or drop in its HTML first'); } return; }
@@ -516,11 +522,8 @@ function renderGrid() {
   if (VIEWS[state.view]) {
     g.style.display = 'none'; $('adv').hidden = true; $('comps').hidden = true;
     $('chips').style.display = 'none'; $('moreWrap').style.display = 'none';
-    $('banner').innerHTML = state.view === 'build'
-      ? `<h2>Build your site</h2><span class="found">Move parts around, swap in components, and choose when each part shows.</span>`
-      : state.view === 'studio'
-      ? `<h2>Studio</h2><span class="found">Pick a template, collect components, then drop them onto your page.</span>`
-      : `<h2>Component</h2><span class="found">Preview one component on its own, try variations, then add it to your site.</span>`;
+    const [title, line] = VIEW_BANNERS[state.view] || VIEW_BANNERS.component;
+    $('banner').innerHTML = `<h2>${title}</h2><span class="found">${line}</span>`;
     VIEWS[state.view]();
     updateSavedCount();
     return;

@@ -294,6 +294,7 @@
   <div class="app-bar" id="appBar"></div>
   <div class="tabs" id="tabs">
     <button data-view="all" class="on" aria-current="page">Explore</button>
+    <button data-view="templates">Templates</button>
     <button data-view="studio">Studio</button>
     <button data-view="library">Library <span id="savedCount"></span></button>
   </div>
@@ -356,6 +357,7 @@
         <p class="land-lead" data-name="lead" data-step="Text style" data-at="0.04">Reskin gives the site you already have a new look. Try styles, drag in new parts and change the words, all without code.</p>
         <button class="land-sample" id="landSample" type="button">See it on a sample site</button>
         <a class="land-skip" href="#start" data-name="skip" data-step="Button style" data-at="0.28">Go straight to the tool</a>
+        <a class="land-alt" id="landTemplates" href="#start">Or start from a template</a>
       </div>
       <ol class="land-facts" data-name="facts" data-step="Three columns" data-at="0.16">
         <li><small>01</small><b>Paste</b><span>Your site’s link, a saved page or its code.</span></li>
@@ -405,6 +407,7 @@
   <div class="grid" id="grid"></div>
   <div class="adv" id="adv" hidden></div>
   <div class="comps" id="comps" hidden></div>
+  <div id="templatesView" data-viewbox="templates" hidden></div>
   <div id="compView" data-viewbox="component" hidden></div>
   <div id="buildView" data-viewbox="build" hidden></div>
   <div id="studioView" data-viewbox="studio" hidden></div>

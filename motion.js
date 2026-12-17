@@ -80,6 +80,10 @@
     watch.observe(document.body,{childList:true,subtree:true});
     setTimeout(()=>watch.disconnect(),10000);
   }
+  // ---- Adapters for specific saved pages ----
+  // Two pages need their own handling because their words and pictures live inside bundled scripts.
+  // Everything else in this file works on any page. (The editor below marks its adapter hooks "adapter:".)
+
   // Site Saver's FORMAT reel stores two captions per slide in a base64 module.
   // Only replace the matched literal values. Never evaluate the imported JS here.
   function reel(html, changes=[], labels=[]) {
@@ -208,6 +212,8 @@
     const values=Array.from(new Map(edits.map(x=>[x.coin,x])).values());
     return injectHeadStart(result,'<script data-rk-coins>('+coinBridge+')('+jsonForScript(values)+','+editing+')</script>');
   }
+
+  // ---- End of adapters ----
 
   function output(html, s) {
     if (!s?.edits?.length) return html;
@@ -350,62 +356,104 @@
     list(); setTimeout(list,900);
   }
 
+  // ---- The editor panel ----
+  // The page sits on the left with a timeline under it. One panel on the right holds
+  // Template (stories.js adds it), Selected and Content.
+  const FIELD=(id,label,control,cls='')=>`<label class="rk-f ${cls}">${label}${control.replace('>',' id="'+id+'">')}</label>`;
+  const opts=list=>list.map(o=>`<option>${o}</option>`).join('');
   const edit = document.createElement('button');
-  edit.className='ghost'; edit.id='rkEdit'; edit.textContent='Edit content & motion';
+  edit.className='ghost'; edit.id='rkEdit'; edit.textContent='Edit';
+  edit.title='Edit words, pictures and motion';
   $('mVar').before(edit);
-  const panel=document.createElement('div');
-  panel.id='rkMotion';panel.hidden=true;
-  $('mStage').before(panel);
+
+  const timeline=document.createElement('div');
+  timeline.id='rkTimeline';timeline.hidden=true;
+  timeline.innerHTML=`<div class="rk-tl">
+    <button class="ghost" data-op="restart">Replay</button>
+    <button class="ghost" id="rkPlay" aria-label="Pause">Pause</button>
+    <select id="rkMode" aria-label="Timeline follows"><option value="seek">Animation</option><option value="scroll">Page scroll</option></select>
+    <input type="range" min="0" max="100" value="0" aria-label="Progress">
+    <select aria-label="Animated elements" id="rkItems"></select></div>
+    <p id="rkStatus" role="status"></p>`;
+
+  const panel=document.createElement('aside');
+  panel.id='rkPanel';panel.hidden=true;panel.setAttribute('aria-label','Edit this page');
   panel.innerHTML=`
-    <div><strong>Motion</strong>
-    <button data-op="restart">Replay</button><button data-op="pause">Pause</button><button data-op="play">Play</button>
-    <select id="rkMode" aria-label="Timeline"><option value="seek">Animation</option><option value="scroll">Page scroll</option></select>
-    <input type="range" min="0" max="100" value="0" aria-label="Animation progress">
-    <select aria-label="Animated elements" id="rkItems"></select><button id="rkScan">Animations</button><button id="rkList">Content</button>
-    <button id="rkUndo">Undo edit</button><button id="rkParent">Select parent</button>
-    <span id="rkStatus">Click a word, logo or animated element.</span></div>
-    <form hidden id="rkFields">
-    <input type="file" id="rkImage" aria-label="Replace image" accept="image/jpeg,image/png,image/webp,image/gif,image/avif">
-    <select id="rkFit" aria-label="Image fit"><option value="">Image fit</option><option>cover</option><option>contain</option><option>fill</option></select>
-    <select id="rkAlign" aria-label="Alignment"><option value="">Align</option><option>left</option><option>center</option><option>right</option></select>
-    <input type="number" id="rkHeight" min=".1" max="10" step=".05" placeholder="Leading" aria-label="Line height">
-    <select id="rkSlot" aria-label="Text node"></select>
-    <textarea id="rkWords" rows="1" placeholder="Replace text" aria-label="Replace text"></textarea>
-    <select id="rkFont" aria-label="Typeface"><option value="">Typeface</option><option>Arial</option><option>Georgia</option><option>Impact</option><option>Courier New</option><option>system-ui</option></select>
-    <input type="number" id="rkSize" min="1" max="2000" placeholder="Size px" aria-label="Size px">
-    <select id="rkWeight" aria-label="Weight"><option value="">Weight</option><option>300</option><option>400</option><option>600</option><option>700</option><option>900</option></select>
-    <input type="number" id="rkTracking" min="-50" max="200" step=".1" placeholder="Track px" aria-label="Tracking px">
-    <input type="color" id="rkColor" aria-label="Text color" title="Text color">
-    <select id="rkEffect" aria-label="Motion effect"><option value="">Keep motion</option><option>Rise</option><option>Reveal</option><option>Zoom</option><option>Fade</option><option>None</option></select>
-    <input type="number" id="rkScale" min="1" max="2000" placeholder="Scale %" aria-label="Scale percent">
-    <input type="number" id="rkTime" min="1" max="600000" placeholder="Time ms" aria-label="Duration ms">
-    <input type="number" id="rkDelay" min="-60000" max="60000" placeholder="Delay ms" aria-label="Delay ms">
-    <select id="rkEase" aria-label="Easing"><option value="">Easing</option><option>linear</option><option>ease-in</option><option>ease-out</option><option>ease-in-out</option></select>
-    <select id="rkLoop" aria-label="Repeat"><option value="">Repeat</option><option value="1">Once</option><option value="infinite">Loop</option></select>
-    <button type="submit">Apply</button></form>`;
+    <section class="rk-grp" id="rkTemplate" hidden><h4>Template</h4></section>
+    <section class="rk-grp"><h4>Selected</h4>
+      <p class="rk-empty" id="rkEmpty">Click a word, picture or moving part on the page.</p>
+      <form hidden id="rkFields"><div class="rk-grid">
+        ${FIELD('rkSlot','Which text','<select></select>','span2')}
+        ${FIELD('rkWords','Text','<textarea rows="2"></textarea>','span2')}
+        ${FIELD('rkFont','Typeface',`<select><option value="">Keep</option>${opts(['Arial','Georgia','Impact','Courier New','system-ui'])}</select>`)}
+        ${FIELD('rkSize','Size (px)','<input type="number" min="1" max="2000">')}
+        ${FIELD('rkWeight','Weight',`<select><option value="">Keep</option>${opts([300,400,600,700,900])}</select>`)}
+        ${FIELD('rkTracking','Letter spacing (px)','<input type="number" min="-50" max="200" step=".1">')}
+        ${FIELD('rkHeight','Line height','<input type="number" min=".1" max="10" step=".05">')}
+        ${FIELD('rkAlign','Align',`<select><option value="">Keep</option>${opts(['left','center','right'])}</select>`)}
+        ${FIELD('rkColor','Text colour','<input type="color">')}
+        ${FIELD('rkImage','Replace picture','<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif">','span2')}
+        ${FIELD('rkFit','Picture fit',`<select><option value="">Keep</option>${opts(['cover','contain','fill'])}</select>`)}
+        <h5 class="rk-sub span2">Motion</h5>
+        ${FIELD('rkEffect','Entrance',`<select><option value="">Keep motion</option>${opts(['Rise','Reveal','Zoom','Fade','None'])}</select>`)}
+        ${FIELD('rkScale','Scale (%)','<input type="number" min="1" max="2000">')}
+        ${FIELD('rkTime','Duration (ms)','<input type="number" min="1" max="600000">')}
+        ${FIELD('rkDelay','Delay (ms)','<input type="number" min="-60000" max="60000">')}
+        ${FIELD('rkEase','Easing',`<select><option value="">Keep</option>${opts(['linear','ease-in','ease-out','ease-in-out'])}</select>`)}
+        ${FIELD('rkLoop','Repeat','<select><option value="">Keep</option><option value="1">Once</option><option value="infinite">Loop</option></select>')}
+      </div><div class="rk-acts"><button type="submit" class="primary">Apply</button></div></form>
+      <div class="rk-acts"><button type="button" class="ghost" id="rkParent">Select parent</button><button type="button" class="ghost" id="rkUndo">Undo edit</button></div>
+    </section>
+    <section class="rk-grp rk-content"><h4>Content</h4>
+      <input type="search" placeholder="Find a word or picture" aria-label="Search content">
+      <div class="seg" role="group" aria-label="Show"><button class="on" aria-pressed="true">All</button><button aria-pressed="false">Text</button><button aria-pressed="false">Images</button></div>
+      <div class="rk-list"></div>
+    </section>`;
+
+  const stage=$('mStage'), layout=document.createElement('div'), main=document.createElement('div');
+  layout.id='rkLayout';main.id='rkMain';
+  stage.before(layout);main.append(stage,timeline);layout.append(main,panel);
+
   let frame, current, slots, color;
+  let hasCoins=false,activeCoin=null,layers=[],captions=[],activeCaption=null,filter='All',selectedImage=false;
   const send=data=>frame?.contentWindow?.postMessage(data,'*');
-  const form=$('rkFields');
+  const form=$('rkFields'), range=timeline.querySelector('[type=range]'), play=$('rkPlay');
+  const search=panel.querySelector('[type=search]'), list=panel.querySelector('.rk-list'), seg=panel.querySelector('.seg');
+  const status=text=>{$('rkStatus').textContent=text};
+  const setPlaying=on=>{play.textContent=on?'Pause':'Play';play.setAttribute('aria-label',play.textContent);play.dataset.on=on};
+
+  // Selected group: show the form, or the hint. ids limits which fields show.
+  function showForm(on,ids){
+    form.hidden=!on;$('rkEmpty').hidden=on;
+    if(!on)return;
+    form.reset();
+    for(const el of form.elements)if(el.type!=='submit')el.closest('label').hidden=!!ids&&!ids.includes(el.id);
+    form.querySelector('.rk-sub').hidden=!!ids;
+    form.closest('section').scrollIntoView({block:'start'});
+  }
+  const hideFields=(ids,on)=>ids.forEach(k=>{$('rk'+k).closest('label').hidden=on});
+
   function mount(){
     captions=[];activeCaption=null;layers=[];hasCoins=false;activeCoin=null;
     const s=state.current;
-    reel(s.originalPage||(s.live && designFor(s)?.liveBase)||MPICK.html,s.edits||[],captions);
+    reel(s.originalPage||(s.live && designFor(s)?.liveBase)||MPICK.html,s.edits||[],captions);   // adapter: reel captions
     content();
-    form.hidden=true; current=null;panel.querySelector('[type=range]').value=0;
+    showForm(false);current=null;range.value=0;setPlaying(true);
     $('rkUndo').disabled=!state.current.edits?.length;
-    $('rkStatus').textContent='Click a word, logo or animated element.';
+    $('rkParent').disabled=true;
+    status('');
     frame=document.createElement('iframe');
     frame.title='Edit text and motion';
     frame.setAttribute('sandbox','allow-scripts');
     const nonce=crypto.getRandomValues(new Uint32Array(4)).join('');
     let html=injectPreviewCss(MPICK.html);
-    if(MPICK.s.live && html.includes('shards-petals-coins.ktx2')){
+    if(MPICK.s.live && html.includes('shards-petals-coins.ktx2')){   // adapter: coin ring
       html=coins(html,(s.edits||[]).filter(x=>Number.isInteger(x.coin)),true);
       hasCoins=html.includes('data-rk-coins');content();
       if(hasCoins){
         $('rkMode').value='scroll';
-        panel.querySelector('[type=range]').value=26;
-        $('rkStatus').textContent='Loading the coin scene · Click a logo or choose one in Content';
+        range.value=26;
+        status('Loading the coin scene. Click a logo, or choose one in Content.');
       }
     }
     if(MPICK.s.live) html=injectHeadStart(html,SRCDOC_SHIM+'<script>('+frameClock+')()</script>');
@@ -414,7 +462,8 @@
     $('mStage').replaceChildren(frame);
   }
   function end(){
-    drawer.hidden=true;panel.hidden=true;frame=null;edit.textContent='Edit content & motion';
+    $('modal').classList.remove('editing');
+    panel.hidden=timeline.hidden=true;frame=null;edit.textContent='Edit';
     const pick=$('mPick');if(pick)pick.disabled=false;   // grab.js creates it after the hooks run on the first preview
   }
   MODAL_HOOKS.push((html,s)=>{
@@ -425,30 +474,35 @@
   edit.onclick=()=>{
     if(!panel.hidden){setModalDoc(MPICK.html,MPICK.s);return}
     closeModalPick(); $('mPick').disabled=true;
-    edit.textContent='Done editing';panel.hidden=false;drawer.hidden=false;filter='All';search.value='';mount();
+    edit.textContent='Done';$('modal').classList.add('editing');panel.hidden=timeline.hidden=false;
+    filter='All';search.value='';syncSeg();mount();
   };
-  panel.querySelectorAll('[data-op]').forEach(b=>b.onclick=()=>b.dataset.op==='restart' && !$('rkItems').options[1] ? mount() : send({transport:b.dataset.op}));
-  panel.querySelector('[type=range]').oninput=e=>send({transport:$('rkMode').value,progress:e.target.value/100});
-    const drawer=document.createElement('aside');
-  drawer.id='rkDrawer';drawer.hidden=true;
-  drawer.innerHTML=`<header><strong>Content</strong><button aria-label="Close content">×</button></header>
-    <input type="search" placeholder="Find a word or image" aria-label="Search content">
-    <nav><button>All</button><button>Text</button><button>Images</button></nav><section></section>`;
-  const stage=$('mStage');
-  const layout=document.createElement('div');
-  layout.id='rkLayout';stage.before(layout);layout.append(stage,drawer);
-  let hasCoins=false,activeCoin=null;
-  function chooseCoin(i){
+
+  // timeline
+  timeline.querySelector('[data-op=restart]').onclick=()=>{
+    setPlaying(true);
+    if(!$('rkItems').options[1])mount();else{send({transport:'restart'});send({scan:true})}
+  };
+  play.onclick=()=>{const on=play.dataset.on!=='true';setPlaying(on);send({transport:on?'play':'pause'})};
+  range.oninput=e=>{
+    const mode=$('rkMode').value;
+    if(mode==='seek')setPlaying(false);   // seeking holds the animation
+    send({transport:mode,progress:e.target.value/100});
+  };
+  $('rkItems').onchange=e=>send({choose:e.target.selectedIndex-1});
+  $('rkParent').onclick=()=>send({up:true});
+  $('rkSlot').onchange=()=>{$('rkWords').value=slots[$('rkSlot').selectedIndex]?.[1]||''};
+  $('rkColor').oninput=()=>color=true;
+
+  // Content group
+  function chooseCoin(i){   // adapter: coin ring
     activeCoin=i;activeCaption=null;current=null;selectedImage=true;
-    form.reset();form.hidden=false;
-    for(const field of form.elements)field.hidden=field.id!=='rkImage'&&field.type!=='submit';
-    $('rkStatus').textContent='Floating logo '+(i+1)+' · Choose a square image, then Apply';
+    showForm(true,['rkImage']);
+    status('Floating logo '+(i+1)+'. Choose a square image, then Apply.');
   }
-  let layers=[],captions=[],activeCaption=null,filter='All',selectedImage=false;
-  const search=drawer.querySelector('input');
+  function syncSeg(){seg.querySelectorAll('button').forEach(b=>{const on=b.textContent===filter;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)})}
   function content(){
-    const section=drawer.querySelector('section');
-    section.replaceChildren();
+    list.replaceChildren();
     const faces=hasCoins?Array.from({length:8},(_,coin)=>({image:true,coin,label:'Floating logo '+(coin+1)})):[];
     const records=[...faces,...captions.map(([caption,label])=>({caption,label:'Slide '+caption+' · '+label})),...layers];
     for(const row of records){
@@ -456,43 +510,34 @@
       if(filter!=='All' && (filter==='Images')!==!!image)continue;
       if(!label.toLowerCase().includes(search.value.toLowerCase()))continue;
       const b=document.createElement('button'),icon=document.createElement('b');
+      b.type='button';
       icon.textContent=image?'IMG':caption?'AB':'T';
       if(image && typeof row.thumb==='string' && /^data:image\/jpeg;base64,[a-z0-9+/=]{1,12000}$/i.test(row.thumb)){
-        const img=document.createElement('img');img.width=45;img.height=34;img.src=row.thumb;icon.replaceChildren(img);icon.style.minWidth='45px';
+        const img=document.createElement('img');img.width=45;img.height=34;img.alt='';img.src=row.thumb;icon.replaceChildren(img);icon.classList.add('pic');
       }
-      b.append(icon,document.createTextNode(label));section.append(b);
+      const text=document.createElement('span');text.textContent=label;
+      b.append(icon,text);list.append(b);
       b.onclick=()=>{
-        section.querySelector('.active')?.classList.remove('active');b.classList.add('active');
+        list.querySelector('.active')?.classList.remove('active');b.classList.add('active');
         if(row.coin!=null){chooseCoin(row.coin);return}
         activeCoin=null;
         if(!caption){send({layer:index});return}
-        activeCaption=caption;current=null;form.hidden=false;form.reset();
-        for(const field of form.elements)field.hidden=field.id!=='rkWords'&&field.type!=='submit';
+        activeCaption=caption;current=null;   // adapter: reel captions
+        showForm(true,['rkWords']);
         $('rkWords').value=captions.find(x=>x[0]===caption)[1];
-        $('rkStatus').textContent='Rotating caption · Apply reloads the animation';
+        status('Rotating caption. Apply reloads the animation.');
         send({reel:true});
       };
     }
-    if(!section.childElementCount)section.textContent='No matching layers';
+    if(!list.childElementCount){const none=document.createElement('p');none.className='rk-empty';none.textContent='Nothing matches.';list.append(none)}
   }
   search.oninput=content;
-  drawer.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
-    filter=b.textContent;
-    drawer.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));
-    content();
-  });
-  drawer.querySelector('header button').onclick=()=>drawer.hidden=true;
-  $('rkList').onclick=()=>{drawer.hidden=!drawer.hidden;if(!drawer.hidden)send({layers:true})};
+  seg.onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=b.textContent;syncSeg();content()};
 
-  $('rkScan').onclick=()=>send({scan:true});
-  $('rkParent').onclick=()=>send({up:true});
-  $('rkItems').onchange=e=>send({choose:e.target.selectedIndex-1});
-  $('rkSlot').onchange=()=>{$('rkWords').value=slots[$('rkSlot').selectedIndex]?.[1]||''};
-  $('rkColor').oninput=()=>color=true;
+  // messages from the page being edited
   addEventListener('message',e=>{
     if(!frame?.isConnected||e.source!==frame.contentWindow)return;
     const d=e.data||{};
-
     if(hasCoins&&Number.isInteger(d.rkCoin)&&d.rkCoin>=0&&d.rkCoin<8){chooseCoin(d.rkCoin);return}
     if(Array.isArray(d.rkLayers)){
       layers=d.rkLayers.slice(0,1500).filter(x=>typeof x?.label==='string'&&Number.isInteger(x.index));
@@ -503,20 +548,22 @@
     }
     if(!d.rkSelected||typeof d.path!=='string'||!/^body(>[a-z][a-z0-9-]*:nth-child\([0-9]+\))*$/i.test(d.path)||!Array.isArray(d.slots))return;
     const cap=d.reel&&captions.find(x=>x[1]===d.slots[0]?.[1]);
-    if(cap){
-      drawer.hidden=false;filter='All';search.value='';content();
-      drawer.querySelectorAll('section button')[captions.indexOf(cap)].click();return;
+    if(cap){   // adapter: reel captions
+      filter='All';search.value='';syncSeg();content();
+      list.querySelectorAll('button')[captions.indexOf(cap)].click();return;
     }
     activeCoin=null;current=d.path; slots=d.slots.filter(x=>Array.isArray(x)&&Number.isInteger(x[0])&&typeof x[1]==='string');
-    form.reset();form.hidden=false;color=false;activeCaption=null;
-    for(const field of form.elements)field.hidden=false;
+    showForm(true);color=false;activeCaption=null;
     selectedImage=d.tag==='img';
-    $('rkImage').hidden=$('rkFit').hidden=!selectedImage;
-    for(const k of ['Font','Align','Height','Weight','Tracking','Color','Size'])$('rk'+k).hidden=selectedImage;
+    hideFields(['Image','Fit'],!selectedImage);
+    hideFields(['Font','Align','Height','Weight','Tracking','Color','Size'],selectedImage);
     $('rkSlot').replaceChildren(...slots.map(([i,v])=>new Option(v.trim().slice(0,25),i)));
-    $('rkSlot').hidden=slots.length<2;$('rkWords').hidden=!slots.length;$('rkSlot').onchange();
-    $('rkStatus').textContent=String(d.tag)+' · '+d.size+' · '+d.motion+' '+d.duration+(slots[0]?.[0]===-1?' · Typing replaces outlined art with fitted type.':'');
+    $('rkSlot').closest('label').hidden=slots.length<2;$('rkWords').closest('label').hidden=!slots.length;$('rkSlot').onchange();
+    $('rkParent').disabled=false;
+    status(String(d.tag)+' · '+d.size+(d.motion&&d.motion!=='none'?' · '+d.motion+' '+d.duration:' · no motion')+(slots[0]?.[0]===-1?' · Typing replaces outlined art with fitted type.':''));
   });
+
+  // saving edits
   function save(){
     const s=state.current;
     MPICK.html=renderPage(viewModel(),s,{preview:true,base:state.base});
@@ -529,11 +576,11 @@
   $('rkUndo').onclick=()=>{state.current.edits.pop();save();mount()};
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(activeCaption){
+    if(activeCaption){   // adapter: reel captions
       (state.current.edits??=[]).push({caption:activeCaption,words:$('rkWords').value});
       save();mount();return;
     }
-    if(activeCoin!=null){
+    if(activeCoin!=null){   // adapter: coin ring
       const file=$('rkImage').files[0],coin=activeCoin,owner=frame;
       if(!file||!/^image\/(png|jpeg|webp|gif|avif)$/.test(file.type))return toast('Choose a PNG, JPEG, WebP, GIF or AVIF');
       const reader=new FileReader();
@@ -542,7 +589,7 @@
         const face={coin,image:reader.result};
         (state.current.edits??=[]).push(face);
         save();send({rkFace:face});
-        $('rkStatus').textContent='Logo '+(coin+1)+' updated · Play to see it spin';
+        status('Logo '+(coin+1)+' updated. Play to see it spin.');
       };
       reader.readAsDataURL(file);return;
     }
@@ -575,25 +622,20 @@
     (state.current.edits??=[]).push(item);
     save();send({preview:item});send({scan:true});
     if(item.image)setTimeout(()=>send({layers:true}),350);
-    $('rkStatus').textContent='Applied · included in Copy HTML and Download';
+    status('Applied. It is included in Copy HTML and Download.');
   };
 
+  // Open an HTML file from your computer (the last card on the Templates tab)
   const file=document.createElement('input');
   file.type='file';file.accept='.html,.htm';file.hidden=true;file.id='rkFile';
   document.body.append(file);
-  for(const id of ['landSample','tPick']){
-    const button=document.createElement('button');
-    button.type='button';button.className=$(id).className;button.textContent='Edit an HTML file';
-    $(id).after(button);button.onclick=()=>file.click();
-  }
   file.onchange=async()=>{
     const f=file.files[0];if(!f)return;
     file.value='';
     const s={id:newId(),name:f.name,live:true,originalPage:await f.text()};
     state.current=s;
     $('modal').hidden=false;document.body.style.overflow='hidden';
-    $('mName').textContent=f.name;$('mInfo').textContent='Local HTML · download to keep your edits';
+    $('mName').textContent=f.name;$('mInfo').textContent='Your file. Download to keep your edits.';
     setModalDoc(s.originalPage,s);edit.click();
   };
 })();
-

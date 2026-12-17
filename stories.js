@@ -144,21 +144,17 @@ ${i===4?`<div class="track">${[...pictures,...pictures].map((k,j)=>`<img alt="Sl
 ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`}</body></html>`;
 }
 
+// ---- The Templates tab ----
 (()=>{
-  const dialog=document.createElement('dialog');
-  dialog.id='storyGallery';
-  dialog.innerHTML=`<div class="sgHead"><b>reskin　/　Templates</b><button aria-label="Close templates">✕</button></div>
-  <div class="sgIntro"><h2>Stories in motion<span>.</span></h2><p>Choose a starting point. Replace the artwork, set the pace and make it yours.</p></div>
-  <div class="sgCards"></div>`;
-  document.body.append(dialog);
   const drafts=new Map();
+  const font=['Arial','Georgia','Impact','Courier New','Verdana','Times New Roman'], paces=[.25,.5,1,1.5,2,3];
+  VIEW_BANNERS.templates=['Templates','Start from a finished page. Change the words, colours, pace and pictures, then download it.'];
   async function loadTemplateAssets(i=-1){
     try{await loadArt();if(i===1)await loadRuntime();return true}
     catch{toast('Templates could not load. Check your connection.');return false}
   }
   async function openStory(i){
     if(!await loadTemplateAssets(i))return;
-    dialog.close();
     const o=newStory(i);
     const s=drafts.get(i)||{id:newId(),name:o.name,live:true,story:o,originalPage:storyPage(o)};
     drafts.set(i,s);
@@ -167,51 +163,73 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
     $('mName').textContent=s.name;$('mInfo').textContent=s.story.category+' · Download to keep changes';
     setModalDoc(renderPage(null,s),s);$('rkEdit').click();
   }
-  const resize=new ResizeObserver(entries=>entries.forEach(({target,contentRect})=>{
-    target.firstChild.style.transform=`scale(${contentRect.width/1200})`;
-  }));
-  dialog.querySelector('button').onclick=()=>dialog.close();
-  async function gallery(){
+
+  // cards: the same look as a style in Explore
+  const fit=new ResizeObserver(entries=>entries.forEach(({target,contentRect})=>target.style.setProperty('--s',contentRect.width/1200)));
+  function card(name,note,thumb,open,cls=''){
+    const el=document.createElement('article');
+    el.className='tile tpl '+cls;
+    el.innerHTML=`<div class="thumb" role="button" tabindex="0" aria-label="${esc(name)}">${thumb}<div class="hov"><span>${cls?'Choose a file':'Use this template'}</span></div></div>
+      <div class="meta"><div class="txt"><h3>${esc(name)}</h3><p>${esc(note)}</p></div></div>`;
+    const th=el.querySelector('.thumb');
+    th.onclick=open;
+    th.onkeydown=e=>{if(e.target===th&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open()}};
+    fit.observe(th);
+    return el;
+  }
+  let building=null;
+  async function build(view){
     if(!await loadTemplateAssets())return;
-    if(!dialog.querySelector('iframe')){
-      storyLibrary.forEach(([name,category],i)=>{
-        const b=document.createElement('button');
-        b.innerHTML=`<span class="sgPreview"><iframe tabindex="-1" sandbox title="${name} preview"></iframe></span><span class="sgLabel"><span>${name}<small>${category}</small></span><i>↗</i></span>`;
-        b.querySelector('iframe').srcdoc=storyPage(newStory(i),true);
-        dialog.querySelector('.sgCards').append(b);
-        resize.observe(b.firstChild);b.onclick=()=>openStory(i);
-      });
+    view.replaceChildren(...storyLibrary.map(([name,category],i)=>{
+      const el=card(name,category,'<iframe tabindex="-1" sandbox title=""></iframe>',()=>openStory(i));
+      const f=el.querySelector('iframe');f.title=name+' preview';f.srcdoc=storyPage(newStory(i),true);
+      return el;
+    }),card('Your own HTML file','Open a page from your computer and edit its words, pictures and motion',
+      `<div class="tpl-own">${ic('plus')}<span>Choose a file</span></div>`,()=>$('rkFile').click(),'own'));
+  }
+  VIEWS.templates=()=>{
+    const view=$('templatesView');
+    if(!view.childElementCount&&!building){
+      view.innerHTML='<div class="empty">Loading templates…</div>';
+      building=build(view).then(()=>{if(!view.querySelector('.tile'))view.innerHTML='<div class="empty">Templates could not load. Open this tab again to retry.</div>'}).finally(()=>building=null);
     }
-    dialog.showModal();
-  }
-  for(const [id,anchor,cls] of [['storyTab','tabs','ghost'],['storyHome','landSample','land-sample']]){
-    const b=document.createElement('button');b.id=id;b.className=cls;b.textContent='Templates';b.onclick=gallery;
-    $(anchor).before(b);
-  }
-  if(location.hash==='#templates')gallery();
-  addEventListener('hashchange',()=>{if(location.hash==='#templates'&&!dialog.open)gallery()});
+  };
+
+  // the link on the landing page, and #templates (templates.html sends people here)
+  const go=()=>{history.replaceState(null,'',location.pathname+location.search);setView('templates')};
+  $('landTemplates').onclick=e=>{e.preventDefault();setView('templates')};
+  if(location.hash==='#templates')go();
+  addEventListener('hashchange',()=>{if(location.hash==='#templates')go()});
+
+  // the editor's Template group
   const fields=document.createElement('div');
-  fields.id='rkStory';fields.hidden=true;$('rkMotion').prepend(fields);
-  fields.innerHTML=`<button id="storyBack">← Templates</button>
-  <input type="text" id="storyBrand" aria-label="Brand" title="Brand">
-  <input type="text" id="storyTitle" aria-label="Headline" title="Headline">
-  <select id="storyFont" aria-label="Headline font">${['Arial','Georgia','Impact','Courier New','Verdana','Times New Roman'].map(f=>`<option>${f}</option>`).join('')}</select>
-  <label>Paper<input type="color" id="storyBg"></label><label>Ink<input type="color" id="storyInk"></label><label>Accent<input type="color" id="storyAccent"></label>
-  <label>Pace<select id="storySpeed">${[.25,.5,1,1.5,2,3].map(r=>`<option value="${r}">${r}×</option>`).join('')}</select></label>
-  <label id="storyModelWrap">Model<input type="file" id="storyModel" accept=".obj,.glb"></label>
-  <button id="storyApply">Update design</button><button id="storyRestore">Reset design</button>`;
+  fields.id='rkStory';
+  fields.innerHTML=`<button type="button" class="ghost" id="storyBack">← Templates</button>
+  <div class="rk-grid">
+    <label class="rk-f span2">Brand<input type="text" id="storyBrand"></label>
+    <label class="rk-f span2">Headline<input type="text" id="storyTitle"></label>
+    <label class="rk-f">Headline font<select id="storyFont">${font.map(f=>`<option>${f}</option>`).join('')}</select></label>
+    <label class="rk-f">Pace<select id="storySpeed">${paces.map(r=>`<option value="${r}">${r}×</option>`).join('')}</select></label>
+    <div class="rk-swatches span2">
+      <label class="rk-f">Paper<input type="color" id="storyBg"></label>
+      <label class="rk-f">Ink<input type="color" id="storyInk"></label>
+      <label class="rk-f">Accent<input type="color" id="storyAccent"></label>
+    </div>
+    <label class="rk-f span2" id="storyModelWrap">3D model (OBJ or GLB)<input type="file" id="storyModel" accept=".obj,.glb"></label>
+  </div>
+  <div class="rk-acts"><button type="button" class="primary" id="storyApply">Update design</button><button type="button" class="ghost" id="storyRestore">Reset design</button></div>`;
+  $('rkTemplate').append(fields);
   const bindings={brand:'Brand',title:'Title',font:'Font',bg:'Bg',ink:'Ink',accent:'Accent',speed:'Speed'};
   function sync(){
     const o=state.current?.story;
-    fields.hidden=!o;if(!o)return;
+    $('rkTemplate').hidden=!o;if(!o)return;
     $('rkMode').value=o.i===0?'scroll':'seek';
     for(const [key,id] of Object.entries(bindings))$('story'+id).value=o[key];
     $('storyModelWrap').hidden=o.i!==1;
-    $('storyModelWrap').style.display=o.i===1?'flex':'none';
     $('storyModel').value='';
   }
   $('rkEdit').addEventListener('click',sync);
-  $('storyBack').onclick=()=>{closeModal();gallery()};
+  $('storyBack').onclick=()=>{closeModal();setView('templates')};
   async function update(s,o){
     if(!await loadTemplateAssets(o.i))return;
     if(state.current!==s||$('modal').hidden)return;
@@ -223,7 +241,7 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
     const s=state.current,o={...s.story};
     for(const [key,id] of Object.entries(bindings))o[key]=$('story'+id).value;
     o.speed=Number(o.speed);
-    if(![.25,.5,1,1.5,2,3].includes(o.speed))o.speed=1;
+    if(!paces.includes(o.speed))o.speed=1;
     const file=$('storyModel').files[0];
     if(file&&o.i===1){
       const data=await file.arrayBuffer();

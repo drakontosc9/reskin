@@ -24,7 +24,7 @@ VIEWS.library = () => renderLibrary();
     await base(v);
     document.body.classList.toggle('in-studio', state.view === 'studio' && !!state.model);   // Studio fills the window
     if (state.view !== 'studio') { wsPanel(false); if ($('fixer')) fixClose(); if (typeof parkStudio === 'function') parkStudio(); }
-    $('results').hidden = v === 'all' || !state.model;
+    $('results').hidden = v === 'all' || (!state.model && !NO_SITE_VIEWS.has(v));
     if (v === 'all') { window.scrollTo({ top: 0, behavior: 'smooth' }); wearStyle(null); }
     if (v !== 'studio' && v !== 'all') wearStyle(null);
   };
