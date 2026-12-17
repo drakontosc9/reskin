@@ -256,12 +256,12 @@
     });
   }
   function inspector(apply) {
-    let selected, path, hover;
+    let selected, path, hover, pass;   // pass: clicks go to the page
     const box = document.createElement('div');
     box.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #ff5b37;background:#ff5b3714;display:none';
     document.body.append(box);
     function draw(el) {
-      if (!el) return;
+      if (!el || pass) return;
       const r = el.getBoundingClientRect();
       Object.assign(box.style,{display:'block',top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px'});
     }
@@ -283,8 +283,8 @@
       parent.postMessage({rkSelected:true,path,slots,tag:el.localName,reel:el.matches('.win__tag b'),
         motion:cs.animationName, duration:cs.animationDuration, size:cs.fontSize, font:cs.fontFamily, color:cs.color},'*');
     }
-    addEventListener('pointermove',e=>{hover=target(e.target);draw(hover)},true);
-    addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();select(target(e.target))},true);
+    addEventListener('pointermove',e=>{if(pass||e.altKey)return;hover=target(e.target);draw(hover)},true);
+    addEventListener('click',e=>{if(pass||e.altKey)return;e.preventDefault();e.stopImmediatePropagation();select(target(e.target))},true);
     addEventListener('message',e=>{
       if(e.source!==parent) return;
       const d=e.data||{};
@@ -293,6 +293,7 @@
         selected.getAnimations().forEach(a=>{a.currentTime=0;a.play()});
         draw(selected);scanLayers();
       }
+      if('interact' in d){pass=d.interact;if(pass)box.style.display='none';else draw(selected)}
       if(d.up) select(selected?.parentElement);
       if(d.scan) list();
       if(d.layers)scanLayers();
@@ -373,7 +374,8 @@
     <button class="ghost" id="rkPlay" aria-label="Pause">Pause</button>
     <select id="rkMode" aria-label="Timeline follows"><option value="seek">Animation</option><option value="scroll">Page scroll</option></select>
     <input type="range" min="0" max="100" value="0" aria-label="Progress">
-    <select aria-label="Animated elements" id="rkItems"></select></div>
+    <select aria-label="Animated elements" id="rkItems"></select>
+    <div class="seg rk-use" role="group" aria-label="Page clicks" title="Hold Alt to click the page without leaving Select"><button class="on" aria-pressed="true">Select</button><button aria-pressed="false">Use page</button></div></div>
     <p id="rkStatus" role="status"></p>`;
 
   const panel=document.createElement('aside');
@@ -414,11 +416,11 @@
   layout.id='rkLayout';main.id='rkMain';
   stage.before(layout);main.append(stage,timeline);layout.append(main,panel);
 
-  let frame, current, slots, color;
+  let frame, current, slots, color, usePage=false;
   let hasCoins=false,activeCoin=null,layers=[],captions=[],activeCaption=null,filter='All',selectedImage=false;
   const send=data=>frame?.contentWindow?.postMessage(data,'*');
   const form=$('rkFields'), range=timeline.querySelector('[type=range]'), play=$('rkPlay');
-  const search=panel.querySelector('[type=search]'), list=panel.querySelector('.rk-list'), seg=panel.querySelector('.seg');
+  const search=panel.querySelector('[type=search]'), list=panel.querySelector('.rk-list'), seg=panel.querySelector('.seg'), useSeg=timeline.querySelector('.rk-use');
   const status=text=>{$('rkStatus').textContent=text};
   const setPlaying=on=>{play.textContent=on?'Pause':'Play';play.setAttribute('aria-label',play.textContent);play.dataset.on=on};
 
@@ -433,6 +435,14 @@
   }
   const hideFields=(ids,on)=>ids.forEach(k=>{$('rk'+k).closest('label').hidden=on});
 
+  const USE_MSG='Use page: click through intros and menus, then switch back to Select.';
+  // Select / Use page: in Use page the frame's clicks and hovers reach the page
+  function syncUse(){useSeg.querySelectorAll('button').forEach((b,i)=>{b.classList.toggle('on',!!i===usePage);b.setAttribute('aria-pressed',!!i===usePage)})}
+  useSeg.onclick=e=>{
+    const b=e.target.closest('button');if(!b)return;
+    usePage=b===useSeg.lastElementChild;syncUse();send({interact:usePage});
+    status(usePage?USE_MSG:'');
+  };
   function mount(){
     captions=[];activeCaption=null;layers=[];hasCoins=false;activeCoin=null;
     const s=state.current;
@@ -441,7 +451,7 @@
     showForm(false);current=null;range.value=0;setPlaying(true);
     $('rkUndo').disabled=!state.current.edits?.length;
     $('rkParent').disabled=true;
-    status('');
+    status(usePage?USE_MSG:'');
     frame=document.createElement('iframe');
     frame.title='Edit text and motion';
     frame.setAttribute('sandbox','allow-scripts');
@@ -459,6 +469,7 @@
     if(MPICK.s.live) html=injectHeadStart(html,SRCDOC_SHIM+'<script>('+frameClock+')()</script>');
     else html=injectHeadStart(html,'<meta http-equiv="Content-Security-Policy" content="script-src \'nonce-'+nonce+'\'">');
     frame.srcdoc=injectEnd(html,'<script nonce="'+nonce+'">('+inspector+')('+apply+')</script>');
+    frame.onload=()=>send({interact:usePage});   // keep the mode across re-mounts
     $('mStage').replaceChildren(frame);
   }
   function end(){
@@ -475,7 +486,7 @@
     if(!panel.hidden){setModalDoc(MPICK.html,MPICK.s);return}
     closeModalPick(); $('mPick').disabled=true;
     edit.textContent='Done';$('modal').classList.add('editing');panel.hidden=timeline.hidden=false;
-    filter='All';search.value='';syncSeg();mount();
+    filter='All';search.value='';usePage=false;syncUse();syncSeg();mount();
   };
 
   // timeline
