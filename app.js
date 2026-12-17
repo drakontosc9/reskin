@@ -350,6 +350,56 @@ async function loadTarget(t = state.tgt) {
 }
 
 /* ---- generation ---- */
+function featuredStyle(i) {
+  const plans = {
+    0: ['Project Index', 'swiss', 4, 'big', 'rows', 'bar', 0, `
+      .hero{border-bottom:2px solid currentColor}
+      .hero h1{font-size:clamp(42px,calc(10vw * var(--fit,1)),158px);line-height:.96;letter-spacing:-.065em;text-wrap:balance}
+      .hero p{max-width:40ch}
+      .cards .card{border-top:1px solid currentColor;padding-block:28px}
+      .cards .num{color:#bc2616;font:600 15px monospace}
+      @media(min-width:820px){.hero .hero-text{display:grid;grid-template-columns:3fr 2fr;gap:18px}
+      .hero .hero-text>*{grid-column:1/-1;margin:0}.hero .hero-text>p{grid-column:1}
+      .cards .card:has(.card-img){display:grid;grid-template-columns:1fr 2fr;align-items:center;gap:4vw}}
+      @media(hover:hover){.card:hover h3{text-decoration:underline;text-underline-offset:.16em}}
+    `],
+    2: ['Product Tour', 'studio', 224, 'split', 'filled', 'pill', 1, `
+      .hero{background-image:radial-gradient(ellipse at 95% 40%,#547cff29,transparent 56%)}
+      .hero-visual{padding:12px;border:1px solid #435db429;box-shadow:0 24px 60px #22367721;border-radius:24px}
+      .hero-stats{display:flex;flex-wrap:wrap;border-top:1px solid #24388830;padding-top:22px}
+      .cards .card{border-radius:20px;box-shadow:0 8px 30px #1129650c}
+      @media(min-width:850px){.cards:has(.card:nth-child(3)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+      .cards .card:first-child:nth-last-child(odd){grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:28px}
+      .cards .card:first-child:nth-last-child(odd) .card-img{max-width:38vw}}
+    `],
+    4: ['Field Journal', 'editorial', 152, 'left', 'lead', 'center', 0, `
+      .nav{border-bottom:3px double currentColor}
+      .hero .hero-text{max-width:1050px;margin-inline:auto;text-align:center}
+      .hero .hero-text p{max-width:53ch;margin-inline:auto}
+      .hero .hero-media img{aspect-ratio:2.2;object-fit:cover}
+      .eyebrow,.card .num{font:600 12px monospace;letter-spacing:.12em;text-transform:uppercase}
+      .sec .prose{max-width:64ch;margin-inline:auto;font:1.2rem/1.68 Georgia,serif}
+      .sec .prose p:first-child:first-letter{float:left;font:4.2em/.84 Georgia;margin:5px 8px 0 0}
+      .quote blockquote{border-block:1px solid currentColor;padding-block:1em}
+      @media(min-width:850px){.gallery:has(img:nth-child(3)){display:grid;grid-template-columns:2fr 1fr;gap:12px}
+      .gallery>img:first-child{grid-row:span 2;height:100%;object-fit:cover}}
+    `]
+  };
+  if (!plans[i]) return null;
+  const [name,arch,hue,hero,cards,nav,font,css] = plans[i];
+  const s = makeStyle(arch,{hue,font:ARCH[arch].fonts[font],layout:{hero,cards,nav,heads:'stack',heroPad:88,secPad:80}});
+  s.name=name;
+  s.extraCss=css+`
+    .hero h1,.card h3{overflow-wrap:anywhere;text-wrap:balance}
+    .hero-text,.card>div{min-width:0}
+    @media(max-width:650px){.hero h1{font-size:clamp(32px,10vw,54px)}.hero .wrap{gap:24px}.hero .hero-media img{aspect-ratio:1.3}}
+    @media(prefers-reduced-motion:no-preference) and (hover:hover){.card .card-img{transition:scale .38s ease}.card:hover .card-img{scale:1.025}}
+  `;
+  return s;
+}
+
+
+
 function batch(n, mood, fresh) {
   if (mood === 'target') {
     const T = state.tgt.tokens, out = [];
@@ -363,7 +413,7 @@ function batch(n, mood, fresh) {
     const p = proAt.indexOf(i), arch = mood !== 'all' ? mood : p >= 0 && pros[p] ? pros[p] : order[k++ % order.length];
     let hue; for (let t = 0; t < 8; t++) { hue = R(0, 360); if (used.slice(-3).every(u => Math.min(Math.abs(u - hue), 360 - Math.abs(u - hue)) > 45)) break; }
     used.push(hue);
-    out.push(makeStyle(arch, { hue }));
+    out.push((fresh && mood === "all" && featuredStyle(i)) || makeStyle(arch, { hue }));
   }
   return out;
 }
@@ -1226,7 +1276,7 @@ $('mCopy').onclick = async () => {
 $('mDl').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([fullHtml()], { type: 'text/html' }));
-  a.download = `${slug(state.model.brand || 'site')}-${slug(state.current.name)}.html`;
+  a.download = `${slug(state.model?.brand || 'site')}-${slug(state.current.name)}.html`;
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast('Downloaded');
 };
