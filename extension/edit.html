@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reskin: edit this page</title>
+<link rel="stylesheet" href="edit.css">
+</head>
+<body>
+<header class="ed-top">
+  <b class="ed-name"><i aria-hidden="true"></i>Reskin <em>· Edit this page</em></b>
+  <button type="button" class="ed-icon" data-do="side" aria-label="Move the panel to the other side" title="Other side">⇆</button>
+  <button type="button" class="ed-icon" data-do="close" aria-label="Close the editor" title="Close">×</button>
+</header>
+<p class="ed-say" role="status">Click any words, picture or shape on the page.</p>
+
+<main class="ed-body">
+  <section class="sm-sel" aria-labelledby="selH" hidden>
+    <h2 id="selH">Selected</h2>
+    <p class="sm-sel-name"></p>
+    <div class="sm-tabs" role="tablist" aria-label="Edit it"><button type="button" role="tab" id="tabDesign" aria-controls="paneDesign" aria-selected="true">Design</button><button type="button" role="tab" id="tabAnim" aria-controls="paneAnim" aria-selected="false" tabindex="-1">Animate</button></div>
+    <div class="sm-pane" id="paneDesign" role="tabpanel" aria-labelledby="tabDesign">
+      <label class="sm-sel-words"><span>Words</span><textarea rows="2" aria-label="Its words"></textarea></label>
+      <fieldset class="sm-type" hidden>
+        <legend>Type</legend>
+        <div class="sm-type-row"><input class="sm-font" data-type="font" list="smFontList" aria-label="Font" placeholder="Font" spellcheck="false"><label class="sm-num" title="Size"><span aria-hidden="true">Tт</span><input type="number" data-type="fs" min="4" max="400" step="1" aria-label="Size in pixels"></label></div>
+        <div class="sm-type-row"><div class="sm-seg" role="radiogroup" aria-label="Alignment"><button type="button" role="radio" data-align="left" aria-label="Align left">⟸</button><button type="button" role="radio" data-align="center" aria-label="Centre">≡</button><button type="button" role="radio" data-align="right" aria-label="Align right">⟹</button></div></div>
+        <div class="sm-type-row"><label class="sm-num" title="Line height"><span>Line</span><input type="number" data-type="lh" min="50" max="300" step="5" aria-label="Line height, % of the size"><i>%</i></label><label class="sm-num" title="Letter spacing"><span>Letters</span><input type="number" data-type="ls" min="-20" max="50" step="1" aria-label="Letter spacing, % of the size"><i>%</i></label></div>
+      </fieldset>
+      <div class="sm-sel-row">
+        <label><input type="color" data-css="color"><span>Text</span></label>
+        <label><input type="color" data-css="fill"><span>Fill</span></label>
+        <label><input type="color" data-css="line"><span>Line</span></label>
+      </div>
+      <label class="sm-sel-size"><span>Size</span><input type="range" min="0.3" max="3" step="0.05" value="1" data-css="size" aria-label="Size"><output>100%</output></label>
+      <div class="sm-sel-corners" role="radiogroup" aria-label="Corners">
+        <button type="button" role="radio" data-radius="as-is">As it is</button><button type="button" role="radio" data-radius="square">Square</button><button type="button" role="radio" data-radius="round">Rounded</button><button type="button" role="radio" data-radius="pill">Pill</button><button type="button" role="radio" data-radius="circle">Circle</button>
+      </div>
+      <label class="sm-sel-hide"><input type="checkbox" data-css="hide"> Hide it</label>
+      <div class="sm-tools"><button type="button" class="btn go" data-do="pic-replace" hidden>Replace picture</button><button type="button" class="btn" data-do="sel-reset">Reset its style</button></div>
+    </div>
+    <div class="sm-pane" id="paneAnim" role="tabpanel" aria-labelledby="tabAnim" hidden>
+      <div class="sm-anims"></div>
+      <button type="button" class="btn sm-add" data-do="anim-add">Add animation</button>
+    </div>
+    <div class="sm-tools"><button type="button" class="btn" data-do="grab-png">Save as PNG</button><button type="button" class="btn" data-do="grab-svg" hidden>Save as SVG</button></div>
+  </section>
+  <datalist id="smFontList"></datalist>
+  <input id="smPic" type="file" accept="image/*" hidden aria-label="Choose a picture">
+
+  <section class="sm-tl" aria-label="Your animations timeline" hidden>
+    <h2>Timeline</h2>
+    <div class="sm-tl-head"><button type="button" class="sm-tl-play" aria-label="Play your animations">▶</button><div class="sm-tl-ruler" aria-hidden="true"></div></div>
+    <div class="sm-tl-rows"></div>
+    <div class="sm-tl-head"><span></span><input type="range" min="0" max="4000" step="10" value="0" aria-label="Scrub your animations" class="sm-tl-range"></div>
+  </section>
+
+  <h2 id="colorsH">Brand</h2>
+  <div class="sm-colors" role="group" aria-labelledby="colorsH"><p class="sm-note">Reading the page…</p></div>
+
+  <h2>Motion</h2>
+  <dl class="sm-moves"></dl>
+  <div class="sm-tools"><button type="button" class="btn" data-do="pause" aria-pressed="false">Hold all motion</button><button type="button" class="btn" data-do="reread">Read it again</button></div>
+  <h2 id="cssAnimH">Its CSS animations</h2>
+  <p class="sm-note sm-cssanim-note"></p>
+  <div class="sm-cssanims" role="group" aria-labelledby="cssAnimH"></div>
+
+  <h2>Your edits</h2>
+  <p class="sm-note">Your edits stay in this browser and come back each time you open the editor on this page. The site itself doesn’t change.</p>
+  <div class="sm-tools"><button type="button" class="btn" data-do="clear">Clear my edits here</button></div>
+</main>
+<script src="motionkit.js"></script>
+<script src="edit.js"></script>
+</body>
+</html>

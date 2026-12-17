@@ -85,7 +85,13 @@
     if (to === on) return;
     if (to && !framed) stopFrames();   // one picker at a time
     pick(on = to);
-    if (on) { focus(); say('Click a component to save it. Esc cancels.'); } else hush();
+    if (on) { focus(); say('Click a component to save it. Esc cancels.', framed ? [] : [make('button', 'Edit this page instead', { onclick: editPage }, true)]); } else hush();
+  }
+  // the editor: words, type, colours and animation, on this page (background.js loads it)
+  async function editPage() {
+    toggle(false);
+    let r; try { r = await chrome.runtime.sendMessage({ edit: true }); } catch { r = null; }
+    if (!r || !r.ok) say('The editor couldn’t start on this page. Reload it and try again.', [close()]);
   }
   globalThis.__reskinToggle = toggle;
   toggle(true);

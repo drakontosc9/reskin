@@ -5,7 +5,7 @@ const text = f => read(f).toString('utf8').replace(/\r\n/g, '\n');
 
 test('the download has the current files (if not: python extension/pack.py)', () => {
   const zip = read('reskin-extension.zip');
-  for (const f of ['extension/manifest.json', 'extension/background.js', 'extension/site.js', 'extension/pick.js', 'extension/allow.html', 'extension/allow.js', 'part.js', 'config.js']) assert.ok(zip.includes(Buffer.from(text(f))), `${f} changed since it was packed`);
+  for (const f of ['extension/manifest.json', 'extension/background.js', 'extension/site.js', 'extension/pick.js', 'extension/allow.html', 'extension/allow.js', 'extension/edit.html', 'extension/edit.css', 'extension/edit.js', 'extension/edit-host.js', 'part.js', 'config.js', 'motionkit.js', 'grabkit.js', 'sample-agent.js']) assert.ok(zip.includes(Buffer.from(text(f))), `${f} changed since it was packed`);
   assert.ok(zip.includes(read('extension/icon.png')), 'icon.png');
 });
 

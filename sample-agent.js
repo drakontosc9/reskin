@@ -154,7 +154,11 @@ const RkSample = (() => {
 
 /* ---------- inside the sample ---------- */
 if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample) (() => {
-  const cfg = window.__rkSampleCfg, S = RkSample, say = msg => parent.postMessage(Object.assign({ rkSample: true }, msg), '*');
+  const cfg = window.__rkSampleCfg, S = RkSample;
+  /* who it talks to: in a sample, the page around its frame (sample.js); on a live site (the extension's "Edit this page"),
+     the editor panel the extension put on the page, in its own frame */
+  const peer = () => { if (!cfg.live) return parent; const f = [...document.querySelectorAll('iframe[data-rk-panel]')].find(x => typeof cfg.panel === 'string' && x.src.startsWith(cfg.panel)); return f && f.contentWindow; };
+  const say = msg => { const p = peer(); if (p) p.postMessage(Object.assign({ rkSample: true }, msg), '*'); };
   window.__rkSample = true;
 
   /* the sandbox gives the sample no storage of its own (it can't be allowed Reskin's): sites that read it would stop,
@@ -456,6 +460,11 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
     editing = on;
     if (on && !editStyle) {
       editStyle = document.createElement('style'); editStyle.setAttribute('data-rk', '');
+      if (cfg.live && window.CSSStyleSheet && 'replaceSync' in CSSStyleSheet.prototype) {   // a live site's CSP may refuse a <style>: a constructed sheet always applies
+        const sheet = new CSSStyleSheet(); editStyle.__sheet = sheet;
+        new MutationObserver((_, o) => { if (!editStyle || editStyle.__sheet !== sheet) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(x => x !== sheet); o.disconnect(); } }).observe(document.head || document.documentElement, { childList: true });
+        queueMicrotask(() => { if (editStyle && editStyle.__sheet === sheet) { sheet.replaceSync(editStyle.textContent); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; } });
+      }
       editStyle.textContent = '[data-rk-editable]:hover{outline:2px dashed #ff6a45!important;outline-offset:3px!important;cursor:text!important}[contenteditable=true][data-rk-editable]{outline:2px solid #ff6a45!important;outline-offset:3px!important;-webkit-user-select:text!important;user-select:text!important;pointer-events:auto!important}'
         + '[data-rk-pic]:hover{outline:3px dashed #45b4ff!important;outline-offset:-3px!important;cursor:copy!important}'
         + '[data-rk-sel]{outline:3px solid #45b4ff!important;outline-offset:2px!important}';
@@ -639,7 +648,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   addEventListener('input', e => {
     const el = editTarget(e); if (!el || !el.__rkWords) return;
     const was = el.__rkWords, a = addr(el), twins = [...document.querySelectorAll('[data-rk-editable]')].filter(x => (x.__rkWords || norm(x)) === was).length;
-    say({ edited: { was, now: norm(el), at: a && (twins > 1 || a.copy != null) ? a : null } });
+    say({ edited: { was, now: norm(el), at: a && (cfg.live || twins > 1 || a.copy != null) ? a : null } });   // a live page is long past parsing: kept by where it is
   }, true);
   addEventListener('keydown', e => { const el = editTarget(e); if (el && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); } if (el) e.stopImmediatePropagation(); }, true);
   addEventListener('focusout', e => { const el = editTarget(e); if (el) el.contentEditable = 'inherit'; }, true);
@@ -870,7 +879,7 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   // CSS animations started later get the speed too
   setInterval(() => { if (speedNow !== 1 && !paused) for (const a of timed()) if (a.playbackRate !== speedNow) try { a.playbackRate = speedNow; } catch (e) {} }, 700);
   addEventListener('message', e => {
-    const d = e.data; if (e.source !== parent || !d || !d.rkSampleDo) return;
+    const d = e.data; if (!e.source || e.source !== peer() || !d || !d.rkSampleDo) return;
     if (d.rkSampleDo === 'read') report();
     if (d.rkSampleDo === 'look') {
       recipe = d.recipe || null;
@@ -919,6 +928,8 @@ if (typeof window !== 'undefined' && window.__rkSampleCfg && !window.__rkSample)
   let later = 0;
   new MutationObserver(ms => { if ((recipe || fonts) && !later && ms.some(m => [...m.addedNodes].some(n => n.tagName === 'STYLE' || n.tagName === 'LINK'))) later = setTimeout(() => { later = 0; paint(); }, 120); })
     .observe(document.documentElement, { childList: true, subtree: true });
+  // on a live site the page has long loaded: your saved edits go straight on, and it says what it read
+  if (cfg.live) setTimeout(() => { if (cfg.recipe) { recipe = cfg.recipe; paint(); } applySpots(spots); tweak(); report(); }, 0);
   addEventListener('load', () => {
     if (cfg.recipe || cfg.font) { recipe = cfg.recipe || null; if (cfg.font) setFonts(cfg.font); paint(); }
     if (speedNow !== 1) setSpeed(speedNow);
