@@ -171,7 +171,7 @@
       return centers().filter(p=>Math.hypot(p.x-e.clientX,p.y-e.clientY)<p.r+4).sort((a,b)=>a.z-b.z)[0];
     }
     const badge=document.createElement('div');
-    badge.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #7954ff;border-radius:50%;display:none;color:white;font:bold 13px system-ui;text-shadow:0 1px 3px black';
+    badge.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #ff5b37;border-radius:50%;display:none;color:white;font:bold 13px system-ui;text-shadow:0 1px 3px black';
     document.addEventListener('DOMContentLoaded',()=>document.body.append(badge));
     addEventListener('pointermove',e=>{
       const p=hit(e);
@@ -258,7 +258,7 @@
   function inspector(apply) {
     let selected, path, hover;
     const box = document.createElement('div');
-    box.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #7455ff;background:#705aff12;display:none';
+    box.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #ff5b37;background:#ff5b3714;display:none';
     document.body.append(box);
     function draw(el) {
       if (!el) return;
@@ -281,7 +281,7 @@
       else el.childNodes.forEach((n,i)=>{ if(n.nodeType===3 && n.data.trim()) slots.push([i,n.data]); });
       const cs = getComputedStyle(el);
       parent.postMessage({rkSelected:true,path,slots,tag:el.localName,reel:el.matches('.win__tag b'),
-        motion:cs.animationName, duration:cs.animationDuration, size:cs.fontSize, font:cs.fontFamily},'*');
+        motion:cs.animationName, duration:cs.animationDuration, size:cs.fontSize, font:cs.fontFamily, color:cs.color},'*');
     }
     addEventListener('pointermove',e=>{hover=target(e.target);draw(hover)},true);
     addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();select(target(e.target))},true);
@@ -560,6 +560,9 @@
     $('rkSlot').replaceChildren(...slots.map(([i,v])=>new Option(v.trim().slice(0,25),i)));
     $('rkSlot').closest('label').hidden=slots.length<2;$('rkWords').closest('label').hidden=!slots.length;$('rkSlot').onchange();
     $('rkParent').disabled=false;
+    // start the colour picker at the element's own colour, not black
+    const rgb=typeof d.color==='string'&&d.color.match(/\d+(\.\d+)?/g);
+    if(rgb&&rgb.length>=3)$('rkColor').value='#'+rgb.slice(0,3).map(n=>Math.round(+n).toString(16).padStart(2,'0')).join('');
     status(String(d.tag)+' · '+d.size+(d.motion&&d.motion!=='none'?' · '+d.motion+' '+d.duration:' · no motion')+(slots[0]?.[0]===-1?' · Typing replaces outlined art with fitted type.':''));
   });
 
