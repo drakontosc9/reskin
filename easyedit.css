@@ -99,3 +99,10 @@ details.ee-grp[open] > summary::after{transform:rotate(45deg)}
   .ee-canvas,.ee-card,.ee-style,details.ee-grp > summary::after{transition:none}
   .ee-card:hover,.ee-style:hover{transform:none}
 }
+/* while the page loads */
+#editView .ee-stage{position:relative}
+.ee-loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--stage);color:var(--muted);font-size:14px;z-index:2}
+.ee-loading[hidden]{display:none}
+.ee-loading span{width:28px;height:28px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:ee-spin .8s linear infinite}
+@keyframes ee-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ee-loading span{animation:none}}

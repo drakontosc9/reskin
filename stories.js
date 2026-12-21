@@ -212,8 +212,8 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
       const el=card(name,category,'<iframe tabindex="-1" sandbox title=""></iframe>',()=>openStory(i));
       const f=el.querySelector('iframe');f.title=name+' preview';f.srcdoc=storyPage(newStory(i),true);
       return el;
-    }),card('Your own HTML file','Open a page from your computer and edit its words, pictures and motion',
-      `<div class="tpl-own">${ic('plus')}<span>Choose a file</span></div>`,()=>$('rkFile').click(),'own'));
+    }),card('Your own HTML file','Opens in the Easy editor, where you change its words, pictures and colours while it plays',
+      `<div class="tpl-own">${ic('plus')}<span>Choose a file</span></div>`,()=>window.easyEditor?easyEditor.pickFile():$('rkFile').click(),'own'));
   }
   VIEWS.templates=()=>{
     const view=$('templatesView');
