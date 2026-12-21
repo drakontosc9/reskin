@@ -9,7 +9,7 @@ const VIEW_BANNERS = {   // each extra tab's heading and one line under it
   studio: ['Studio', 'Pick a template, collect components, then drop them onto your page.'],
   component: ['Component', 'Preview one component on its own, try variations, then add it to your site.'],
 };
-const NO_SITE_VIEWS = new Set(['components', 'component', 'templates']);   // tabs that work before you've pasted a site
+const NO_SITE_VIEWS = new Set(['components', 'component', 'templates', 'library']);   // tabs that work before you've pasted a site
 const PAGE_PASSES = [];   // (html, style) => html, run on every page Reskin renders (motion.js: your content and motion edits)
 const MODAL_HOOKS = [];   // (html, style) => void, run after the full preview shows a page (motion.js: editor buttons)
 function renderPage(m, s, opt) { let html = s.originalPage || renderSite(m, s, opt); for (const pass of PAGE_PASSES) html = pass(html, s, opt); return html; }
@@ -471,7 +471,8 @@ async function generate() {
 async function setView(v) {
   state.view = v;
   document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === v; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  if (NO_SITE_VIEWS.has(v)) { $('results').hidden = false; renderGrid(); $('results').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (NO_SITE_VIEWS.has(v) || v === 'studio' && !state.model && !$('src').value.trim()) {   // Studio with nothing pasted shows ways to start (stories.js)
+    $('results').hidden = false; renderGrid(); $('results').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (!state.model) {
     // nothing pasted yet: Explore is just the box to paste into, and the other tabs send you there
     if (!$('src').value.trim()) { $('results').hidden = true; if (v !== 'all') { setView('all'); shakeSrc(); toast('Link to your site or drop in its HTML first'); } return; }
@@ -1372,7 +1373,7 @@ $('chips').onclick = e => {
 };
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); };
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && !$('modal').hidden) closeModal();
+  if (e.key === 'Escape' && !$('modal').hidden && !$('modal').classList.contains('docked')) closeModal();   // a template docked in Studio stays open
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (!VIEWS[state.view] || e.target.closest && e.target.closest('.intro'))) generate();
 });
 

@@ -14,3 +14,12 @@
 #rkStory{display:flex;flex-direction:column;gap:12px}
 #rkStory #storyBack{align-self:flex-start;padding:4px 10px}
 .rk-swatches{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+
+/* a template docked in the Studio tab (stories.js): the full preview, laid into the page instead of over it */
+.modal.docked{position:static;inset:auto;background:none;backdrop-filter:none;padding:0;z-index:auto;height:calc(100vh - 150px);min-height:620px}
+.modal.docked .mbar{border:1px solid var(--line)}
+/* Studio with nothing open */
+.st-start{text-align:center;padding:56px 24px}
+.st-start h3{font:400 34px/1.1 var(--font-d);margin:0 0 8px}
+.st-start p{color:var(--muted);margin:0 0 22px}
+.st-start-acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}

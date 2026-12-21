@@ -148,7 +148,7 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
 (()=>{
   const drafts=new Map();
   const font=['Arial','Georgia','Impact','Courier New','Verdana','Times New Roman'], paces=[.25,.5,1,1.5,2,3];
-  VIEW_BANNERS.templates=['Templates','Start from a finished page. Change the words, colours, pace and pictures, then download it.'];
+  VIEW_BANNERS.templates=['Templates','Start from a finished page. It opens in Studio, where you change the words, colours, pace and pictures, then download it.'];
   async function loadTemplateAssets(i=-1){
     try{await loadArt();if(i===1)await loadRuntime();return true}
     catch{toast('Templates could not load. Check your connection.');return false}
@@ -159,10 +159,38 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
     const s=drafts.get(i)||{id:newId(),name:o.name,live:true,story:o,originalPage:storyPage(o)};
     drafts.set(i,s);
     state.current=s;
-    $('modal').hidden=false;document.body.style.overflow='hidden';
+    dock();await setView('studio');
     $('mName').textContent=s.name;$('mInfo').textContent=s.story.category+' · Download to keep changes';
     setModalDoc(renderPage(null,s),s);$('rkEdit').click();
   }
+
+  // ---- A template opens in the Studio tab ----
+  // The full preview and its editor are docked into #studioView instead of floating over the page. Closing it (×, or
+  // ← Templates) puts the preview back where it was; any other preview (a style in Explore) undocks it first.
+  const modal=$('modal');
+  function dock(){modal.classList.add('docked');modal.hidden=false;document.body.style.overflow='';$('studioView').replaceChildren(modal)}
+  function undock(){if(!modal.classList.contains('docked'))return false;modal.classList.remove('docked');document.body.append(modal);return true}
+  const docked=()=>modal.classList.contains('docked')&&!modal.hidden;
+  const _close=closeModal, _open=openModal, _studio=renderStudio;
+  closeModal=function(){_close();if(undock()&&state.view==='studio')renderGrid()};
+  openModal=function(s){undock();return _open(s)};
+  $('mClose').onclick=()=>closeModal();
+  $('modal').onclick=e=>{if(e.target===modal&&!modal.classList.contains('docked'))closeModal()};
+  // Studio: the docked template, or, with no site yet, ways to start
+  renderStudio=function(){
+    const box=$('studioView');
+    if(docked()){$('banner').innerHTML='';if(modal.parentElement!==box)box.replaceChildren(modal);return}
+    if(!state.model){
+      box.innerHTML=`<div class="bx-panel st-start"><h3>Nothing open in Studio yet</h3><p>Bring your own site, or start from a finished page.</p>
+        <div class="st-start-acts"><button type="button" class="primary" data-go="all">Paste my site</button><button type="button" class="ghost" data-go="templates">Start from a template</button><button type="button" class="ghost" data-go="edit">Open the Easy editor</button></div></div>`;
+      box.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{setView(b.dataset.go);if(b.dataset.go==='all')setTimeout(()=>$('src').focus(),300)});
+      return;
+    }
+    return _studio.apply(this,arguments);
+  };
+  VIEWS.studio=()=>renderStudio();
+  // leaving Studio empties it; a docked template waits there instead (the tab hides it)
+  const _park=parkStudio;parkStudio=function(){if(modal.classList.contains('docked'))return;return _park.apply(this,arguments)};
 
   // cards: the same look as a style in Explore
   const fit=new ResizeObserver(entries=>entries.forEach(({target,contentRect})=>target.style.setProperty('--s',contentRect.width/1200)));
