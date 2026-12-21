@@ -25,7 +25,7 @@
     ['System', 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'], ['Courier', '"Courier New", Courier, monospace'], ['Impact', 'Impact, "Arial Black", sans-serif']];
 
   const E = { frame: null, src: '', name: '', from: '', ops: [], fut: [], info: null, ready: false, saveT: 0, device: 'desktop', preview: false,
-    groups: [], palette: [], fonts: [], scroll: 0, token: '' };
+    groups: [], palette: [], fonts: [], scroll: 0, token: '', changedAt: 0, sentAt: 0, notedAt: 0 };
 
   VIEW_BANNERS.edit = ['Easy editor', 'Click any words to type over them, or a picture to swap it. Move, copy or hide whole sections, then download your page.'];
   NO_SITE_VIEWS.add('edit');
@@ -326,7 +326,8 @@
     clearTimeout(E.saveT); E.saveT = 0;
     if (!E.frame) return;
     const d = { name: E.name, from: E.from, src: E.src, ops: E.ops, at: Date.now() };
-    draftOp('readwrite', s => s.put(d, 'last')).then(() => status('Saved in this browser')).catch(() => status('Couldn’t keep a copy in this browser. Download to keep your changes.'));
+    workNow();
+    draftOp('readwrite', s => s.put(d, 'last')).then(() => { status('Saved in this browser. Download when you want the file.'); workNow(); }).catch(() => status('Couldn’t keep a copy in this browser. Download to keep your changes.'));
   }
 
   /* ---------- edits ---------- */
@@ -337,7 +338,7 @@
     // typing in the same words again replaces the last edit, and so does dragging a colour picker
     if (last && last.path === op.path && last.t === op.t && (op.t === 'html' || op.t === 'css' && last.prop === op.prop || op.t === 'attr' && last.name === op.name)) E.ops[E.ops.length - 1] = op;
     else E.ops.push(op);
-    E.fut = []; syncUndo(); queueDraft();
+    E.fut = []; E.changedAt = Date.now(); syncUndo(); queueDraft();
     if (label) status(label);
   }
   // make an edit from the panel: send it to the page and keep it
@@ -345,11 +346,11 @@
   function reload() { mount(); }
   function undo() {
     if (!E.ops.length) return;
-    E.fut.push(E.ops.pop()); syncUndo(); queueDraft(); status('Undone'); reload();
+    E.fut.push(E.ops.pop()); E.changedAt = Date.now(); syncUndo(); queueDraft(); status('Undone'); reload();
   }
   function redo() {
     if (!E.fut.length) return;
-    const op = E.fut.pop(); E.ops.push(op); syncUndo(); queueDraft(); status('Redone'); send({ op });
+    const op = E.fut.pop(); E.ops.push(op); E.changedAt = Date.now(); syncUndo(); queueDraft(); status('Redone'); send({ op });
     if (op.t === 'move' || op.t === 'copy') reload();
   }
   function syncUndo() { const u = $('eeUndo'), r = $('eeRedo'); if (u) u.disabled = !E.ops.length; if (r) r.disabled = !E.fut.length; }
@@ -443,6 +444,7 @@
   function toStudio() {
     if (!E.frame) return;
     if (E.saveT) saveDraft();
+    E.sentAt = Date.now();
     $('src').value = exportHtml(); state.srcName = fileName(); state.srcAssets = new Map(); state.srcKey = null;
     const info = $('srcInfo'); if (info) info.hidden = true;
     toast('Your page is now your site. Making styles for it…');
@@ -634,6 +636,7 @@ footer{padding:28px 6vw;font:14px system-ui,sans-serif;color:#5d665f;display:fle
         <button type="button" class="ee-card" id="eeDraft" hidden><span class="ee-ic">${ic('history')}</span><b id="eeDraftName">Carry on editing</b><small id="eeDraftWhen"></small></button>
         <button type="button" class="ee-card" id="eeFileBtn"><span class="ee-ic">${ic('import')}</span><b>Open an HTML file</b><small>A page from your computer, saved pages too. It stays in this browser.</small></button>
         <button type="button" class="ee-card" id="eeMine" ${mine ? '' : 'hidden'}><span class="ee-ic">${ic('file')}</span><b>My site</b><small>The page you linked or dropped in on Explore</small></button>
+        <button type="button" class="ee-card" id="eeStudioPage" hidden><span class="ee-ic">${ic('layout-grid')}</span><b id="eeStudioName">My Studio page</b><small>Your site in the style you picked in Studio, to fine-tune by hand</small></button>
         <button type="button" class="ee-card" id="eeStarter"><span class="ee-ic">${ic('plus')}</span><b>A simple starter page</b><small>A small business page to make your own</small></button>
       </div>
       ${styles.length ? `<h3 class="ee-sub">Or one of your styles</h3><div class="ee-styles">${styles.map((s, i) => `<button type="button" class="ee-style" data-i="${i}"><span class="sw">${[s.pal.bg, s.pal.surface, s.pal.accent, s.pal.text].map(c => `<i style="background:${esc(c)}"></i>`).join('')}</span><b>${esc(s.name)}</b><small>${esc(s.label || '')}${s.live ? ' · animated' : ''}</small></button>`).join('')}</div>`
@@ -641,6 +644,10 @@ footer{padding:28px 6vw;font:14px system-ui,sans-serif;color:#5d665f;display:fle
     </div>`;
     $('eeMine').onclick = () => open(state.srcPrep, { name: state.model?.brand || 'My site', from: 'mine', base: state.base });
     $('eeFileBtn').onclick = pickFile;
+    if (state.model && typeof B !== 'undefined' && B.project && B.project.style) {
+      $('eeStudioPage').hidden = false; $('eeStudioName').textContent = 'My Studio page: ' + (B.project.name || state.model.brand || 'your site');
+      $('eeStudioPage').onclick = () => { try { open(composeDoc({}), { name: (B.project.name || 'My site') + ' (from Studio)', from: 'studio', base: state.base }); } catch (e) { console.error(e); toast('Your Studio page couldn’t be opened here'); } };
+    }
     $('eeStarter').onclick = () => open(STARTER, { name: 'Fern & Field', from: 'starter' });
     v.querySelectorAll('.ee-style').forEach(b => b.onclick = () => openStyle(styles[+b.dataset.i]));
     const d = await readDraft();
@@ -679,6 +686,33 @@ footer{padding:28px 6vw;font:14px system-ui,sans-serif;color:#5d665f;display:fle
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }
   });
   addEventListener('pagehide', () => { if (E.saveT) saveDraft(); });
+
+  /* ---------- one current page: what you're working on, where, and whether it's kept, in the header on every tab ---------- */
+  const now = document.createElement('div');
+  now.className = 'work-now'; now.id = 'workNow'; now.setAttribute('role', 'status'); now.hidden = true;
+  $('tabs').after(now);
+  const docked = () => { const m = $('modal'); return m && m.classList.contains('docked') && !m.hidden; };
+  function workNow() {
+    const v = state.view; let where = '', name = '', kept = '';
+    if (v === 'edit' && E.frame) { where = 'Easy editor'; name = E.name; kept = E.saveT ? 'Saving…' : E.ops.length ? 'Saved in this browser' : 'No changes yet'; }
+    else if (v === 'studio' && docked() && state.current) { where = 'Template'; name = state.current.name; kept = 'Kept until you close this tab · Download to keep it'; }
+    else if (v === 'studio' && state.model && typeof B !== 'undefined' && B.project) { where = 'Studio'; name = B.project.name || state.model.brand || 'Your site'; kept = 'Saved in this browser'; }
+    now.hidden = !where;
+    const html = where ? `<b>${esc(where)}</b><span>${esc(name)}</span><small>${esc(kept)}</small>` : '';
+    if (where && now.innerHTML !== html) { now.innerHTML = html; now.title = `${where}: ${name}. ${kept}`; }
+  }
+  // Studio restyles your site from Explore's box; Easy editor changes that Studio doesn't have yet are offered, not lost
+  function studioNote() {
+    if (state.view !== 'studio' || !E.frame || !E.ops.length || docked() || E.changedAt <= Math.max(E.sentAt || 0, E.notedAt || 0)) return;
+    E.notedAt = E.changedAt;
+    pushToast({ key: 'ee-studio', ms: 14000, text: `“${E.name}” has changes in the Easy editor that Studio doesn’t have yet.`,
+      more: [{ label: 'Bring them into Studio', short: 'Bring them in', run: toStudio }, { label: 'Back to the Easy editor', short: 'Easy editor', run: () => setView('edit') }] });
+  }
+  {
+    const sv = setView;
+    setView = async function () { const r = await sv.apply(this, arguments); workNow(); studioNote(); return r; };
+  }
+  setInterval(() => { if (!document.hidden) workNow(); }, 1500);
 
   // the full preview gets "Easy edit": the same page, in this tab
   const btn = document.createElement('button');

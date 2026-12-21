@@ -160,7 +160,7 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
     drafts.set(i,s);
     state.current=s;
     dock();await setView('studio');
-    $('mName').textContent=s.name;$('mInfo').textContent=s.story.category+' · Download to keep changes';
+    $('mName').textContent=s.name;$('mInfo').textContent=s.story.category+' · Kept until you close this tab. Download to keep it.';
     setModalDoc(renderPage(null,s),s);$('rkEdit').click();
   }
 
