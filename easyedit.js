@@ -31,7 +31,8 @@
   NO_SITE_VIEWS.add('edit');
 
   /* ---------- apply: replays edits on a document. Stringified into pages, so it must stay self-contained. ---------- */
-  function apply(doc, ops, again) {
+  function apply(doc, ops, again, found) {
+    // found: the elements the first pass edited. The second pass uses them, since a later move or copy changes what a path points to
     // again: a second pass after the page's scripts ran; only edits that are safe to repeat
     var REPEAT = { css: 1, attr: 1, html: 1, img: 1, hide: 1, swap: 1, fonts: 1, title: 1, desc: 1 };
     var q = function (p) { try { return p ? doc.querySelector(p) : null; } catch (e) { return null; } };
@@ -70,14 +71,15 @@
           }
           continue;
         }
-        var el = q(o.path); if (!el) continue;
+        var el = found && found[k] && found[k].isConnected ? found[k] : q(o.path); if (!el) continue;
+        if (found) found[k] = el;
         if (o.t === 'css') el.style.setProperty(o.prop, o.value, 'important');
         else if (o.t === 'attr') el.setAttribute(o.name, o.value);
-        else if (o.t === 'html') { if (el.textContent !== o.text) el.innerHTML = o.html; }   // a script that split the words into spans keeps them
+        else if (o.t === 'html') { var br = (o.html.match(/<br\b/gi) || []).length; if (el.textContent !== o.text || el.getElementsByTagName('br').length !== br) el.innerHTML = o.html; }   // a script that split the words into spans keeps them
         else if (o.t === 'img') {
           if (el.localName === 'img') {
             ['srcset', 'data-srcset', 'sizes'].forEach(function (n) { el.removeAttribute(n); });
-            var pic = el.closest('picture'); if (pic) pic.querySelectorAll('source').forEach(function (s) { s.remove(); });
+            var pic = el.closest('picture'); if (pic) pic.querySelectorAll('source').forEach(function (s) { s.removeAttribute('srcset'); });
             if (el.getAttribute('src') !== o.url) el.setAttribute('src', o.url);
             if (el.hasAttribute('data-src')) el.setAttribute('data-src', o.url);
             el.loading = 'eager';
@@ -91,18 +93,19 @@
   }
   // the download's copy: replays the edits once the page is read, and the safe ones again after its scripts ran
   function runtime(apply, ops) {
-    apply(document, ops, false);
-    var again = function () { apply(document, ops, true); };
+    var found = [];
+    apply(document, ops, false, found);
+    var again = function () { apply(document, ops, true, found); };
     if (document.readyState !== 'complete') addEventListener('load', function () { again(); setTimeout(again, 1500); }, { once: true }); else setTimeout(again, 500);
   }
 
   /* ---------- the agent: runs inside the page. Stringified, so self-contained; it gets apply() as its first argument. ---------- */
   function agent(apply, ops, opt) {
-    var D = document, W = window, edit = !opt.preview, sel = null, kind = null, hov = null, hovSec = null, typing = 0, before = '';
+    var D = document, W = window, edit = !opt.preview, sel = null, kind = null, hov = null, hovSec = null, before = '', found = [];
     var TEXT_SEL = 'h1,h2,h3,h4,h5,h6,p,li,a,button,blockquote,figcaption,label,td,th,dt,dd,summary,cite,small,q';
     var SKIP = /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT|BR|HR|BASE|TITLE|HEAD)$/;
     var send = function (d) { d.ee = opt.token; parent.postMessage(d, '*'); };
-    apply(D, ops, false);
+    apply(D, ops, false, found);
     // the editor's own marks: outlines, and a bar over the section under the pointer (in a shadow root, so page CSS can't reach it)
     var st = D.createElement('style'); st.setAttribute('data-ee-ui', '');
     st.textContent = 'html{overscroll-behavior:contain}html.ee-edit [data-ee-hover]{outline:2px dashed rgba(255,91,55,.8)!important;outline-offset:2px!important;cursor:pointer!important}' +
@@ -166,7 +169,6 @@
     function hover(el) { if (hov === el) return; if (hov) hov.removeAttribute('data-ee-hover'); hov = el && el !== sel ? el : null; if (hov) hov.setAttribute('data-ee-hover', ''); }
     function endTyping() {
       if (!sel || kind !== 'text' || !sel.hasAttribute('contenteditable')) return;
-      clearTimeout(typing); typing = 0;
       var c = clean(sel), html = c.innerHTML;
       if (html !== before) { var p = pathOf(sel); if (p) send({ op: { t: 'html', path: p, html: html, text: c.textContent } }); before = html; }
     }
@@ -181,9 +183,9 @@
           try { sel.contentEditable = 'plaintext-only'; } catch (e) {}
           if (sel.contentEditable !== 'plaintext-only') sel.contentEditable = 'true';
           sel._eeCe = 1;
-          before = clean(sel).innerHTML;
           sel.focus({ preventScroll: true });
         }
+        if (k === 'text') before = clean(sel).innerHTML;
         if (k === 'section') hovSec = sel;
       }
       bar(); send({ sel: info() });
@@ -244,7 +246,7 @@
     W.addEventListener('scroll', function () { bar(); clearTimeout(W.__eeSc); W.__eeSc = setTimeout(function () { send({ scroll: scrollY }); }, 200); }, true);
     W.addEventListener('resize', bar);
     // typing: the page's own key handlers don't see it
-    W.addEventListener('input', function (e) { if (sel && sel.contains(e.target)) { clearTimeout(typing); typing = setTimeout(endTyping, 900); send({ typing: 1 }); } }, true);
+    W.addEventListener('input', function (e) { if (sel && sel.contains(e.target)) endTyping(); }, true);
     W.addEventListener('paste', function (e) { if (!sel || !sel.isContentEditable) return; e.preventDefault(); D.execCommand('insertText', false, (e.clipboardData && e.clipboardData.getData('text/plain')) || ''); }, true);
     W.addEventListener('keydown', function (e) {
       if (!edit) return;
@@ -253,6 +255,13 @@
         e.stopImmediatePropagation();
         if (e.key === 'Escape') { e.preventDefault(); var s = secOf(sel); select(s, s ? 'section' : null); }
         else if (e.key === 'Enter' && !e.shiftKey && /^(H[1-6]|A|BUTTON|LABEL|SUMMARY|DT|TH|TD|SMALL|CITE|Q)$/.test(sel.tagName)) { e.preventDefault(); select(null); }
+        else if (e.key === 'Enter') {   // a real <br>: a typed newline would vanish once the box stops being editable
+          e.preventDefault(); var g = W.getSelection(); if (!g.rangeCount) return;
+          var r = g.getRangeAt(0), br = D.createElement('br'); r.deleteContents(); r.insertNode(br);
+          if (!br.nextSibling || br.nextSibling.nodeType === 3 && !br.nextSibling.data) br.after(D.createElement('br'));
+          r.setStartAfter(br); r.collapse(true); g.removeAllRanges(); g.addRange(r); endTyping();
+        }
+        else if (e.key === ' ' && sel.closest('button,summary')) { e.preventDefault(); D.execCommand('insertText', false, ' '); }   // Space would press the button instead of typing
         return;
       }
       var mine = e.target === D.body || e.target === D.documentElement || !e.target.closest('input,textarea,select,[contenteditable]');
@@ -267,7 +276,7 @@
     W.addEventListener('message', function (e) {
       if (e.source !== parent || !e.data || e.data.ee !== opt.token) return;
       var d = e.data;
-      if (d.op) { endTyping(); var mark = sel && sel.getAttribute('data-ee-on') !== null; apply(D, [d.op], false); if (d.op.t === 'hide' && sel) select(null); send({ sel: info() }); if (d.op.t === 'swap' || d.op.t === 'fonts') look(); }
+      if (d.op) { endTyping(); apply(D, [d.op], false); if (d.op.t === 'hide' && sel) select(null); send({ sel: info() }); if (d.op.t === 'swap' || d.op.t === 'fonts') look(); }
       if ('preview' in d) { edit = !d.preview; D.documentElement.classList.toggle('ee-edit', edit); if (!edit) { select(null); hover(null); } bar(); }
       if (d.deselect) select(null);
       if (d.section && sel) { var s = kind === 'section' ? sel : secOf(sel); if (d.section === 'pick') select(s, s ? 'section' : null); else if (s) secOp(d.section, s); }
@@ -291,18 +300,30 @@
     }
     var ready = function () { mount(); if (opt.scroll) scrollTo(0, opt.scroll); send({ ready: 1 }); setTimeout(look, 300); };
     if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
-    addEventListener('load', function () { apply(D, ops, true); mount(); if (opt.scroll) scrollTo(0, opt.scroll); look(); }, { once: true });
+    addEventListener('load', function () { apply(D, ops, true, found); mount(); if (opt.scroll) scrollTo(0, opt.scroll); look(); }, { once: true });
   }
 
   /* ---------- export ---------- */
   const hasScripts = html => /<script\b(?![^>]*\btype\s*=\s*["']?(application\/(ld\+)?json|text\/(template|x-template|html)|importmap)\b)/i.test(html);
+  // a colour change can be written into the markup only if the page writes that colour out; a linked stylesheet, a colour
+  // name or hsl() is found only by looking at the page as it's drawn, so those changes go along as a script
+  function unwritten(html, ops) {
+    return ops.filter(o => o.t === 'swap').some(o => {
+      const h = String(o.from).slice(1), rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)).join('\\s*,\\s*');
+      const short = h[0] === h[1] && h[2] === h[3] && h[4] === h[5] ? '|#' + h[0] + h[2] + h[4] + '(?![0-9a-f])' : '';
+      const name = /^ffffff$/i.test(h) ? 'white' : /^000000$/.test(h) ? 'black' : '';
+      return /<link\b[^>]*stylesheet/i.test(html) || name && new RegExp(':\\s*' + name + '\\b', 'i').test(html) || !new RegExp('#' + h + short + '|rgba?\\(\\s*' + rgb, 'i').test(html);
+    });
+  }
   function exportHtml() {
     const ops = E.ops;
     if (!ops.length) return E.src;
     const doc = new DOMParser().parseFromString(E.src, 'text/html');
     const dt = /^\s*(<!doctype[^>]*>)/i.exec(E.src);
-    if (!hasScripts(E.src)) { apply(doc, ops, false); return (dt ? dt[1] : '<!DOCTYPE html>') + '\n' + doc.documentElement.outerHTML; }
-    // a page with scripts: its markup stays as it was (so they start the same), apart from the title and description
+    const live = hasScripts(E.src);
+    if (!live && !unwritten(E.src, ops)) { apply(doc, ops, false); return (dt ? dt[1] : '<!DOCTYPE html>') + '\n' + doc.documentElement.outerHTML; }
+    // a page with scripts: its markup stays as it was (so they start the same), apart from the title and description.
+    // A page without them that needs the script for a colour gets the same.
     apply(doc, ops.filter(o => o.t === 'title' || o.t === 'desc'), false);
     const s = doc.createElement('script'); s.setAttribute('data-easy-edits', '');
     s.textContent = '(' + runtime + ')(' + apply + ',' + jsonForScript(ops) + ')';
@@ -327,7 +348,7 @@
     if (!E.frame) return;
     const d = { name: E.name, from: E.from, src: E.src, ops: E.ops, at: Date.now() };
     workNow();
-    draftOp('readwrite', s => s.put(d, 'last')).then(() => { status('Saved in this browser. Download when you want the file.'); workNow(); }).catch(() => status('Couldn’t keep a copy in this browser. Download to keep your changes.'));
+    draftOp('readwrite', s => s.put(d, 'last')).then(() => { status('Saved in this browser. Download when you want the file.'); E.unsaved = false; workNow(); }).catch(() => { E.unsaved = true; workNow(); status('Couldn’t keep a copy in this browser. Download to keep your changes.'); });
   }
 
   /* ---------- edits ---------- */
@@ -360,7 +381,11 @@
     const d = e.data;
     if (d.ready) { E.ready = true; $('eeLoading')?.setAttribute('hidden', ''); }
     if (d.op) keep(d.op, { move: 'Section moved', copy: 'Section copied', hide: 'Section hidden. Undo brings it back.', html: 'Words changed' }[d.op.t]);
-    if ('sel' in d) { E.info = d.sel; renderSelected(); for (const g of E.groups) if (g.select) try { g.select(E.info, api); } catch (err) { console.error(err); } }
+    if ('sel' in d) {
+      const at = document.activeElement, picking = at && at.type === 'color' && $('eeSel')?.contains(at) && E.info && d.sel && E.info.path === d.sel.path;
+      if (!picking) { E.info = d.sel; renderSelected(); }   // rebuilding the panel would shut an open colour picker
+      for (const g of E.groups) if (g.select) try { g.select(E.info, api); } catch (err) { console.error(err); }
+    }
     if (d.look) { E.palette = d.look.palette || []; E.fonts = d.look.fonts || []; renderGroups(); }
     if (d.scroll != null) E.scroll = d.scroll;
     if (d.key === 'undo') undo(); else if (d.key === 'redo') redo();
@@ -373,7 +398,7 @@
     if (o.base && !/<base\b/i.test(html)) html = injectHeadStart(html, '<base href="' + esc(o.base) + '">');
     if (!/<(html|head|body)[\s>]/i.test(html)) html = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' + html + '</body></html>';
     E.src = html; E.name = o.name || 'My page'; E.from = o.from || ''; E.ops = (o.ops || []).slice(); E.fut = []; E.info = null; E.scroll = 0;
-    E.preview = false; E.palette = []; E.fonts = [];
+    E.preview = false; E.palette = []; E.fonts = []; E.unsaved = false; E.changedAt = E.ops.length ? Date.now() : 0;
     renderEditor(); mount();
     $('eeName').textContent = E.name;
     status('Click any words to type, or a picture to swap it. Preview lets you use the page.');
@@ -444,7 +469,9 @@
   function toStudio() {
     if (!E.frame) return;
     if (E.saveT) saveDraft();
+    if (docked()) closeModal();   // a template waiting in Studio makes way
     E.sentAt = Date.now();
+    if (E.from !== 'mine') $('base').value = '';   // another site's link must not resolve this page's pictures
     $('src').value = exportHtml(); state.srcName = fileName(); state.srcAssets = new Map(); state.srcKey = null;
     const info = $('srcInfo'); if (info) info.hidden = true;
     toast('Your page is now your site. Making styles for it…');
@@ -513,7 +540,7 @@
       $('eeAlt').onchange = e => { d.alt = e.target.value; act({ t: 'attr', path: p, name: 'alt', value: e.target.value }, 'Description changed'); };
       $('eeFit').onchange = e => { if (e.target.value) act({ t: 'css', path: p, prop: 'object-fit', value: e.target.value }, 'Fit changed'); };
     } else if (k === 'section') {
-      box.innerHTML = `<h4>Section ${d.index + 1} of ${d.count}</h4><p class="ee-hint">${esc(d.title)}</p>
+      box.innerHTML = `<h4>Section ${+d.index + 1} of ${+d.count}</h4><p class="ee-hint">${esc(d.title)}</p>
         <div class="ee-acts wrap">
           <button type="button" class="ghost" data-op="up" ${d.index <= 0 ? 'disabled' : ''}>${ic('arrow-up')} Move up</button>
           <button type="button" class="ghost" data-op="down" ${d.index >= d.count - 1 ? 'disabled' : ''}>${ic('arrow-down')} Move down</button>
@@ -694,7 +721,7 @@ footer{padding:28px 6vw;font:14px system-ui,sans-serif;color:#5d665f;display:fle
   const docked = () => { const m = $('modal'); return m && m.classList.contains('docked') && !m.hidden; };
   function workNow() {
     const v = state.view; let where = '', name = '', kept = '';
-    if (v === 'edit' && E.frame) { where = 'Easy editor'; name = E.name; kept = E.saveT ? 'Saving…' : E.ops.length ? 'Saved in this browser' : 'No changes yet'; }
+    if (v === 'edit' && E.frame) { where = 'Easy editor'; name = E.name; kept = E.saveT ? 'Saving…' : E.unsaved ? 'Not saved · Download to keep it' : E.ops.length ? 'Saved in this browser' : 'No changes yet'; }
     else if (v === 'studio' && docked() && state.current) { where = 'Template'; name = state.current.name; kept = 'Kept until you close this tab · Download to keep it'; }
     else if (v === 'studio' && state.model && typeof B !== 'undefined' && B.project) { where = 'Studio'; name = B.project.name || state.model.brand || 'Your site'; kept = 'Saved in this browser'; }
     now.hidden = !where;
@@ -723,5 +750,5 @@ footer{padding:28px 6vw;font:14px system-ui,sans-serif;color:#5d665f;display:fle
 
   window.easyEditor = { addGroup, open, pickFile };
   // tests reach the pure parts through this
-  window.__easyEditTest = { apply, hasScripts, runtime };
+  window.__easyEditTest = { apply, hasScripts, runtime, unwritten };
 })();

@@ -159,7 +159,7 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
     const s=drafts.get(i)||{id:newId(),name:o.name,live:true,story:o,originalPage:storyPage(o)};
     drafts.set(i,s);
     state.current=s;
-    dock();await setView('studio');
+    dockedFor=undefined;dock();await setView('studio');dockedFor=state.model;
     $('mName').textContent=s.name;$('mInfo').textContent=s.story.category+' · Kept until you close this tab. Download to keep it.';
     setModalDoc(renderPage(null,s),s);$('rkEdit').click();
   }
@@ -168,6 +168,7 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
   // The full preview and its editor are docked into #studioView instead of floating over the page. Closing it (×, or
   // ← Templates) puts the preview back where it was; any other preview (a style in Explore) undocks it first.
   const modal=$('modal');
+  let dockedFor;   // the site that was open when the template was: a different one takes Studio over
   function dock(){modal.classList.add('docked');modal.hidden=false;document.body.style.overflow='';$('studioView').replaceChildren(modal)}
   function undock(){if(!modal.classList.contains('docked'))return false;modal.classList.remove('docked');document.body.append(modal);return true}
   const docked=()=>modal.classList.contains('docked')&&!modal.hidden;
@@ -179,6 +180,7 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
   // Studio: the docked template, or, with no site yet, ways to start
   renderStudio=function(){
     const box=$('studioView');
+    if(docked()&&dockedFor!==undefined&&state.model!==dockedFor){_close();undock()}
     if(docked()){$('banner').innerHTML='';if(modal.parentElement!==box)box.replaceChildren(modal);return}
     if(!state.model){
       box.innerHTML=`<div class="bx-panel st-start"><h3>Nothing open in Studio yet</h3><p>Bring your own site, or start from a finished page.</p>

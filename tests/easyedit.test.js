@@ -40,3 +40,24 @@ test('the second pass after a page’s scripts ran only repeats edits that are s
   apply(doc, [{ t: 'move', path: 'a', ref: 'b' }], false);
   assert.equal(moved, 1);
 });
+
+test('a later move doesn’t send the second pass to the wrong element, and a new line is replayed though the text is the same', () => {
+  const apply = new Function('return ' + String(T.apply))(), hits = [];
+  const node = n => ({ isConnected: true, style: { setProperty: () => hits.push(n) }, textContent: 'ab', innerHTML: 'ab', getElementsByTagName: () => [] });
+  const a = node('a'), b = node('b'), found = [];
+  let at = a;
+  const doc = { querySelector: () => at, defaultView: null }, ops = [{ t: 'css', path: 'x', prop: 'color', value: 'red' }];
+  apply(doc, ops, false, found); at = b; apply(doc, ops, true, found);
+  assert.deepEqual(hits, ['a', 'a']);
+  apply(doc, [{ t: 'html', path: 'x', html: 'a<br>b', text: 'ab' }], false);
+  assert.equal(b.innerHTML, 'a<br>b');
+});
+
+test('a colour change is written into the markup only when the page writes that colour out', () => {
+  const swap = from => [{ t: 'swap', from, to: '#000001' }];
+  assert.equal(T.unwritten('<style>a{color:#2F5D46}</style>', swap('#2f5d46')), false);
+  assert.equal(T.unwritten('<p style="color: rgb(47, 93, 70)">', swap('#2f5d46')), false);
+  assert.equal(T.unwritten('<style>a{color:hsl(150,33%,27%)}</style>', swap('#2f5d46')), true);
+  assert.equal(T.unwritten('<link rel="stylesheet" href="a.css"><style>a{color:#2f5d46}</style>', swap('#2f5d46')), true);
+  assert.equal(T.unwritten('<style>a{color:#fff}b{background: white}</style>', swap('#ffffff')), true);
+});
