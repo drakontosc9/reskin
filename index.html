@@ -280,13 +280,14 @@
     .modal{padding:0}.mbar{border-radius:0}.mstage{border-radius:0}
   }
 </style>
-<link rel="stylesheet" href="builder.css?v=20261217d">
-<link rel="stylesheet" href="studio.css?v=20261217d">
-<link rel="stylesheet" href="inspect.css?v=20261217d">
-<link rel="stylesheet" href="pages.css?v=20261217d">
-<link rel="stylesheet" href="land.css?v=20261217d">
-<link rel="stylesheet" href="edit.css?v=20261217d">
-<link rel="stylesheet" href="templates.css?v=20261217d">
+<link rel="stylesheet" href="builder.css?v=20261221a">
+<link rel="stylesheet" href="studio.css?v=20261221a">
+<link rel="stylesheet" href="inspect.css?v=20261221a">
+<link rel="stylesheet" href="pages.css?v=20261221a">
+<link rel="stylesheet" href="land.css?v=20261221a">
+<link rel="stylesheet" href="edit.css?v=20261221a">
+<link rel="stylesheet" href="templates.css?v=20261221a">
+<link rel="stylesheet" href="easyedit.css?v=20261221a">
 </head>
 <body>
 <header class="top">
@@ -295,6 +296,7 @@
   <div class="tabs" id="tabs">
     <button data-view="all" class="on" aria-current="page">Explore</button>
     <button data-view="templates">Templates</button>
+    <button data-view="edit">Editor</button>
     <button data-view="studio">Studio</button>
     <button data-view="library">Library <span id="savedCount"></span></button>
   </div>
@@ -408,6 +410,7 @@
   <div class="adv" id="adv" hidden></div>
   <div class="comps" id="comps" hidden></div>
   <div id="templatesView" data-viewbox="templates" hidden></div>
+  <div id="editView" data-viewbox="edit" hidden></div>
   <div id="compView" data-viewbox="component" hidden></div>
   <div id="buildView" data-viewbox="build" hidden></div>
   <div id="studioView" data-viewbox="studio" hidden></div>
@@ -435,7 +438,7 @@
 <!-- Asset version: bump ?v= on every deploy, so a fresh page never runs scripts the browser cached from the last one
      (GitHub Pages lets browsers keep files for 10 minutes). #toast stays for scripts cached before the message stack. -->
 <div id="toast" hidden></div>
-<script src="storage.js?v=20261217d"></script>
-<script>startReskin('20261217d', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'webfx', 'inspect', 'part', 'grab', 'fix', 'pages', 'gallery', 'wire', 'sitecode', 'libraries', 'appbar', 'land', 'motion', 'stories', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
+<script src="storage.js?v=20261221a"></script>
+<script>startReskin('20261221a', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'webfx', 'inspect', 'part', 'grab', 'fix', 'pages', 'gallery', 'wire', 'sitecode', 'libraries', 'appbar', 'land', 'motion', 'stories', 'easyedit', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
 </body>
 </html>
