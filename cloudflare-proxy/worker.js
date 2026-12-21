@@ -19,7 +19,8 @@ export function publicAddress(u) {
     && !/(^|\.)(nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me)$/.test(h);   // names that stand for any IP address
 }
 const MAX_BYTES = 6 * 1024 * 1024;
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
+// says who's asking, and where to read about it or ask it to stop: never dressed up as a person's browser
+const UA = 'ReskinReader/1.0 (+https://drakontosc9.github.io/reskin/terms.html#reader)';
 
 export default {
   async fetch(request, env) {

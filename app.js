@@ -445,6 +445,7 @@ function variations(base) {
 
 async function generate() {
   if ($('gen').disabled) return;
+  if ($('src').value.trim() && $('src').value !== SAMPLE && !await Agree.ask()) return;   // Reskin's own sample needs no permission
   try {
     busy('Reading your site…');
     if (!await loadSource()) return;
@@ -475,6 +476,7 @@ async function setView(v) {
   if (!state.model) {
     // nothing pasted yet: Explore is just the box to paste into, and the other tabs send you there
     if (!$('src').value.trim()) { $('results').hidden = true; if (v !== 'all') { setView('all'); shakeSrc(); toast('Link to your site or drop in its HTML first'); } return; }
+    if ($('src').value !== SAMPLE && !await Agree.ask()) { if (v !== 'all') setView('all'); return; }
     try { busy('Reading your site…'); if (!await loadSource()) return; } catch (e) { toast(e.message, 4000); return; } finally { busy(null); }
   }
   $('results').hidden = false;   // the site may have been read elsewhere (e.g. opening a project), so always show the workspace
@@ -788,6 +790,7 @@ const DEFAULT_PROXY = 'https://reskin-proxy.eyeisivan.workers.dev';   // the Clo
 const proxyBase = () => (store.get('reskin.proxy', '') || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '' : DEFAULT_PROXY)).replace(/\/+$/, '');
 // Fetch text from a component site: direct if the site allows it, otherwise through the proxy
 async function siteText(url) {
+  if (!await Agree.ask()) throw new Error('Reskin reads links once you’ve agreed to the terms');   // agree.js
   const blocksDirect = /^https:\/\/(www\.)?(uiverse\.io|21st\.dev|mui\.com)\//.test(url);   // these sites refuse cross-site fetches
   if (!blocksDirect) { try { const r = await fetch(url, { signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.text(); } catch {} }
   const P = proxyBase();
@@ -1118,7 +1121,7 @@ function renderComps() {
   shown.forEach(c => {
     const t = document.createElement('div'); t.className = 'ctile';
     t.innerHTML = `<div class="cthumb"><span class="src">${esc(c.source)}</span></div>
-      <div class="cmeta"><b title="${esc(c.name)}">${esc(c.name)}</b>${c.note ? `<span class="note">${esc(c.note)}</span>` : ''}
+      <div class="cmeta"><b title="${esc(c.name)}">${esc(c.name)}</b>${c.note ? `<span class="note">${esc(c.note)}</span>` : ''}${'licence' in c ? licenceHtml(c.licence) : ''}
         <div class="row"><select data-move>${colls.map(n => `<option ${n === c.collection ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__new">+ New…</option></select>
         <button class="ghost" data-use>Use as design</button><button class="icon" data-del title="Remove from Library" aria-label="Remove ${esc(c.name)} from Library">${ic('x')}</button></div></div>`;
     const f = document.createElement('iframe');

@@ -487,6 +487,7 @@
   /* ---------- your content, into the sample's own elements ---------- */
   const DEFAULT_PROXY = 'https://reskin-proxy.eyeisivan.workers.dev';   // the same link reader Reskin uses (cloudflare-proxy/)
   async function siteHtml(url) {
+    if (!await Agree.ask()) throw new Error('Reskin reads links once you’ve agreed to the terms');
     try { const r = await fetch(url, { signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.text(); } catch (e) {}
     const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), r = await fetch((local ? '/proxy?url=' : DEFAULT_PROXY + '/?url=') + encodeURIComponent(url), { signal: AbortSignal.timeout(30000) });
     if (!r.ok) throw new Error(await r.text());
@@ -632,6 +633,8 @@
     if (!file) return;
     const me = ++opening;
     if (!/\.html?$/i.test(file.name) && !/html/.test(file.type)) return say('That isn’t an HTML file. Pick a file Site Saver made (it ends in “offline.html”).');
+    if (!await Agree.ask()) return;   // agree.js
+    if (me !== opening) return;
     say(`Opening ${file.name} (${(file.size / 1048576).toFixed(1)} MB)…`);
     let text;
     try {

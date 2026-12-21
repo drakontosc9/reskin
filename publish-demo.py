@@ -30,7 +30,7 @@ def build(out):
     out.mkdir(parents=True)
     commit = git("rev-parse", "--short", "HEAD").decode().strip()
     names = [n for n in git("ls-tree", "-r", "--name-only", "HEAD").decode().splitlines()
-             if re.fullmatch(r"[\w-]+\.(html|css|js)|reskin-extension\.zip|extension/icon\.png", n)]
+             if re.fullmatch(r"[\w-]+\.(html|css|js)|reskin-extension\.zip|extension/icon\.png|fonts/[\w.-]+", n)]
     for name in names:
         data = git("show", f"HEAD:{name}")
         if name == "config.js":

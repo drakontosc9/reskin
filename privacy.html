@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy — Reskin</title>
+<meta name="description" content="What Reskin keeps, where it goes, how long, and how to export or delete it.">
+<link rel="icon" href="extension/icon.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<script>
+  // the same night mode as index.html
+  try { var t = JSON.parse(localStorage.getItem('reskin.theme')); } catch (e) { t = null; }
+  document.documentElement.dataset.theme = t === 'dark' || t === 'light' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+</script>
+<link rel="stylesheet" href="info.css?v=20261221a">
+<style>.intro{padding:40px 0 8px}.intro h1{margin-bottom:10px}</style>
+</head>
+<body>
+<header>
+  <a class="logo" href="./"><i aria-hidden="true"></i>reskin</a>
+  <a href="./">Back to Reskin</a>
+</header>
+<main>
+  <div class="intro"><h1>Privacy, <em>in plain words.</em></h1></div>
+  <div class="legal">
+    <p class="meta">Effective 21 December 2026. Reskin is run by <mark class="todo">[Your name or business name]</mark>, in Utah, United States. Contact: <mark class="todo">[Contact email]</mark>.</p>
+    <p>Short version: Reskin’s own pages have no cookies, analytics or ads. Without an account, your saved work stays in your browser. With one, it’s also kept in your account. Pages and components you bring in can load things from other companies, which then see your IP address.</p>
+
+    <h2>In your browser</h2>
+    <p>Reskin keeps your projects, components, styles and settings in your browser’s own storage (IndexedDB and localStorage), and whether you’ve agreed to the terms and when. The browser extension also keeps your page edits and, for a short time, your sign-in there. Reskin sets no cookies.</p>
+
+    <h2>What leaves your browser, and who gets it</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>When</th><th>What</th><th>Who gets it</th></tr></thead>
+      <tbody>
+        <tr><td>Every visit</td><td>IP address and browser details</td><td>GitHub, which hosts Reskin and keeps its own logs. The sign-in code is loaded from esm.sh.</td></tr>
+        <tr><td>You paste a link</td><td>The link and your IP address</td><td>First, your browser may ask that site directly. If the site doesn’t allow that, Reskin’s reader (on Cloudflare) fetches the page for you. The site then sees the reader, not you. Reskin uses your IP address there only to limit requests, and Cloudflare may keep a copy of the public page for about 5 minutes.</td></tr>
+        <tr><td>You see a page or component in Reskin</td><td>IP address and browser details</td><td>The site it came from, for its pictures, videos, fonts and styles, and any company that site embeds, such as YouTube, Vimeo or Google Maps.</td></tr>
+        <tr><td>You see a new style</td><td>IP address, browser details, and the names of the fonts</td><td>Google Fonts, which supplies the fonts in Reskin’s styles. Reskin’s own menus and pages don’t use it.</td></tr>
+        <tr><td>You add a library or a React component</td><td>IP address, and what you asked for</td><td>GitHub, npm, jsDelivr, esm.sh, unpkg or the Tailwind CDN, depending on the component.</td></tr>
+        <tr><td>You sign in</td><td>Your email address and sign-in records. With Google, also your basic Google profile</td><td>Supabase, which runs accounts, and Google if you choose it.</td></tr>
+        <tr><td>You’re signed in</td><td>Your projects and saved components, including any words and pictures in them</td><td>Supabase.</td></tr>
+        <tr><td>You’re given Pro</td><td>Your email address, and sometimes a short note about why</td><td>Supabase.</td></tr>
+        <tr><td>You save something with the extension</td><td>The HTML of the part you clicked, and the name of the site it came from</td><td>Your account, on Supabase.</td></tr>
+        <tr><td>You press “I’d pay for this”</td><td>The name of the style</td><td>On the demo site, a counter that keeps the style and the time, not who you are.</td></tr>
+      </tbody>
+    </table></div>
+    <p>A page you download from Reskin can load Google Fonts, pictures and code from the same places. If you put it online, your visitors’ browsers will contact them too.</p>
+
+    <h2>Who can see your account</h2>
+    <p>Other Reskin users can’t read your saved work. We run the database, so we’re able to, but we only look when we need to: to help you when you ask, to fix a fault, to handle a complaint, or when the law requires it. We don’t sell your personal information or share it for advertising.</p>
+
+    <h2>Where it’s kept, and for how long</h2>
+    <p>Accounts and saved work are kept in the United States (Supabase, in Virginia) until you delete them or your account. Copies in Supabase’s backups and logs can last a little longer before they’re overwritten. Work in your browser stays until you remove it or clear this site’s data.</p>
+
+    <h2>Export or delete it</h2>
+    <ul>
+      <li><b>Export:</b> choose <b>Your data</b>, then <b>Export my data</b>, for one file with your projects, components and styles. It works without an account.</li>
+      <li><b>Delete:</b> if you’re signed in, choose <b>Your data</b>, then <b>Delete my account</b>. That removes your sign-in, your synced work and any Pro record. You can clear this browser’s copy at the same time.</li>
+    </ul>
+    <p>If either doesn’t work, write to <mark class="todo">[Contact email]</mark>.</p>
+
+    <h2>Your rights</h2>
+    <p>Wherever you live, you can ask us for a copy of your personal information, or to correct or delete it. In the EU, the UK and some US states you have more rights by law, such as objecting to a use. You can also complain to your data protection authority.</p>
+    <p>For the EU and UK, our legal reasons are: providing what you asked for (accounts, saving and reading links), and our legitimate interest in keeping the service safe and working (limiting requests and hosting).</p>
+
+    <h2>Children</h2>
+    <p>Reskin isn’t for children under 13, or under 16 in the EU, the UK or Switzerland. If a child has made an account, write to us and we’ll delete it.</p>
+
+    <h2>Changes</h2>
+    <p>If this page changes in a way that matters, we’ll change the date above and say so in Reskin.</p>
+  </div>
+</main>
+<footer><nav aria-label="More from Reskin"><a href="ideas.html">Great ideas</a><a href="extension.html">Browser extension</a><a href="privacy.html" aria-current="page">Privacy</a><a href="terms.html">Terms</a><a href="licences.html">Licences</a><a href="terms.html#contact">Contact</a></nav></footer>
+</body>
+</html>

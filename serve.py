@@ -27,7 +27,7 @@ ALLOWED_HOSTS = {
     "raw.githubusercontent.com", "api.github.com",
 }
 MAX_BYTES = 6 * 1024 * 1024
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
+UA = "ReskinReader/1.0 (+https://drakontosc9.github.io/reskin/terms.html#reader)"   # as cloudflare-proxy/worker.js
 
 
 TEXT_TYPES = ("text/", "application/json", "application/javascript", "application/x-javascript", "application/xml", "application/xhtml+xml", "application/rss+xml", "image/svg+xml")
