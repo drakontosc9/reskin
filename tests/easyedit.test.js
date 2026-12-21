@@ -1,11 +1,11 @@
 // Easy editor: which pages download with a script, and the edit replayer that goes into pages. Run: node --test
 const test = require('node:test'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-const el = () => ({ set onclick(v) {}, set onchange(v) {}, set textContent(v) {}, set title(v) {}, set className(v) {}, set id(v) {}, set type(v) {}, set accept(v) {}, set hidden(v) {} });
+const el = () => ({ set onclick(v) {}, set onchange(v) {}, set textContent(v) {}, set title(v) {}, set className(v) {}, set id(v) {}, set type(v) {}, set accept(v) {}, set hidden(v) {}, setAttribute() {} });
 const ctx = vm.createContext({
   VIEW_BANNERS: {}, NO_SITE_VIEWS: new Set(), VIEWS: {}, MODAL_HOOKS: [], state: {},
   addEventListener() {}, ic: () => '', esc: s => String(s), safeUrl: s => s, injectHeadStart: (h, t) => t + h,
-  $: () => ({ before() {} }), document: { createElement: el, body: { append() {} } },
+  $: () => ({ before() {}, after() {} }), setView: async () => {}, setInterval() {}, document: { createElement: el, body: { append() {} } },
 });
 ctx.window = ctx;
 vm.runInContext(read('easyedit.js'), ctx);
