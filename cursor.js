@@ -17,7 +17,13 @@ const CUR_CLIPS = {
   star: 'polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)',
 };
 // A saved edit comes from storage or a file, and what was found comes from the page: keep only what has the right shape.
-function cleanLook(l) {
+// Pictures are kept once, in config.images {key: data URL}; a look only names one.
+function cleanImages(m) {
+  const out = {}; for (const [k, v] of Object.entries(m && typeof m === 'object' ? m : {}).slice(0, 40))
+    if (/^[a-z0-9]{1,24}$/.test(k) && typeof v === 'string' && v.length < 3e6 && /^data:image\/(png|jpeg|webp|gif|avif);base64,[a-z0-9+/=]+$/i.test(v)) out[k] = v;
+  return out;
+}
+function cleanLook(l, images) {
   const out = {}, hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   if (!l || typeof l !== 'object') return out;
   const num = (k, lo, hi) => { if (Number.isFinite(l[k])) out[k] = Math.min(hi, Math.max(lo, l[k])); };
@@ -27,7 +33,7 @@ function cleanLook(l) {
   for (const k of ['lineColor', 'glowColor']) if (hex(l[k])) out[k] = l[k];
   if (typeof l.invert === 'boolean') out.invert = l.invert;
   if (typeof l.label === 'string' && l.label.trim()) out.label = l.label.trim().slice(0, 24);
-  if (typeof l.image === 'string' && l.image.length < 3e6 && /^data:image\/(png|jpeg|webp|gif|avif);base64,[a-z0-9+/=]+$/i.test(l.image)) out.image = l.image;
+  if (typeof l.image === 'string' && images && Object.hasOwn(images, l.image)) out.image = l.image;
   return out;
 }
 function cleanPlace(p) {
@@ -40,9 +46,10 @@ function cleanPlace(p) {
 }
 function cleanCursor(c) {
   if (!c || typeof c !== 'object') return null;
+  const images = cleanImages(c.images), used = {};
   const mover = m => {
     const looks = {};
-    for (const s of CUR_STATES) { const l = cleanLook(m && m.looks && m.looks[s]); if (Object.keys(l).length) looks[s] = l; }
+    for (const s of CUR_STATES) { const l = cleanLook(m && m.looks && m.looks[s], images); if (l.image) used[l.image] = images[l.image]; if (Object.keys(l).length) looks[s] = l; }
     const out = { looks };
     if (m && Number.isFinite(m.trail)) out.trail = Math.min(100, Math.max(0, m.trail));
     if (m && m.springy === true) out.springy = true;
@@ -61,8 +68,11 @@ function cleanCursor(c) {
   const pull = places(h.pullOn), text = places(h.textOn);
   if (Number.isFinite(h.pull) && pull.length) { out.hover.pull = Math.min(300, Math.max(0, h.pull)); out.hover.pullOn = pull; }
   if (h.text === false && text.length) { out.hover.text = false; out.hover.textOn = text; }
+  if (Object.keys(used).length) out.images = used;
   return out;
 }
+// nothing changed yet, or changed back: pages go out without the script
+const curIdle = c => !c || (c.mode === 'keep' && !Object.keys(c.hover).length && c.parts.every(p => p.trail == null && !Object.keys(p.looks).length));
 // Reskin moves a part itself once its size or trail is changed: that keeps it centred, whatever way the page placed it.
 const curMoves = p => p.trail != null || (!p.inner && Object.values(p.looks).some(l => l.size != null));
 function lookCss(l, inner) {
@@ -73,7 +83,7 @@ function lookCss(l, inner) {
   }
   if (l.shape) { put('border-radius', { circle: '50%', rounded: '28%' }[l.shape] || '0'); put('clip-path', CUR_CLIPS[l.shape] || 'none'); }
   if (l.fill) { put('background-color', l.fill === 'none' ? 'transparent' : l.fill); if (!l.image) put('background-image', 'none'); }
-  if (l.image) { put('background-image', 'url("' + l.image + '")'); put('background-size', 'contain'); put('background-position', 'center'); put('background-repeat', 'no-repeat'); }
+  if (l.image) { put('background-image', 'var(--rk-cur-' + l.image + ')'); put('background-size', 'contain'); put('background-position', 'center'); put('background-repeat', 'no-repeat'); }
   // outline and glow share one shadow, so either one replaces the page's own outline and glow
   if (l.line != null || l.glow != null) {
     const s = []; if (l.line) s.push('inset 0 0 0 ' + l.line + 'px ' + (l.lineColor || '#ffffff')); if (l.glow) s.push('0 0 ' + l.glow + 'px ' + (l.glowColor || '#ffffff'));
@@ -89,24 +99,24 @@ function cursorCss(c) {
   const at = 'left:0!important;top:0!important;right:auto!important;bottom:auto!important;margin:0!important;position:fixed!important;translate:none!important;rotate:none!important;'
     + 'transform:translate3d(calc(var(--rk-x,-200px) - 50%),calc(var(--rk-y,-200px) - 50%),0)!important;transition:' + ease + '!important';
   if (c.mode === 'keep') c.parts.forEach((p, i) => {
-    if (curMoves(p)) rule(`[data-rk-part="${i}"]`, at + (p.inner ? '' : ';scale:none!important'));
+    if (curMoves(p)) rule(`[data-rk-cur-part="${i}"]`, at + (p.inner ? '' : ';scale:none!important'));
     // pictures and scenes look like Normal until they get a look of their own; links and buttons keep the page's
     const looks = { ...p.looks }; for (const s of ['picture', 'scene']) if (looks.normal) looks[s] = { ...looks.normal, ...looks[s] };
-    for (const s of CUR_STATES) if (looks[s]) rule(`[data-rk-look="${i}"][data-rk-over="${s}"]`, lookCss(looks[s], p.inner));
+    for (const s of CUR_STATES) if (looks[s]) rule(`[data-rk-cur-look="${i}"][data-rk-cur-over="${s}"]`, lookCss(looks[s], p.inner));
   });
   else {
     const own = c.mode === 'own', fine = [];
     if (own) {
-      rule('[data-rk-own]', at + ';pointer-events:none;z-index:2147483646;display:grid;place-items:center;visibility:hidden;font:600 12px/1 system-ui,sans-serif;color:#fff;white-space:nowrap');
-      rule('[data-rk-own].on', 'visibility:visible');
-      rule('[data-rk-own]', lookCss({ shape: 'circle', size: 16, fill: '#ff5b37', ...c.own.looks.normal }));   // the normal look is the base of the others
-      for (const s of CUR_STATES.slice(1)) if (c.own.looks[s]) rule(`[data-rk-own][data-rk-over="${s}"]`, lookCss(c.own.looks[s]));
+      rule('[data-rk-cursor-own]', at + ';pointer-events:none;z-index:2147483646;display:grid;place-items:center;visibility:hidden;font:600 12px/1 system-ui,sans-serif;color:#fff;white-space:nowrap');
+      rule('[data-rk-cursor-own].on', 'visibility:visible');
+      rule('[data-rk-cursor-own]', lookCss({ shape: 'circle', size: 16, fill: '#ff5b37', ...c.own.looks.normal }));   // the normal look is the base of the others
+      for (const s of CUR_STATES.slice(1)) if (c.own.looks[s]) rule(`[data-rk-cursor-own][data-rk-cur-over="${s}"]`, lookCss(c.own.looks[s]));
       fine.push('html,html *{cursor:none!important}');
     } else fine.push('html,html *{cursor:auto!important}html :is(a[href],a[href] *,button,button *,[role=button],select,summary,label){cursor:pointer!important}');
     fine.push('html :is(input:not([type=button],[type=submit],[type=checkbox],[type=radio],[type=range]),textarea,[contenteditable=true]){cursor:text!important}');
-    css.push('@media(hover:hover) and (pointer:fine){' + fine.join('') + '[data-rk-part],.rk-ring{visibility:hidden!important;opacity:0!important}}');
+    css.push('@media(hover:hover) and (pointer:fine){' + fine.join('') + '[data-rk-cur-part],.rk-ring{visibility:hidden!important;opacity:0!important}}');
   }
-  const btn = '[data-rk-btn]', link = 'a[href]:not([data-rk-btn])', b = c.hover.button, l = c.hover.link;
+  const btn = '[data-rk-cur-btn]', link = 'a[href]:not([data-rk-cur-btn])', b = c.hover.button, l = c.hover.link;
   if (b === 'grow' || b === 'lift' || b === 'glow') {
     rule(btn, 'transition:scale .25s,translate .25s,box-shadow .25s,background-color .25s,color .25s!important');
     rule(btn + ':hover', { grow: 'scale:1.07!important', lift: 'translate:0 -4px!important;box-shadow:0 10px 24px #0003!important', glow: 'box-shadow:0 0 26px 2px currentColor!important' }[b]);
@@ -154,7 +164,7 @@ function cursorRuntime(cfg, css, watch) {
   }
 
   /* where an element is: a class only it has, else its place counted without Reskin's own elements */
-  const mine = el => [...el.attributes].some(a => /^data-rk-(ui|own|cursor)/.test(a.name));
+  const mine = el => [...el.attributes].some(a => /^data-rk-(ui|cursor)/.test(a.name));
   const kids = (p, tag) => [...p.children].filter(e => e.localName === tag && !mine(e));
   function place(el) {
     const path = []; for (let n = el; n && n !== document.body; n = n.parentElement) { if (!n.parentElement) return null; path.unshift([n.localName, kids(n.parentElement, n.localName).indexOf(n)]); }
@@ -188,7 +198,7 @@ function cursorRuntime(cfg, css, watch) {
     if (under.some(e => e.localName === 'canvas' && e.getBoundingClientRect().width > 160)) return 'scene';
     return under.slice(0, 4).some(e => /^(img|video)$/.test(e.localName)) ? 'picture' : 'normal';
   }
-  const setOver = k => { over = k; for (const m of movers) if (m.look.getAttribute('data-rk-over') !== k) m.look.setAttribute('data-rk-over', k); label(); };
+  const setOver = k => { over = k; for (const m of movers) if (m.look.getAttribute('data-rk-cur-over') !== k) m.look.setAttribute('data-rk-cur-over', k); label(); };
   function label() { if (!own) return; const l = cfg.own.looks, t = ((l[over] || {}).label ?? (l.normal || {}).label) || ''; if (own.textContent !== t) own.textContent = t; }
 
   /* movement: the same speed on a 60 Hz and a 144 Hz screen */
@@ -211,10 +221,11 @@ function cursorRuntime(cfg, css, watch) {
   const wake = () => { if (!running && movers.some(m => m.moves)) { running = true; last = performance.now(); requestAnimationFrame(step); } };
   const mover = (el, look, set, moves) => ({ el, look, set, moves, x, y, vx: 0, vy: 0, ox: 0, oy: 0 });
 
+  const sheet = () => css + Object.entries(cfg.images || {}).map(([k, v]) => `\n:root{--rk-cur-${k}:url("${v}")}`).join('');
   function bind() {
     if (!document.body || finding) return;
     if (!mark.isConnected) (document.head || document.documentElement).append(mark);
-    if (mark.textContent !== css) mark.textContent = css;
+    const text = sheet(); if (mark.textContent !== text) mark.textContent = text;
     // parts are marked in every mode: a designed cursor hides them
     cfg.parts.forEach((p, i) => {
       const el = resolve(p.place), old = movers.find(m => m.i === i);
@@ -223,21 +234,21 @@ function cursorRuntime(cfg, css, watch) {
       if (old) movers = movers.filter(m => m !== old);
       if (!el) return;
       const look = p.inner ? shown(el) : el, m = mover(el, look, p, moves); m.i = i;
-      el.setAttribute('data-rk-part', i); look.setAttribute('data-rk-look', i); look.setAttribute('data-rk-over', over); movers.push(m); if (seen) put(m);
+      el.setAttribute('data-rk-cur-part', i); look.setAttribute('data-rk-cur-look', i); look.setAttribute('data-rk-cur-over', over); movers.push(m); if (seen) put(m);
     });
     if (cfg.mode === 'own' && fine) {
-      if (!own) { own = document.createElement('div'); own.setAttribute('data-rk-own', ''); own.setAttribute('aria-hidden', 'true'); own.setAttribute('data-rk-over', over); movers.push(mover(own, own, cfg.own, true)); }
+      if (!own) { own = document.createElement('div'); own.setAttribute('data-rk-cursor-own', ''); own.setAttribute('aria-hidden', 'true'); own.setAttribute('data-rk-cur-over', over); movers.push(mover(own, own, cfg.own, true)); }
       movers.find(m => m.el === own).set = cfg.own;
       if (!own.isConnected) document.documentElement.append(own);
       own.classList.toggle('on', seen); label();
     } else if (own) { own.remove(); movers = movers.filter(m => m.el !== own); own = null; }
-    if (cfg.hover.button) document.querySelectorAll('a[href],button,[role=button],input[type=submit]').forEach(e => { if (!e.hasAttribute('data-rk-btn') && button(e)) e.setAttribute('data-rk-btn', ''); });
+    if (cfg.hover.button) document.querySelectorAll('a[href],button,[role=button],input[type=submit]').forEach(e => { if (!e.hasAttribute('data-rk-cur-btn') && button(e)) e.setAttribute('data-rk-cur-btn', ''); });
     pullEls = new Set((cfg.hover.pullOn || []).map(resolve)); textEls = new Set(cfg.hover.text === false ? cfg.hover.textOn.map(resolve) : []);
     wake();
   }
   let pulled = null;
   function pull(t) {
-    const b = cfg.hover.button === 'pull' && fine && !still && t && t.closest ? t.closest('[data-rk-btn]') : null;
+    const b = cfg.hover.button === 'pull' && fine && !still && t && t.closest ? t.closest('[data-rk-cur-btn]') : null;
     if (pulled && pulled !== b) { pulled.style.removeProperty('--rk-px'); pulled.style.removeProperty('--rk-py'); }
     pulled = b; if (!b) return;
     const r = b.getBoundingClientRect(), s = b.style, px = parseFloat(s.getPropertyValue('--rk-px')) || 0, py = parseFloat(s.getPropertyValue('--rk-py')) || 0;
@@ -342,14 +353,33 @@ function cursorRuntime(cfg, css, watch) {
     }
   });
 }
-const cursorTag = (cfg, watch, nonce) => `<script data-rk-cursor${nonce ? ` nonce="${nonce}"` : ''}>(${String(cursorRuntime).replace(/<\/script/gi, '<\\/script')})(${jsonForScript(cfg)},${jsonForScript(cursorCss(cfg))},${!!watch})</script>`;
+// the config sits on the tag's first line, so a downloaded page opened again still knows it
+const cursorTag = (cfg, watch, nonce) => `<script data-rk-cursor${nonce ? ` nonce="${nonce}"` : ''}>window.__rkCursorCfg=${jsonForScript(cfg)}\n;(${String(cursorRuntime).replace(/<\/script/gi, '<\\/script')})(window.__rkCursorCfg,${jsonForScript(cursorCss(cfg))},${!!watch})</script>`;
 const dropCursorTag = html => html.replace(/<script data-rk-cursor[^>]*>[\s\S]*?<\/script>/, '');
-const cursorOf = s => { const l = (s && s.edits || []).filter(e => e.cursor); return l.length ? cleanCursor(l[l.length - 1].cursor) : null; };
+function cursorInPage(html) {
+  const m = /<script data-rk-cursor[^>]*>window\.__rkCursorCfg=(.*)\n/.exec(html || ''); if (!m) return null;
+  try { return cleanCursor(JSON.parse(m[1])); } catch { return null; }
+}
+// edits hold no pictures: they're in style.cursorImages, once
+function cursorOf(s) {
+  const l = (s && s.edits || []).filter(e => e.cursor); return l.length ? cleanCursor({ ...l[l.length - 1].cursor, images: s.cursorImages }) : s ? cursorInPage(s.originalPage) : null;
+}
 const EMPTY_CURSOR = () => cleanCursor({});
 
 /* ---------- the panel ---------- */
 if (typeof window !== 'undefined' && window.editPanel) (() => {
-  PAGE_PASSES.push((html, s, opt) => { const c = cursorOf(s); return c && !(opt && opt.thumb) ? injectHeadStart(html, cursorTag(c, false)) : html; });
+  PAGE_PASSES.push((html, s, opt) => { 
+    if (!s || !(s.edits || []).some(e => e.cursor)) return html;   // a reopened download keeps the script it came with
+    const c = cursorOf(s); html = dropCursorTag(html); return curIdle(c) || (opt && opt.thumb) ? html : injectHeadStart(html, cursorTag(c, false));
+  });
+  // A page Reskin made has its scripts off in the preview. Show its cursor there: this one script runs, nothing else does.
+  MODAL_HOOKS.push((html, s) => {
+    const c = s && !s.live && state.current === s && (s.edits || []).some(e => e.cursor) ? cursorOf(s) : null; if (curIdle(c)) return;
+    const nonce = crypto.randomUUID().replace(/-/g, ''), f = document.createElement('iframe');
+    f.title = 'Full preview'; f.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
+    f.srcdoc = injectPreviewCss(injectHeadStart(dropCursorTag(html), `<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'">` + cursorTag(c, false, nonce)));
+    $('mStage').replaceChildren(f);
+  });
 
   const STATE_NAMES = { normal: 'Normal', link: 'Links', button: 'Buttons', picture: 'Pictures', scene: 'Scene' };
   const field = (id, label, control, cls = '') => `<label class="rk-f ${cls}" for="${id}"><span>${label}</span>${control.replace('>', ` id="${id}">`)}</label>`;
@@ -437,7 +467,9 @@ if (typeof window !== 'undefined' && window.editPanel) (() => {
   function commit() {
     const s = state.current, c = cleanCursor(cfg), was = cursorOf(s); if (JSON.stringify(c) === JSON.stringify(was || EMPTY_CURSOR())) return;
     // finding a cursor isn't an edit: only keep it once something about it changed
-    (s.edits ??= []).push({ cursor: c }); editPanel.save();
+    const { images, ...rest } = c; if (images) s.cursorImages = { ...s.cursorImages, ...images };
+    (s.edits ??= []).push({ cursor: rest }); if (s.cursorImages) { const kept = new Set(JSON.stringify(s.edits.filter(e => e.cursor)).match(/"image":"[a-z0-9]+"/g)); for (const k of Object.keys(s.cursorImages)) if (!kept.has(`"image":"${k}"`)) delete s.cursorImages[k]; }
+    editPanel.save();
   }
   function change(e) {
     const id = e.target.id, v = e.target.value, n = v === '' ? null : +v, m = target();
@@ -472,7 +504,7 @@ if (typeof window !== 'undefined' && window.editPanel) (() => {
       if (f.size > 1.5e6) return toast('Choose a picture under 1.5 MB');
       const url = await new Promise(r => { const d = new FileReader(); d.onload = () => r(d.result); d.onerror = () => r(null); d.readAsDataURL(f); });
       const m = target(); if (!url || owner !== key || !m) return;
-      const l = m.looks[stateNow] = m.looks[stateNow] || {}; Object.assign(l, { image: url, fill: 'none', shape: 'square', line: 0 }); l.size = l.size || 48; push(); hold();
+      const l = m.looks[stateNow] = m.looks[stateNow] || {}; const pic = 'p' + Date.now().toString(36); cfg.images = { ...cfg.images, [pic]: url }; Object.assign(l, { image: pic, fill: 'none', shape: 'square', line: 0 }); l.size = l.size || 48; push(); hold();
     }
     if (e.target.id !== 'rcPart') commit(); draw(); note();
   });
@@ -501,9 +533,11 @@ if (typeof window !== 'undefined' && window.editPanel) (() => {
       // keep the changes made to parts that are still here
       const old = cfg.parts, same = (a, b) => JSON.stringify(a.place) === JSON.stringify(b.place) || (a.place.cls && a.place.cls === b.place.cls);
       if (parts.length) cfg.parts = parts.map(p => { const o = old.find(x => same(x, p)); return { looks: {}, ...(o || {}), place: p.place, ...(p.inner ? { inner: p.inner } : {}) }; });
+      // changed parts that didn't show up this time (some only appear in places) stay
+      if (parts.length) cfg.parts.push(...old.filter(o => !parts.some(p => same(o, p)) && (o.trail != null || Object.keys(o.looks).length)).slice(0, 4 - cfg.parts.length));
       part = 0; push(); draw(); note();
     },
     end() { clearTimeout(looking); looking = 0; },
   });
 })();
-if (typeof module !== 'undefined') module.exports = { cleanCursor, cleanLook, cleanPlace, cursorCss, lookCss, curMoves };
+if (typeof module !== 'undefined') module.exports = { cleanCursor, cursorInPage, curIdle, cleanLook, cleanPlace, cursorCss, lookCss, curMoves };
