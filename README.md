@@ -36,6 +36,7 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 | `storage.js` | where your work is kept (IndexedDB); reads it, then starts the rest |
 | `engine.js` | content extraction, sandbox, animated remix engine, style generator, renderer |
 | `app.js` | Explore, styles, the component library, page settings |
+| `cursor.js`, `cursor.css` | the Cursor group in the full preview's Edit panel: finds what follows the pointer, changes its look, trail and hover effects, or adds a designed cursor |
 | `builder.js`, `builder.css` | component page; `composeDoc` builds the finished page |
 | `studio.js`, `studio.css` | Studio stage: drag-and-drop with live preview, placing + Undo, hover toolbar, filmstrip; the in-page runtime |
 | `shell.js` | the three tabs, Library, ⚙ sheet, the app wearing your style, grab-from-a-page, icon zips |

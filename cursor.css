@@ -1,0 +1,16 @@
+/* Cursor group in the Edit panel (cursor.js) */
+.rk-cur{display:block}
+.rk-cur summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;border-radius:6px;min-height:24px}
+.rk-cur summary::-webkit-details-marker{display:none}
+.rk-cur summary::after{content:"";width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;rotate:45deg;margin:-4px 4px 0 0;transition:rotate .15s}
+.rk-cur[open] summary::after{rotate:225deg;margin-top:4px}
+.rk-cur summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.rk-cur-in,#rcLook{display:flex;flex-direction:column;gap:10px}
+.rk-cur-in{padding-top:10px}
+#rcLook[hidden],.rk-cur label[hidden]{display:none}
+#rcState{display:flex}
+#rcState button{flex:1 1 auto;padding-inline:4px;font-size:12px}
+#rcState button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.rk-cur input[type=range]{width:100%;height:20px;margin:0;accent-color:var(--accent)}
+.rk-cur.busy :is(#rcLook,.rk-grid){opacity:.5}
+@media(prefers-reduced-motion:reduce){.rk-cur summary::after{transition:none}}

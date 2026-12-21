@@ -523,7 +523,7 @@
     const faces=s.edits.filter(x=>Number.isInteger(x.coin));
     if(faces.length)html=coins(html,faces,false);
     if(s.live&&s.edits.some(x=>x.media!=null))html=injectHeadStart(html,mediaTags(s,false));   // page media
-    const patches=s.edits.filter(x=>!x.caption&&!Number.isInteger(x.coin)&&x.media==null);
+    const patches=s.edits.filter(x=>!x.caption&&!Number.isInteger(x.coin)&&x.media==null&&!x.cursor);
     if(!patches.length)return html;
     if (s.live) return injectEnd(html,'<script>('+runtime+')('+apply+','+jsonForScript(patches)+')</script>');
     const doc = new DOMParser().parseFromString(html,'text/html');
@@ -562,6 +562,7 @@
     let selected, path, hover, pass;   // pass: clicks go to the page
     const box = document.createElement('div');
     box.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #ff5b37;background:#ff5b3714;display:none';
+    box.setAttribute('data-rk-ui','');
     document.body.append(box);
     function draw(el) {
       if (!el || pass) return;
@@ -586,7 +587,7 @@
       parent.postMessage({rkSelected:true,path,slots,tag:el.localName,reel:el.matches('.win__tag b'),
         motion:cs.animationName, duration:cs.animationDuration, size:cs.fontSize, font:cs.fontFamily, color:cs.color},'*');
     }
-    addEventListener('pointermove',e=>{if(pass||e.altKey)return;hover=target(e.target);draw(hover)},true);
+    addEventListener('pointermove',e=>{if(pass||e.altKey||!e.isTrusted)return;hover=target(e.target);draw(hover)},true);
     addEventListener('click',e=>{if(pass||e.altKey)return;e.preventDefault();e.stopImmediatePropagation();select(target(e.target))},true);
     addEventListener('message',e=>{
       if(e.source!==parent) return;
@@ -726,6 +727,7 @@
   layout.id='rkLayout';main.id='rkMain';
   stage.before(layout);main.append(stage,timeline);layout.append(main,panel);
 
+  const groups=[];   // panel groups from other files (cursor.js), through window.editPanel
   let frame, current, slots, color, usePage=false;
   let hasCoins=false,activeCoin=null,layers=[],captions=[],activeCaption=null,filter='All',selectedImage=false;
   let media=[],activeMedia=null;   // page media: every picture or video the page asked for
@@ -784,11 +786,13 @@
       needRuntime(s,()=>{save();mount()});
     }
     else html=injectHeadStart(html,'<meta http-equiv="Content-Security-Policy" content="script-src \'nonce-'+nonce+'\'">');
+    for(const g of groups)html=g.mount(html,MPICK.s,MPICK.s.live?'':nonce);
     frame.srcdoc=injectEnd(html,'<script nonce="'+nonce+'">('+inspector+')('+apply+')</script>');
     frame.onload=()=>send({interact:usePage});   // keep the mode across re-mounts
     $('mStage').replaceChildren(frame);
   }
   function end(){
+    for(const g of groups)g.end();
     $('modal').classList.remove('editing');
     panel.hidden=timeline.hidden=true;frame=null;edit.textContent='Edit';
     const pick=$('mPick');if(pick)pick.disabled=false;   // grab.js creates it after the hooks run on the first preview
@@ -876,6 +880,7 @@
   addEventListener('message',e=>{
     if(!frame?.isConnected||e.source!==frame.contentWindow)return;
     const d=e.data||{};
+    for(const g of groups)g.message(d);
     if(hasCoins&&Number.isInteger(d.rkCoin)&&d.rkCoin>=0&&d.rkCoin<8){chooseCoin(d.rkCoin);return}
     if(Array.isArray(d.rkLayers)){
       layers=d.rkLayers.slice(0,1500).filter(x=>typeof x?.label==='string'&&Number.isInteger(x.index));
@@ -1043,6 +1048,13 @@
     save();mount();
     status('Replaced '+(group.length>1?group.length+' items':row.name)+'. It is included in Copy HTML and Download.');
   }
+
+  // A group for the panel: {el, mount(html,style,nonce) => html, message(data), end()}. mount runs each time the page loads in
+  // the editor, message for everything the page posts. After changing state.current.edits, call save().
+  window.editPanel={
+    add(g){groups.push(g);panel.querySelector('.rk-content').before(g.el)},
+    send,save,play(){setPlaying(true);send({transport:'play'})},
+  };
 
   // Open an HTML file from your computer (the last card on the Templates tab)
   const file=document.createElement('input');
