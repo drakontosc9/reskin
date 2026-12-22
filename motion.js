@@ -791,7 +791,6 @@
   function end(){
     $('modal').classList.remove('editing');
     panel.hidden=timeline.hidden=true;frame=null;edit.textContent='Edit';
-    const pick=$('mPick');if(pick)pick.disabled=false;   // grab.js creates it after the hooks run on the first preview
   }
   MODAL_HOOKS.push((html,s)=>{
     end();
@@ -805,8 +804,9 @@
       loadRuntime().then(()=>{if(state.current===s&&!$('modal').hidden)then()},()=>toast('The 3D viewer could not load.'));
   }
   edit.onclick=()=>{
-    if(!panel.hidden){setModalDoc(MPICK.html,MPICK.s);return}
-    closeModalPick(); $('mPick').disabled=true;
+    // Done keeps the page where it is: the same frame stays, it just stops editing (reloading it lost your place)
+    if(!panel.hidden){send({interact:true});end();if(!edit.dataset.quiet)toast('Done. Your edits are kept.');delete edit.dataset.quiet;return}
+    closeModalPick();
     edit.textContent='Done';$('modal').classList.add('editing');panel.hidden=timeline.hidden=false;
     filter='All';search.value='';usePage=false;syncUse();syncSeg();mount();
   };

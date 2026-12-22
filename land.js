@@ -1,6 +1,6 @@
 /* Reskin — its own landing page (land.css has how it looks).
    - It's built as you scroll. Scrolling only starts a step; each step then plays to its end, so a fast scroll can't
-     leave one half done. Until it's all there, scrolling back up takes them away again.
+     leave one half done. Only one part is carried in at a time; others you reach are simply there.
    - Once it's all there it stays, and each time you turn back up, one part in view gets a new look (LOOKS).
    - The headline keeps changing on its own, with a Pause button. It waits while a step plays: there's one cursor.
    - The tool is at #start, so the browser's Back button works. Needs app.js and shell.js (setView). */
@@ -150,8 +150,10 @@ function tagAt(t) {
     try {
       while (!built) {
         if (!onPage()) break;
-        [...steps].reverse().forEach(el => { if (el.classList.contains('in') && !el.contains(document.activeElement) && !wanted(el)) el.classList.remove('in'); });
+        // Only one part is carried in at a time; any other part you've reached is just there, so you never scroll
+        // past empty panels. Nothing is taken away again.
         const next = steps.filter(el => !el.classList.contains('in') && wanted(el)); if (!next.length) break;
+        next.slice(1).forEach(el => el.classList.add('in'));
         // the same pace every time, even when several are waiting, and a moment to see each one before the next
         away(); if (await bring(next[0], STEP) && onPage()) await new Promise(r => setTimeout(r, REST));
       }
@@ -190,11 +192,11 @@ function tagAt(t) {
     if (r.bottom < 60 || r.top > innerHeight) return away();
     t = (t + dt) % TAG.all; draw();
   }
-  // the headline is also where you paste: a link pasted (or typed, then Enter) opens it in the tool at once
-  const field = tag.querySelector('.tag-paste input');
+  // the link box under the headline: a link pasted (or typed, then Enter, or its button) opens it in the tool at once
+  const field = land.querySelector('.land-link input');
   let pausedBefore = false;
   field.addEventListener('focus', () => { pausedBefore = paused; paused = true; away(); });
-  field.addEventListener('blur', () => { paused = pausedBefore; field.classList.remove('bad'); field.placeholder = 'Paste your link, like mysite.com'; });
+  field.addEventListener('blur', () => { paused = pausedBefore; field.classList.remove('bad'); field.placeholder = 'Your site’s link, like mysite.com'; });
   const open = () => {
     const link = onlyLink(field.value);
     if (!link) { field.classList.add('bad'); field.value = ''; field.placeholder = 'That isn’t a link. Try mysite.com'; return; }
@@ -205,6 +207,7 @@ function tagAt(t) {
   field.addEventListener('paste', () => setTimeout(open));
   field.addEventListener('input', () => field.classList.remove('bad'));
   field.addEventListener('keydown', e => { if (e.key === 'Enter') open(); else if (e.key === 'Escape') field.blur(); });
+  land.querySelector('.land-link button').onclick = open;
   pause.onclick = () => { paused = !paused; pause.textContent = paused ? 'Play the headline' : 'Pause the headline'; if (paused) away(); };
   const start = () => { if (calm.matches) { root.classList.remove('land-anim'); settle(); } else { root.classList.add('land-anim'); build(); } };
   calm.addEventListener('change', start);

@@ -280,14 +280,15 @@
     .modal{padding:0}.mbar{border-radius:0}.mstage{border-radius:0}
   }
 </style>
-<link rel="stylesheet" href="builder.css?v=20261221c">
-<link rel="stylesheet" href="studio.css?v=20261221c">
-<link rel="stylesheet" href="inspect.css?v=20261221c">
-<link rel="stylesheet" href="pages.css?v=20261221c">
-<link rel="stylesheet" href="land.css?v=20261221c">
-<link rel="stylesheet" href="edit.css?v=20261221c">
-<link rel="stylesheet" href="templates.css?v=20261221c">
-<link rel="stylesheet" href="easyedit.css?v=20261221c">
+<link rel="stylesheet" href="builder.css?v=20261222a">
+<link rel="stylesheet" href="studio.css?v=20261222a">
+<link rel="stylesheet" href="inspect.css?v=20261222a">
+<link rel="stylesheet" href="pages.css?v=20261222a">
+<link rel="stylesheet" href="land.css?v=20261222a">
+<link rel="stylesheet" href="edit.css?v=20261222a">
+<link rel="stylesheet" href="templates.css?v=20261222a">
+<link rel="stylesheet" href="easyedit.css?v=20261222a">
+<link rel="stylesheet" href="start.css?v=20261222a">
 </head>
 <body>
 <header class="top">
@@ -351,12 +352,12 @@
       <i class="tag-disc" aria-hidden="true"></i>
       <div class="tag-glass" aria-hidden="true"></div>
       <h1><span>Paste</span> <span>your</span> <span>site.</span></h1>
-      <label class="tag-paste" title="Click, then paste your site’s link"><input type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="Paste your link, like mysite.com" aria-label="Paste your site’s link"></label>
     </div>
     <button class="tag-pause" type="button">Pause the headline</button>
     <div class="land-does">
       <div>
         <p class="land-lead" data-name="lead" data-step="Text style" data-at="0.04">Reskin gives the site you already have a new look. Try styles, drag in new parts and change the words, all without code.</p>
+        <div class="land-link"><input type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="Your site’s link, like mysite.com" aria-label="Your site’s link"><button type="button">Restyle it</button></div>
         <button class="land-sample" id="landSample" type="button">See it on a sample site</button>
         <a class="land-skip" href="#start" data-name="skip" data-step="Button style" data-at="0.28">Go straight to the tool</a>
         <a class="land-alt" id="landTemplates" href="#start">Or start from a template</a>
@@ -438,7 +439,7 @@
 <!-- Asset version: bump ?v= on every deploy, so a fresh page never runs scripts the browser cached from the last one
      (GitHub Pages lets browsers keep files for 10 minutes). #toast stays for scripts cached before the message stack. -->
 <div id="toast" hidden></div>
-<script src="storage.js?v=20261221c"></script>
-<script>startReskin('20261221c', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'webfx', 'inspect', 'part', 'grab', 'fix', 'pages', 'gallery', 'wire', 'sitecode', 'libraries', 'appbar', 'land', 'motion', 'stories', 'easyedit', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
+<script src="storage.js?v=20261222a"></script>
+<script>startReskin('20261222a', ['icons', 'engine', 'app', 'builder', 'studio', 'shell', 'webfx', 'inspect', 'part', 'grab', 'fix', 'pages', 'gallery', 'wire', 'sitecode', 'libraries', 'appbar', 'land', 'motion', 'stories', 'easyedit', 'start', 'config', 'cloud']);   // reads your saved work, then loads these in order</script>
 </body>
 </html>

@@ -66,6 +66,8 @@ function paintModalPick() {
 }
 function openModalPick() {
   if (!MPICK.html) { toast('Nothing to save from here'); return; }
+  // while editing, saving a part finishes editing first (your edits are already kept)
+  if ($('modal').classList.contains('editing') && $('rkEdit')) { $('rkEdit').dataset.quiet = '1'; $('rkEdit').click(); }
   MPICK.on = true; paintModalPick();
   // a fresh frame that may run the picker (static previews have no scripts of their own)
   const f = document.createElement('iframe');

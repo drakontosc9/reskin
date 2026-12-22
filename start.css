@@ -1,0 +1,16 @@
+/* Explore's start (start.js): three choices, then the site box; the optional parts fold away */
+.st-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 16px;text-align:left}
+.st-choices button{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);font:inherit;cursor:pointer;text-align:left;transition:border-color .15s,box-shadow .15s}
+.st-choices button:hover{border-color:var(--ink)}
+.st-choices button.on{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,91,55,.15)}
+.st-choices b{font-size:15px;font-weight:600}
+.st-choices span{font-size:13px;color:var(--muted);line-height:1.4}
+.intro:not(.st-open) #tgtCard,.intro:not(.st-open) #base{display:none}
+.intro:not(.st-open) .inputs{grid-template-columns:minmax(0,1fr)}
+.intro:not(.st-open) .run-row{justify-content:flex-end}
+.st-more{display:block;margin:12px auto 0;padding:4px 8px;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.st-more:hover{color:var(--ink)}
+/* the design drop area: dragging over it shouldn't select its words */
+#tgtBody{user-select:none}
+#tgtBody input,#tgtBody textarea{user-select:text}
+@media (max-width:700px){.st-choices{grid-template-columns:minmax(0,1fr)}}
