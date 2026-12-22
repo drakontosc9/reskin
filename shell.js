@@ -111,7 +111,13 @@ function renderLibrary() {
   const g = $('libStyles');
   if (!nS) g.innerHTML = '<div class="empty">No saved styles yet. Save one from Studio’s filmstrip and it shows here.</div>';
   state.saved.forEach(s => {
-    const t = tile(s);
+    let t;
+    try { t = tile(s); }
+    catch (e) {   // one style that can't be drawn mustn't take the rest of the Library with it
+      console.error('[reskin] saved style:', e);
+      t = document.createElement('div'); t.className = 'empty'; t.textContent = `“${s.name || 'A saved style'}” couldn’t be shown.`;
+      return g.appendChild(t);
+    }
     const use = document.createElement('button'); use.className = 'primary lib-use'; use.textContent = s.live ? 'Preview' : 'Use in Studio';
     use.onclick = () => { if (s.live) return openModal(s); if (!state.model) return toast('Paste your site on the Explore tab first'); ensureProject(); B.project.style = s; saveProject(); setView('studio'); toast(`“${s.name}” is now your site’s style`); };
     const edit = document.createElement('button'); edit.className = 'ghost lib-use'; edit.innerHTML = ic('search') + ' Inspect &amp; edit';

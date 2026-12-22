@@ -492,6 +492,11 @@ const ICON_HEART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICON_VAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>';
 const isSaved = s => state.saved.some(x => x.id === s.id);
 
+// a saved style can be shown in the Library before you've pasted a site: its small preview then uses a made-up page
+const STAND_IN = `<title>Your site</title><header><nav><a href="#a">Work</a><a href="#b">About</a><a href="#c">Contact</a></nav></header>
+  <h1>Your headline goes here</h1><p>Paste your site and this preview shows your own words and pictures.</p><a class="btn" href="#a">Get started</a>
+  <section id="a"><h2>What you do</h2>${['First', 'Second', 'Third'].map(n => `<div><h3>${n} thing</h3><p>A short line about it.</p></div>`).join('')}</section>`;
+const tileModel = () => viewModel() || (tileModel.made = tileModel.made || extract(STAND_IN));
 function tile(s) {
   const el = document.createElement('article');
   el.className = 'tile';
@@ -505,8 +510,8 @@ function tile(s) {
     <button class="icon heart ${isSaved(s) ? 'on' : ''}" title="Save">${ICON_HEART}</button></div>`;
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', sandboxFor(s)); f.setAttribute('tabindex', '-1'); f.title = s.name;
-  f.srcdoc = renderPage(viewModel(), s, { preview: true, thumb: true, base: state.base });
-  restoreDesign(s).then(ok => { if (ok && f.isConnected) f.srcdoc = renderPage(viewModel(), s, { preview: true, thumb: true, base: state.base }); });
+  f.srcdoc = renderPage(tileModel(), s, { preview: true, thumb: true, base: state.base });
+  restoreDesign(s).then(ok => { if (ok && f.isConnected) f.srcdoc = renderPage(tileModel(), s, { preview: true, thumb: true, base: state.base }); });
   el.querySelector('.thumb').prepend(f);
   const th = el.querySelector('.thumb'); th.onclick = () => openModal(s);
   th.tabIndex = 0; th.setAttribute('role', 'button'); th.setAttribute('aria-label', `Preview ${s.name}`);
@@ -585,6 +590,7 @@ function appendMore() {
   fitThumbs();
 }
 function showVariations(s) {
+  if (!state.model) return toast('Paste your site on the Explore tab first');
   const v = variations(s); if (!v) return;
   state.varOf = s;
   state.styles = [s, ...v];
@@ -1254,6 +1260,7 @@ function setModalDoc(html, s) {
   for (const hook of MODAL_HOOKS) hook(html, s);
 }
 function openModal(s) {
+  if (!state.model && !s.originalPage) return toast('Paste your site on the Explore tab first');   // the full preview is your own page
   state.current = s;
   $('mName').textContent = s.name;
   $('mInfo').textContent = `${s.label} · ${s.fontLabel}`;
