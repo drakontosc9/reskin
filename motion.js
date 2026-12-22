@@ -64,10 +64,12 @@
     }
   }
 
-  function runtime(apply, edits) {
+  function runtime(apply, edits, watchWords) {
     const run = () => apply(document, edits);
     run();
     if (document.readyState !== 'complete') addEventListener('load',run,{once:true});
+    // the page's scripts can write the old words again (a caption that changes as you scroll): the edit goes back in
+    if (edits.some(e=>e.was)) watchWords(()=>edits.filter(e=>e.words!=null),o=>apply(document,[o]));
     // Frameworks can replace the original subtree during hydration.
     const watch = new MutationObserver(records => {
       if (!records.some(r => [...r.addedNodes].some(n => n.nodeType === 1 && !n.matches('style,[data-rk-mark]')))) return;
@@ -526,9 +528,9 @@
     const faces=s.edits.filter(x=>Number.isInteger(x.coin));
     if(faces.length)html=coins(html,faces,false);
     if(s.live&&s.edits.some(x=>x.media!=null))html=injectHeadStart(html,mediaTags(s,false));   // page media
-    const patches=s.edits.filter(x=>!x.caption&&!Number.isInteger(x.coin)&&x.media==null&&!x.cursor);
+    const patches=s.edits.filter(x=>!x.caption&&!Number.isInteger(x.coin)&&x.media==null&&!x.cursor&&!x.scene);
     if(!patches.length)return html;
-    if (s.live) return injectEnd(html,'<script>('+runtime+')('+apply+','+jsonForScript(patches)+')</script>');
+    if (s.live) return injectEnd(html,'<script>('+runtime+')('+apply+','+jsonForScript(patches)+','+(patches.some(e=>e.was)?sceneText.watch:'null')+')</script>');
     const doc = new DOMParser().parseFromString(html,'text/html');
     apply(doc,patches);
     return '<!doctype html>'+doc.documentElement.outerHTML;
@@ -561,7 +563,7 @@
       for(const [i,entry] of pending) if(paused)cancel(entry.handle);else queue(i,entry);
     });
   }
-  function inspector(apply) {
+  function inspector(apply, through) {
     let selected, path, hover, pass;   // pass: clicks go to the page
     const box = document.createElement('div');
     box.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #ff5b37;background:#ff5b3714;display:none';
@@ -573,6 +575,10 @@
       Object.assign(box.style,{display:'block',top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px'});
     }
     const target = el => el.closest('svg[viewBox][aria-label],svg[viewBox]:has([data-letter])') || el;
+    // words laid over a scene often let the pointer through, so the canvas under them gets the click: find what you see there
+    const words = el => [...el.childNodes].some(n=>n.nodeType===3&&n.data.trim()) ? el : null;
+    const at = e => { const t = target(e.target); return t.localName==='img' || words(t) || t.closest('svg') ? t : through(e.clientX,e.clientY,words) || t; };
+    let when=0;
     function select(el) {
       if (!el || !document.body.contains(el) || el === box || el.closest('style,script,textarea,noscript')) return;
       selected = el;
@@ -587,11 +593,11 @@
       if (el.localName==='svg' && el.viewBox.baseVal.width) slots.push([-1,el.getAttribute('aria-label')||'']);
       else el.childNodes.forEach((n,i)=>{ if(n.nodeType===3 && n.data.trim()) slots.push([i,n.data]); });
       const cs = getComputedStyle(el);
-      parent.postMessage({rkSelected:true,path,slots,tag:el.localName,reel:el.matches('.win__tag b'),
+      parent.postMessage({rkSelected:true,path,slots,tag:el.localName,full:el.textContent.slice(0,2000),reel:el.matches('.win__tag b'),
         motion:cs.animationName, duration:cs.animationDuration, size:cs.fontSize, font:cs.fontFamily, color:cs.color},'*');
     }
-    addEventListener('pointermove',e=>{if(pass||e.altKey||!e.isTrusted)return;hover=target(e.target);draw(hover)},true);
-    addEventListener('click',e=>{if(pass||e.altKey)return;e.preventDefault();e.stopImmediatePropagation();select(target(e.target))},true);
+    addEventListener('pointermove',e=>{if(pass||e.altKey||!e.isTrusted||e.timeStamp-when<60)return;when=e.timeStamp;hover=at(e);draw(hover)},true);
+    addEventListener('click',e=>{if(pass||e.altKey)return;e.preventDefault();e.stopImmediatePropagation();const t=at(e),w=t.localName==='img'||words(t)?null:window.__rkScene?.pickWord?.(e.clientX,e.clientY);if(w){parent.postMessage({rkScene:{pick:w}},'*');return}select(t)},true);
     addEventListener('message',e=>{
       if(e.source!==parent) return;
       const d=e.data||{};
@@ -731,7 +737,7 @@
   stage.before(layout);main.append(stage,timeline);layout.append(main,panel);
 
   const groups=[];   // panel groups from other files (cursor.js), through window.editPanel
-  let frame, current, slots, color, usePage=false;
+  let frame, current, slots, fullText='', color, usePage=false;
   let hasCoins=false,activeCoin=null,layers=[],captions=[],activeCaption=null,filter='All',selectedImage=false;
   let media=[],activeMedia=null;   // page media: every picture or video the page asked for
   const send=data=>frame?.contentWindow?.postMessage(data,'*');
@@ -790,7 +796,7 @@
     }
     else html=injectHeadStart(html,'<meta http-equiv="Content-Security-Policy" content="script-src \'nonce-'+nonce+'\'">');
     for(const g of groups)html=g.mount(html,MPICK.s,MPICK.s.live?'':nonce);
-    frame.srcdoc=injectEnd(html,'<script nonce="'+nonce+'">('+inspector+')('+apply+')</script>');
+    frame.srcdoc=injectEnd(html,'<script nonce="'+nonce+'">('+inspector+')('+apply+','+sceneText.through+')</script>');
     const f=frame;
     f.onload=()=>f.contentWindow?.postMessage({interact:panel.hidden||usePage},'*');   // keep the mode across re-mounts, and a Done pressed while loading
     $('mStage').replaceChildren(frame);
@@ -907,7 +913,7 @@
       filter='All';search.value='';syncSeg();content();
       list.querySelectorAll('button')[captions.indexOf(cap)].click();return;
     }
-    activeCoin=null;activeMedia=null;current=d.path; slots=d.slots.filter(x=>Array.isArray(x)&&Number.isInteger(x[0])&&typeof x[1]==='string');
+    activeCoin=null;activeMedia=null;current=d.path;fullText=typeof d.full==='string'&&d.full.length<2000?d.full:''; slots=d.slots.filter(x=>Array.isArray(x)&&Number.isInteger(x[0])&&typeof x[1]==='string');
     showForm(true);color=false;activeCaption=null;
     selectedImage=d.tag==='img';
     hideFields(['Image','Fit'],!selectedImage);
@@ -964,6 +970,7 @@
     const slot=slots[$('rkSlot').selectedIndex];
     if(slot && (slot[1]!==val('Words') || (slot[0]===-1 && ['Font','Size','Weight','Tracking'].some(k=>val(k))))) {
       item.slot=slot[0];item.words=val('Words');
+      if(slot[0]>=0&&fullText.includes(slot[1])){item.was=fullText;item.text=fullText.replace(slot[1],()=>item.words)}   // what it said before, in case the page writes that again
     }
     if(selectedImage&&val('Fit'))css['object-fit']=val('Fit');
     if(val('Scale'))css.scale=String(val('Scale')/100);
@@ -1057,7 +1064,7 @@
   // the editor, message for everything the page posts. After changing state.current.edits, call save().
   window.editPanel={
     add(g){groups.push(g);panel.querySelector('.rk-content').before(g.el)},
-    send,save,play(){setPlaying(true);send({transport:'play'})},
+    send,save,remount:()=>mount(),play(){setPlaying(true);send({transport:'play'})},
   };
 
   // Open an HTML file from your computer (the last card on the Templates tab)

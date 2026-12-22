@@ -35,6 +35,20 @@
     return null;
   }
 
+  // a word cut into letters or a line cut into words: edit the whole of it, not the one piece that was clicked
+  function whole(el) {
+    for (var i = 0; i < 3 && el; i++) {
+      var p = el.parentElement, t = el.textContent.trim(), k = p && p.children;
+      if (!p || p === document.body || k.length < 3 || k.length > 200 || t.length > 24) break;
+      var lone = [].every.call(k, function (c) { return /^(span|i|b|em|strong|div)$/.test(c.localName) && c.textContent.trim().length <= 24 && !c.querySelector('a,button,img,input'); });
+      var letters = lone && [].filter.call(k, function (c) { return c.textContent.trim().length <= 2; }).length >= k.length * .7;
+      var words = lone && i > 0 && /^inline/.test(getComputedStyle(el).display);
+      if (!letters && !words) break;
+      el = p;
+    }
+    return el;
+  }
+
   /* ---------- 2. words the page's scripts write ---------- */
   // get(): the word edits now, as { path, was, text, html }. put(edit, el) writes one. busy(): the element being typed in.
   function watch(get, put, busy, onWrite) {
@@ -96,7 +110,9 @@
         var real = C.prototype[m]; if (typeof real !== 'function') return;
         C.prototype[m] = function (t) {
           var a = [].slice.call(arguments), was = String(t), now = map.has(was) ? map.get(was) : was; a[0] = now;
-          if (m !== 'measureText' && worth(was) && (items.has(was) || items.size < 200)) {
+          var lk = !this.__rkOwn && W.__rkScene.lookFor && W.__rkScene.lookFor(this.canvas), font0 = lk && (lk.font || lk.weight) ? this.font : null;
+          if (font0) this.font = W.__rkScene.restyle(font0, lk);
+          if (m !== 'measureText' && !this.__rkOwn && worth(was) && (items.has(was) || items.size < 200)) {
             // where it lands on the canvas, so a click can find it
             var f = /(\d+(?:\.\d+)?)px/.exec(this.font), h = f ? +f[1] : 10, w = 0;
             try { w = C.prototype.measureText.real.call(this, now).width; } catch (e) {}
@@ -105,9 +121,9 @@
             if (bl === 'middle') y -= h / 2; else if (bl !== 'top' && bl !== 'hanging') y -= h * .85;
             var xs = [], ys = [];
             [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].forEach(function (p) { xs.push(M.a * p[0] + M.c * p[1] + M.e); ys.push(M.b * p[0] + M.d * p[1] + M.f); });
-            items.set(was, { was: was, canvas: this.canvas, at: performance.now(), box: [Math.min.apply(0, xs), Math.min.apply(0, ys), Math.max.apply(0, xs), Math.max.apply(0, ys)] });
+            var seen = items.get(was); items.set(was, { n: seen ? seen.n + 1 : 1, was: was, canvas: this.canvas, at: performance.now(), box: [Math.min.apply(0, xs), Math.min.apply(0, ys), Math.max.apply(0, xs), Math.max.apply(0, ys)] });
           }
-          return real.apply(this, a);
+          var out = real.apply(this, a); if (font0) this.font = font0; return out;
         };
         C.prototype[m].real = real;
       });
@@ -118,6 +134,7 @@
       set: function (was, now) { if (was === now) map.delete(was); else map.set(was, now); },
       get: function (was) { return map.has(was) ? map.get(was) : was; },
       drawnAt: function (was) { var i = items.get(was); return i ? i.at : 0; },
+      once: function (was) { var i = items.get(was); return !!i && i.n < 4; },   // not part of a moving picture: it won't be drawn again by itself
       solid: function (c) { return solid.has(c); },
       list: function () { var out = []; items.forEach(function (i) { out.push([i.was, W.__rkScene.get(i.was)]); }); return out; },
       // the words drawn at a point of the window, latest first
@@ -128,12 +145,12 @@
           var r = c.getBoundingClientRect(), px = (x - r.left) * c.width / r.width, py = (y - r.top) * c.height / r.height, b = i.box;
           if (px >= b[0] && px <= b[2] && py >= b[1] && py <= b[3] && (!hit || i.at > hit.at)) hit = i;
         });
-        return hit && hit.was;
+        if (!hit) return null;
+        var q = hit.canvas.getBoundingClientRect(), kx = q.width / hit.canvas.width, ky = q.height / hit.canvas.height;
+        return { was: hit.was, now: W.__rkScene.get(hit.was), box: [q.left + hit.box[0] * kx, q.top + hit.box[1] * ky, q.left + hit.box[2] * kx, q.top + hit.box[3] * ky] };
       },
     };
   }
-  const sceneTag = swaps => '<script data-rk-scene>(' + sceneHook + ')(' + jsonForScript(swaps) + ')<\/script>';
-
   /* ---------- changing words before the page's scripts run ---------- */
   const norm = t => String(t).replace(/\s+/g, ' ').trim();
   const reEsc = c => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
@@ -164,5 +181,5 @@
     }
     return html;
   }
-  window.sceneText = { through, watch, sceneHook, sceneTag, prepare, literalRe };
+  window.sceneText = { through, whole, watch, sceneHook, prepare, literalRe };
 })();
