@@ -164,6 +164,15 @@ ${thumb?'':script+`<script>(${storyRuntime})(${jsonForScript(config)})</script>`
     setModalDoc(renderPage(null,s),s);$('rkEdit').click();
   }
 
+  // A page that runs its own code (from the Easy editor) opens in Studio as it is, scripts and all, like a template
+  window.openInStudio=async function(s,info){
+    if(docked())_close();
+    state.current=s;
+    dockedFor=undefined;dock();await setView('studio');dockedFor=state.model;
+    $('mName').textContent=s.name;$('mInfo').textContent=info;
+    setModalDoc(renderPage(null,s),s);
+  };
+
   // ---- A template opens in the Studio tab ----
   // The full preview and its editor are docked into #studioView instead of floating over the page. Closing it (×, or
   // ← Templates) puts the preview back where it was; any other preview (a style in Explore) undocks it first.

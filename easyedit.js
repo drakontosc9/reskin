@@ -472,9 +472,23 @@
     if (docked()) closeModal();   // a template waiting in Studio makes way
     E.sentAt = Date.now();
     if (E.from !== 'mine') $('base').value = '';   // another site's link must not resolve this page's pictures
-    $('src').value = exportHtml(); state.srcName = fileName(); state.srcAssets = new Map(); state.srcKey = null;
+    const html = exportHtml();
+    // A page that runs its own code (a 3D scene, words that change language, menus) would lose all of that if Studio
+    // rebuilt it in a new style, so it opens in Studio as it is. New styles are one click away if you want them.
+    if (hasScripts(E.src) && typeof openInStudio === 'function') {
+      const s = { id: newId(), name: E.name || fileName(), live: true, originalPage: html, fromEasy: true };
+      openInStudio(s, 'From the Easy editor, running as it is · Kept until you close this tab. Download to keep it.');
+      pushToast({ key: 'ee-studio', text: `“${s.name}” is in Studio as it is, with its own code running.`, ms: 9000,
+        more: [{ label: 'Make new styles from it', short: 'New styles', run: () => restyle(html) }] });
+      return;
+    }
+    restyle(html);
+  }
+  // Studio's styles: the page becomes your site and is rebuilt in each style. Its scripts don't come along.
+  function restyle(html) {
+    $('src').value = html; state.srcName = fileName(); state.srcAssets = new Map(); state.srcKey = null;
     const info = $('srcInfo'); if (info) info.hidden = true;
-    toast('Your page is now your site. Making styles for it…');
+    toast(hasScripts(E.src) ? 'Making styles from your page. Styles are rebuilt without its own code, so 3D scenes and scripted parts won’t come along.' : 'Your page is now your site. Making styles for it…', hasScripts(E.src) ? 6000 : 2200);
     generate();
   }
 
@@ -722,7 +736,7 @@ footer{padding:28px 6vw;font:14px system-ui,sans-serif;color:#5d665f;display:fle
   function workNow() {
     const v = state.view; let where = '', name = '', kept = '';
     if (v === 'edit' && E.frame) { where = 'Easy editor'; name = E.name; kept = E.saveT ? 'Saving…' : E.unsaved ? 'Not saved · Download to keep it' : E.ops.length ? 'Saved in this browser' : 'No changes yet'; }
-    else if (v === 'studio' && docked() && state.current) { where = 'Template'; name = state.current.name; kept = 'Kept until you close this tab · Download to keep it'; }
+    else if (v === 'studio' && docked() && state.current) { where = state.current.fromEasy ? 'Studio' : 'Template'; name = state.current.name; kept = 'Kept until you close this tab · Download to keep it'; }
     else if (v === 'studio' && state.model && typeof B !== 'undefined' && B.project) { where = 'Studio'; name = B.project.name || state.model.brand || 'Your site'; kept = 'Saved in this browser'; }
     now.hidden = !where;
     const html = where ? `<b>${esc(where)}</b><span>${esc(name)}</span><small>${esc(kept)}</small>` : '';
@@ -730,7 +744,7 @@ footer{padding:28px 6vw;font:14px system-ui,sans-serif;color:#5d665f;display:fle
   }
   // Studio restyles your site from Explore's box; Easy editor changes that Studio doesn't have yet are offered, not lost
   function studioNote() {
-    if (state.view !== 'studio' || !E.frame || !E.ops.length || docked() || E.changedAt <= Math.max(E.sentAt || 0, E.notedAt || 0)) return;
+    if (state.view !== 'studio' || !E.frame || !E.ops.length || (docked() && !(state.current && state.current.fromEasy)) || E.changedAt <= Math.max(E.sentAt || 0, E.notedAt || 0)) return;
     E.notedAt = E.changedAt;
     pushToast({ key: 'ee-studio', ms: 14000, text: `“${E.name}” has changes in the Easy editor that Studio doesn’t have yet.`,
       more: [{ label: 'Bring them into Studio', short: 'Bring them in', run: toStudio }, { label: 'Back to the Easy editor', short: 'Easy editor', run: () => setView('edit') }] });
