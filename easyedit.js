@@ -17,7 +17,10 @@
    render runs each time a page opens, select each time the selection changes (info: what the agent reported, or null).
    api: { selected, act(op), status(text) }. act sends an edit to the page and keeps it, so Undo and the draft see it.
    Ops it understands: css { path, prop, value }, attr { path, name, value }, html { path, html }, img { path, url },
-   hide / copy { path }, move { path, ref, after }, swap { from, to }, fonts { head, body }, title { v }, desc { v }. */
+   hide / copy { path }, move { path, ref, after }, swap { from, to }, fonts { head, body }, title { v }, desc { v }. The scene ones (scene, word3, drawn) are scenepanel.js's: apply() leaves them alone.
+   An html op also carries what the words said before (was). only: the page swaps other words into the same place, so the
+   edit belongs to those words alone. deep: a script splits or scrambles the words, so they're changed before it runs.
+   scenetext.js has the parts that deal with words over and inside scenes. */
 (() => {
   const DRAFT_DB = 'reskin-easy-editor';
   const SAFE_FONTS = [['Georgia', 'Georgia, serif'], ['Times', '"Times New Roman", Times, serif'], ['Palatino', 'Palatino, "Palatino Linotype", "Book Antiqua", serif'],
@@ -38,10 +41,11 @@
     var q = function (p) { try { return p ? doc.querySelector(p) : null; } catch (e) { return null; } };
     var rgb = function (c) { var m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/.exec(c || ''); if (!m) return null; var a = m[4] == null ? 1 : /%$/.test(m[4]) ? parseFloat(m[4]) / 100 : +m[4]; return a < 0.98 ? null : [+m[1], +m[2], +m[3]]; };
     var hex = function (h) { var m = /^#?([0-9a-f]{6})$/i.exec(h || ''); return m ? [0, 2, 4].map(function (i) { return parseInt(m[1].slice(i, i + 2), 16); }) : null; };
-    var win = doc.defaultView;
+    var win = doc.defaultView, norm = function (t) { return String(t).replace(/\s+/g, ' ').trim(); };
     for (var k = 0; k < ops.length; k++) {
       var o = ops[k];
       if (!o || again && !REPEAT[o.t]) continue;
+      if (o.t === 'html' && o.was != null && ops.some(function (x, j) { return j > k && x && x.t === 'html' && x.path === o.path && x.was === o.was; })) continue;   // typed over again since
       try {
         if (o.t === 'fonts') {
           var st = doc.querySelector('style[data-ee-fonts]');
@@ -75,7 +79,10 @@
         if (found) found[k] = el;
         if (o.t === 'css') el.style.setProperty(o.prop, o.value, 'important');
         else if (o.t === 'attr') el.setAttribute(o.name, o.value);
-        else if (o.t === 'html') { var br = (o.html.match(/<br\b/gi) || []).length; if (el.textContent !== o.text || el.getElementsByTagName('br').length !== br) el.innerHTML = o.html; }   // a script that split the words into spans keeps them
+        else if (o.t === 'html') {
+          if (o.only && norm(el.textContent) !== norm(o.was) || o.deep && norm(el.textContent) === norm(o.text)) continue;
+          var br = (o.html.match(/<br\b/gi) || []).length; if (el.textContent !== o.text || el.getElementsByTagName('br').length !== br) el.innerHTML = o.html;   // a script that split the words into spans keeps them
+        }
         else if (o.t === 'img') {
           if (el.localName === 'img') {
             ['srcset', 'data-srcset', 'sizes'].forEach(function (n) { el.removeAttribute(n); });
@@ -92,16 +99,19 @@
     }
   }
   // the download's copy: replays the edits once the page is read, and the safe ones again after its scripts ran
-  function runtime(apply, ops) {
+  function runtime(apply, ops, watch) {
     var found = [];
     apply(document, ops, false, found);
     var again = function () { apply(document, ops, true, found); };
     if (document.readyState !== 'complete') addEventListener('load', function () { again(); setTimeout(again, 1500); }, { once: true }); else setTimeout(again, 500);
+    if (watch) watch(function () { return ops; }, function (o) { apply(document, [o], true); });   // when the page writes the old words again
   }
 
   /* ---------- the agent: runs inside the page. Stringified, so self-contained; it gets apply() as its first argument. ---------- */
-  function agent(apply, ops, opt) {
-    var D = document, W = window, edit = !opt.preview, sel = null, kind = null, hov = null, hovSec = null, before = '', found = [];
+  function agent(apply, ops, opt, watch, through, whole) {
+    var D = document, W = window, edit = !opt.preview, sel = null, kind = null, hov = null, hovSec = null, before = '', found = [], was = '', live = false, typed = false, W2 = null, word = null;
+    var norm = function (t) { return String(t).replace(/\s+/g, ' ').trim(); };
+    ops = ops.slice();   // kept up to date, so an edit goes back in when the page writes the old words again
     var TEXT_SEL = 'h1,h2,h3,h4,h5,h6,p,li,a,button,blockquote,figcaption,label,td,th,dt,dd,summary,cite,small,q';
     var SKIP = /^(SCRIPT|STYLE|TEMPLATE|LINK|META|NOSCRIPT|BR|HR|BASE|TITLE|HEAD)$/;
     var send = function (d) { d.ee = opt.token; parent.postMessage(d, '*'); };
@@ -110,7 +120,7 @@
     var st = D.createElement('style'); st.setAttribute('data-ee-ui', '');
     st.textContent = 'html{overscroll-behavior:contain}html.ee-edit [data-ee-hover]{outline:2px dashed rgba(255,91,55,.8)!important;outline-offset:2px!important;cursor:pointer!important}' +
       'html.ee-edit [data-ee-on]{outline:2px solid #ff5b37!important;outline-offset:2px!important}html.ee-edit [data-ee-sec]{outline:2px solid rgba(60,140,255,.9)!important;outline-offset:-2px!important}' +
-      'html.ee-edit [contenteditable]{cursor:text!important;caret-color:#ff5b37;-webkit-user-select:text!important;user-select:text!important}';
+      'html.ee-edit [data-ee-on]{pointer-events:auto!important}html.ee-edit [contenteditable]{cursor:text!important;caret-color:#ff5b37;-webkit-user-select:text!important;user-select:text!important}';
     (D.head || D.documentElement).appendChild(st);
     var host = D.createElement('div'); host.setAttribute('data-ee-ui', ''); host.style.cssText = 'position:fixed;z-index:2147483647;top:0;left:0;display:none';
     var sh = host.attachShadow({ mode: 'closed' });
@@ -118,6 +128,8 @@
       'button{all:unset;cursor:pointer;height:30px;padding:0 9px;border-radius:7px;display:inline-flex;align-items:center;gap:6px}button:hover{background:rgba(255,255,255,.15)}button[disabled]{opacity:.35;pointer-events:none}button:focus-visible{outline:2px solid #ff5b37}</style>' +
       '<div role="toolbar" aria-label="Section"><button data-op="pick">Section</button><button data-op="up" aria-label="Move up" title="Move up">↑</button><button data-op="down" aria-label="Move down" title="Move down">↓</button><button data-op="copy" title="Duplicate">Copy</button><button data-op="hide" title="Hide this section">Hide</button></div>';
     sh.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b && hovSec) secOp(b.dataset.op, hovSec); e.stopPropagation(); });
+    var mark = D.createElement('div'); mark.setAttribute('data-ee-ui', '');   // a frame round words that aren't elements
+    var frameWord = function (w, on) { var b = w && w.box; if (!b) { if (!word) mark.style.display = 'none'; return; } mark.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;border:2px ' + (on ? 'solid #ff5b37' : 'dashed rgba(255,91,55,.8)') + ';left:' + (b[0] - 5) + 'px;top:' + (b[1] - 5) + 'px;width:' + (b[2] - b[0] + 6) + 'px;height:' + (b[3] - b[1] + 6) + 'px'; if (!mark.isConnected) D.body.appendChild(mark); };
     var mount = function () { if (D.body && !host.isConnected) D.body.appendChild(host); };
     mount();
     D.documentElement.classList.toggle('ee-edit', edit);
@@ -133,7 +145,8 @@
     };
     var ui = function (el) { return el && el.closest && el.closest('[data-ee-ui]'); };
     var own = function (el) { return [].some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.data.trim(); }); };
-    var textOf = function (el) {
+    var textOf = function (el) { var t = textAt(el); return t && whole(t); };
+    var textAt = function (el) {
       for (var n = el; n && n !== D.body; n = n.parentElement) { if (n.closest('svg') && n.localName !== 'svg') continue; if (n.matches(TEXT_SEL) && n.textContent.trim()) return n; }
       return el !== D.body && own(el) ? el : null;
     };
@@ -152,8 +165,9 @@
     var MARKS = ['data-ee-on', 'data-ee-sec', 'data-ee-hover'];
     var clean = function (el) { var c = el.cloneNode(true); MARKS.concat('contenteditable').forEach(function (a) { c.removeAttribute(a); c.querySelectorAll('[' + a + ']').forEach(function (n) { n.removeAttribute(a); }); }); return c; };
     function info() {
+      if (kind === 'word') return { kind: 'word', word: word };
       if (!sel || !sel.isConnected) return null;
-      var cs = getComputedStyle(sel), d = { kind: kind, path: pathOf(sel) };
+      var cs = getComputedStyle(sel), d = { kind: kind, path: pathOf(sel), live: live };
       if (kind === 'text') {
         var a = sel.closest('a');
         d.color = hex(cs.color) || '#000000'; d.size = Math.round(parseFloat(cs.fontSize)); d.bold = +cs.fontWeight >= 600; d.italic = cs.fontStyle === 'italic'; d.align = cs.textAlign;
@@ -170,16 +184,33 @@
     function endTyping() {
       if (!sel || kind !== 'text' || !sel.hasAttribute('contenteditable')) return;
       var c = clean(sel), html = c.innerHTML;
-      if (html !== before) { var p = pathOf(sel); if (p) send({ op: { t: 'html', path: p, html: html, text: c.textContent } }); before = html; }
+      if (html === before) return;
+      before = html;
+      var p = typed && pathOf(sel); typed = false; if (!p) return;
+      var o = { t: 'html', path: p, html: html, text: c.textContent, was: was };
+      if (flags.only) o.only = 1; if (flags.deep) o.deep = 1;
+      ops.push(o); if (ops.length > 1) { var l = ops[ops.length - 2]; if (l.t === 'html' && l.path === p && l.was === was) ops.splice(ops.length - 2, 1); }
+      send({ op: o });
     }
-    function select(el, k) {
+    // how the page treats these words: only = it puts other words in the same place, deep = a script splits or scrambles them
+    var flags = {};
+    function readWords(el) {
+      was = norm(el.textContent); live = !!W2 && W2.live(el);
+      var kids = el.children, cut = kids.length > 2 && [].every.call(kids, function (n) { return /^(span|div|i|b)$/.test(n.localName); });
+      flags = { only: !!W2 && W2.settled(el).length > 1, deep: cut || !!W2 && W2.written(el) };
+      if (flags.deep) flags.deep = [].filter.call(D.querySelectorAll(TEXT_SEL + ',span,div'), function (n) { return n.childElementCount < 200 && n.textContent.length < was.length * 2 + 20 && norm(n.textContent) === was && !n.contains(el) && !el.contains(n); }).length === 0;
+    }
+    function select(el, k, name) {
       endTyping();
       if (sel) { sel.removeAttribute('data-ee-on'); sel.removeAttribute('data-ee-sec'); if (sel._eeCe) { sel.removeAttribute('contenteditable'); sel._eeCe = null; } }
-      sel = el && el.isConnected ? el : null; kind = sel ? k : null;
+      sel = el && el.isConnected ? el : null; kind = sel ? k : null; live = false; typed = false;
+      word = null; if (k === 'word') { kind = k; word = name; }
+      mark.style.display = 'none';
       if (sel) {
         hover(null);
         sel.setAttribute(k === 'section' ? 'data-ee-sec' : 'data-ee-on', '');
-        if (k === 'text' && !sel.isContentEditable) {
+        if (k === 'text') readWords(sel);
+        if (k === 'text' && !live && !sel.isContentEditable) {
           try { sel.contentEditable = 'plaintext-only'; } catch (e) {}
           if (sel.contentEditable !== 'plaintext-only') sel.contentEditable = 'true';
           sel._eeCe = 1;
@@ -231,7 +262,8 @@
       e.preventDefault(); e.stopImmediatePropagation();
       if (t.isContentEditable && sel && sel.contains(t)) return;
       var p = picOf(t); if (p) return select(p, 'picture');
-      var x = textOf(t); if (x) { select(x, 'text'); caret(e); return; }
+      var x = textOf(t) || through(e.clientX, e.clientY, textOf); if (x) { select(x, 'text'); caret(e); return; }
+      var wd = W.__rkScene && W.__rkScene.pickWord && W.__rkScene.pickWord(e.clientX, e.clientY); if (wd) { select(null, 'word', wd); return frameWord(wd, true); }
       var s = secOf(t); select(s, s ? 'section' : null);
     }, true);
     ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'dblclick', 'auxclick', 'contextmenu', 'submit', 'dragstart'].forEach(function (n) {
@@ -240,13 +272,25 @@
     W.addEventListener('pointerover', function (e) {
       if (!edit) return; var t = e.target.nodeType === 1 ? e.target : null;
       if (!t || ui(t) || t === D.body || t === D.documentElement) return hover(null);
-      hover(picOf(t) || textOf(t));
+      var x = picOf(t) || textOf(t); hover(x);
+      if (x) e.stopImmediatePropagation();   // words hold still while you edit: no scramble or letter effect under the pointer
       var s = secOf(t); if (s !== hovSec && !(kind === 'section')) { hovSec = s; bar(); }
     }, true);
-    W.addEventListener('scroll', function () { bar(); clearTimeout(W.__eeSc); W.__eeSc = setTimeout(function () { send({ scroll: scrollY }); }, 200); }, true);
+    ['mouseover', 'pointerenter', 'mouseenter'].forEach(function (n) {
+      W.addEventListener(n, function (e) { var t = e.target; if (edit && t && t.nodeType === 1 && !ui(t) && textOf(t)) e.stopImmediatePropagation(); }, true);
+    });
+    // words that let the pointer pass through show up as you move over them too
+    var moveT = 0;
+    W.addEventListener('pointermove', function (e) {
+      var t = e.target; if (!edit || !t || t.nodeType !== 1 || ui(t) || e.timeStamp - moveT < 80) return;
+      moveT = e.timeStamp; if (picOf(t) || textOf(t)) { if (!word) mark.style.display = 'none'; return; }
+      var x = through(e.clientX, e.clientY, textOf); hover(x);
+      if (!word) frameWord(!x && W.__rkScene && W.__rkScene.pickWord ? W.__rkScene.pickWord(e.clientX, e.clientY) : null);
+    }, true);
+    W.addEventListener('scroll', function () { bar(); mark.style.display = 'none'; clearTimeout(W.__eeSc); W.__eeSc = setTimeout(function () { send({ scroll: scrollY }); }, 200); }, true);
     W.addEventListener('resize', bar);
     // typing: the page's own key handlers don't see it
-    W.addEventListener('input', function (e) { if (sel && sel.contains(e.target)) endTyping(); }, true);
+    W.addEventListener('input', function (e) { if (sel && sel.contains(e.target)) { typed = true; endTyping(); if (W2) W2.skip(); } }, true);
     W.addEventListener('paste', function (e) { if (!sel || !sel.isContentEditable) return; e.preventDefault(); D.execCommand('insertText', false, (e.clipboardData && e.clipboardData.getData('text/plain')) || ''); }, true);
     W.addEventListener('keydown', function (e) {
       if (!edit) return;
@@ -259,7 +303,7 @@
           e.preventDefault(); var g = W.getSelection(); if (!g.rangeCount) return;
           var r = g.getRangeAt(0), br = D.createElement('br'); r.deleteContents(); r.insertNode(br);
           if (!br.nextSibling || br.nextSibling.nodeType === 3 && !br.nextSibling.data) br.after(D.createElement('br'));
-          r.setStartAfter(br); r.collapse(true); g.removeAllRanges(); g.addRange(r); endTyping();
+          r.setStartAfter(br); r.collapse(true); g.removeAllRanges(); g.addRange(r); typed = true; endTyping(); if (W2) W2.skip();
         }
         else if (e.key === ' ' && sel.closest('button,summary')) { e.preventDefault(); D.execCommand('insertText', false, ' '); }   // Space would press the button instead of typing
         return;
@@ -276,7 +320,8 @@
     W.addEventListener('message', function (e) {
       if (e.source !== parent || !e.data || e.data.ee !== opt.token) return;
       var d = e.data;
-      if (d.op) { endTyping(); apply(D, [d.op], false); if (d.op.t === 'hide' && sel) select(null); send({ sel: info() }); if (d.op.t === 'swap' || d.op.t === 'fonts') look(); }
+      if (d.op) { endTyping(); ops.push(d.op); apply(D, [d.op], false);
+       if (d.op.t === 'hide' && sel) select(null); send({ sel: info() }); if (d.op.t === 'swap' || d.op.t === 'fonts') look(); }
       if ('preview' in d) { edit = !d.preview; D.documentElement.classList.toggle('ee-edit', edit); if (!edit) { select(null); hover(null); } bar(); }
       if (d.deselect) select(null);
       if (d.section && sel) { var s = kind === 'section' ? sel : secOf(sel); if (d.section === 'pick') select(s, s ? 'section' : null); else if (s) secOp(d.section, s); }
@@ -298,9 +343,17 @@
       });
       send({ look: { palette: Object.keys(score).sort(function (a, b) { return score[b] - score[a]; }).slice(0, 10), fonts: fonts } });
     }
+    // the page wrote into the words you're typing in: go on from what it says now
+    W2 = watch(function () { return ops; }, function (o) { apply(D, [o], true); }, function () { return kind === 'text' ? sel : null; }, function (el) {
+      if (kind !== 'text' || !sel || !(el === sel || sel.contains(el))) return;
+      var now = norm(sel.textContent), mine = ops[ops.length - 1];
+      if (mine && mine.t === 'html' && mine.was === was && now === was && norm(mine.text) !== was) { sel.innerHTML = mine.html; W2.skip(); }
+      else if (now !== was) readWords(sel);
+      before = clean(sel).innerHTML;
+    });
     var ready = function () { mount(); if (opt.scroll) scrollTo(0, opt.scroll); send({ ready: 1 }); setTimeout(look, 300); };
     if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
-    addEventListener('load', function () { apply(D, ops, true, found); mount(); if (opt.scroll) scrollTo(0, opt.scroll); look(); }, { once: true });
+    addEventListener('load', function () { apply(D, ops, true, found); if (W2) W2.skip(); mount(); if (opt.scroll) scrollTo(0, opt.scroll); look(); }, { once: true });
   }
 
   /* ---------- export ---------- */
@@ -326,9 +379,14 @@
     // A page without them that needs the script for a colour gets the same.
     apply(doc, ops.filter(o => o.t === 'title' || o.t === 'desc'), false);
     const s = doc.createElement('script'); s.setAttribute('data-easy-edits', '');
-    s.textContent = '(' + runtime + ')(' + apply + ',' + jsonForScript(ops) + ')';
+    s.textContent = '(' + runtime + ')(' + apply + ',' + jsonForScript(ops) + (ops.some(o => o.t === 'html' && o.was) ? ',' + sceneText.watch : '') + ')';
     (doc.body || doc.documentElement).appendChild(s);
-    return (dt ? dt[1] : '<!DOCTYPE html>') + '\n' + doc.documentElement.outerHTML;
+    return prepared((dt ? dt[1] : '<!DOCTYPE html>') + '\n' + doc.documentElement.outerHTML, ops, false);
+  }
+  // before the page's own scripts: the hook for words drawn by code, and words those scripts go on to split or scramble
+  function prepared(html, ops, editing) {
+    html = sceneText.prepare(html, ops);
+    return injectHeadStart(html, sceneTag(ops, editing));
   }
 
   /* ---------- the draft: your last page and its edits, kept in this browser ---------- */
@@ -353,11 +411,13 @@
 
   /* ---------- edits ---------- */
   const send = d => { if (E.frame && E.frame.contentWindow) E.frame.contentWindow.postMessage(Object.assign({ ee: E.token }, d), '*'); };
+  // more typing in the same words. The same place can hold other words later (a caption that changes as you scroll): that's a new edit.
+  const sameWords = (last, op) => { const n = t => String(t).replace(/\s+/g, ' ').trim(); if (last.was == null || op.was == null || last.was === op.was) return true; if (n(last.text) !== op.was) return false; op.was = last.was; return true; };
   // keep an edit the page already made (typing, the section bar)
   function keep(op, label) {
     const last = E.ops[E.ops.length - 1];
     // typing in the same words again replaces the last edit, and so does dragging a colour picker
-    if (last && last.path === op.path && last.t === op.t && (op.t === 'html' || op.t === 'css' && last.prop === op.prop || op.t === 'attr' && last.name === op.name)) E.ops[E.ops.length - 1] = op;
+    if (last && last.path === op.path && last.t === op.t && (op.t === 'html' && sameWords(last, op) || op.t === 'css' && last.prop === op.prop || op.t === 'attr' && last.name === op.name)) E.ops[E.ops.length - 1] = op;
     else E.ops.push(op);
     E.fut = []; E.changedAt = Date.now(); syncUndo(); queueDraft();
     if (label) status(label);
@@ -372,10 +432,11 @@
   function redo() {
     if (!E.fut.length) return;
     const op = E.fut.pop(); E.ops.push(op); E.changedAt = Date.now(); syncUndo(); queueDraft(); status('Redone'); send({ op });
-    if (op.t === 'move' || op.t === 'copy') reload();
+    if (/^(move|copy|scene|word3|drawn)$/.test(op.t)) reload();
   }
   function syncUndo() { const u = $('eeUndo'), r = $('eeRedo'); if (u) u.disabled = !E.ops.length; if (r) r.disabled = !E.fut.length; }
 
+  addEventListener('message', e => { if (E.frame && e.source === E.frame.contentWindow && e.data && e.data.rkScene && scene) scene.message(e.data); });
   addEventListener('message', e => {
     if (!E.frame || e.source !== E.frame.contentWindow || !e.data || e.data.ee !== E.token) return;
     const d = e.data;
@@ -397,7 +458,8 @@
     html = String(html || '');
     if (o.base && !/<base\b/i.test(html)) html = injectHeadStart(html, '<base href="' + esc(o.base) + '">');
     if (!/<(html|head|body)[\s>]/i.test(html)) html = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' + html + '</body></html>';
-    E.src = html; E.name = o.name || 'My page'; E.from = o.from || ''; E.ops = (o.ops || []).slice(); E.fut = []; E.info = null; E.scroll = 0;
+    const had = takeScene(html); html = had.html;   // a page downloaded from here before: its scene edits go on being edits
+    E.src = html; E.name = o.name || 'My page'; E.from = o.from || ''; E.ops = had.ops.concat(o.ops || []); E.fut = []; E.info = null; E.scroll = 0;
     E.preview = false; E.palette = []; E.fonts = []; E.unsaved = false; E.changedAt = E.ops.length ? Date.now() : 0;
     renderEditor(); mount();
     $('eeName').textContent = E.name;
@@ -409,8 +471,9 @@
     E.ready = false; E.info = null;
     const opt = { token: E.token, preview: E.preview, scroll: E.scroll };
     let html = injectPreviewCss(E.src);
+    if (hasScripts(E.src)) html = prepared(html, E.ops, true);
     if (hasScripts(E.src) && typeof SRCDOC_SHIM === 'string') html = injectHeadStart(html, SRCDOC_SHIM);
-    html = injectEnd(html, '<script data-ee-ui>(' + agent + ')(' + apply + ',' + jsonForScript(E.ops) + ',' + jsonForScript(opt) + ')<\/script>');
+    html = injectEnd(html, '<script data-ee-ui>(' + agent + ')(' + apply + ',' + jsonForScript(E.ops) + ',' + jsonForScript(opt) + ',' + sceneText.watch + ',' + sceneText.through + ',' + sceneText.whole + ')<\/script>');
     const f = E.frame = document.createElement('iframe');
     f.setAttribute('sandbox', 'allow-scripts');   // the page runs, in its own origin: it can't reach Reskin
     f.title = 'Your page, ready to edit';
@@ -418,6 +481,7 @@
     const load = $('eeLoading'); if (load) load.hidden = false;
     clearTimeout(E.loadT); E.loadT = setTimeout(() => { if (!E.ready) $('eeLoading')?.setAttribute('hidden', ''); }, 15000);
     $('eeCanvas').replaceChildren(f);
+    if (scene) scene.clear();
     renderSelected();
   }
 
@@ -498,13 +562,20 @@
   function renderSelected() {
     const box = $('eeSel'); if (!box) return;
     const d = E.info, k = d && d.kind;
+    if (k === 'word' && d.word) {
+      const w = d.word;
+      box.innerHTML = `<h4>Words in the scene</h4><p class="ee-hint">${w.t === 'word3' && w.n > 1 ? `Made of ${+w.n} separate pieces. Type the whole word and each piece gets its letter.` : 'The page’s code draws these. Change them here.'}</p><div class="ee-grid">${field('Words', `<input type="text" id="eeWord" maxlength="200" value="${esc(w.now)}">`, 'span2')}</div>`;
+      $('eeWord').onchange = e => scene.setWord(w, e.target.value);
+      $('eeWord').focus({ preventScroll: true }); $('eeWord').select();
+      return;
+    }
     if (!d || !d.path) {
       box.innerHTML = `<h4>Selected</h4><p class="ee-hint">${E.frame ? 'Click words on the page to type over them. Click a picture to swap it. Click a gap to pick its whole section. Use Preview to click through intros and menus.' : ''}</p>`;
       return;
     }
     const p = d.path;
     if (k === 'text') {
-      box.innerHTML = `<h4>Words</h4><p class="ee-hint">Type on the page to change them. Enter on a heading or button finishes.</p>
+      box.innerHTML = `<h4>Words</h4><p class="ee-hint">${d.live ? 'The page keeps rewriting this while it runs, like a live number, so it can’t be typed over. You can still change how it looks.' : 'Type on the page to change them. Enter on a heading or button finishes.'}</p>
         <div class="ee-grid">
           ${field('Colour', `<input type="color" id="eeTColor" value="${okColor(d.color)}">`)}
           ${field('Size', `<span class="ee-step"><button type="button" class="ghost" data-size="-1" aria-label="Smaller">A−</button><output id="eeTSize">${+d.size || 16}px</output><button type="button" class="ghost" data-size="1" aria-label="Bigger">A+</button></span>`)}
@@ -762,7 +833,14 @@ footer{padding:28px 6vw;font:14px system-ui,sans-serif;color:#5d665f;display:fle
   btn.onclick = () => { const s = state.current; if (!s) return; closeModal(); setView('edit').then(() => openStyle(s)); };
   MODAL_HOOKS.push(() => { const s = state.current; btn.hidden = !s || !!s._built || !!s.story || !!s._tgt; });
 
-  window.easyEditor = { addGroup, open, pickFile };
+  // the Scene group (scenepanel.js): variants, props and the words inside a scene
+  let scene = null;
+  function setScene(make) {
+    scene = make({ ops: () => E.ops, act: keep, reload, send: d => E.frame?.contentWindow?.postMessage(d, '*') });
+    addGroup({ id: 'scene', title: 'Scene', render(box) { if (!hasScripts(E.src)) return box.closest('details').remove(); box.append(scene.el); scene.draw(); } });
+    E.groups.unshift(E.groups.pop());
+  }
+  window.easyEditor = { addGroup, open, pickFile, scene: setScene };
   // tests reach the pure parts through this
   window.__easyEditTest = { apply, hasScripts, runtime, unwritten };
 })();

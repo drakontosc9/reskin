@@ -37,6 +37,9 @@ Everything runs in your browser; pages are rendered in sandboxed frames.
 | `engine.js` | content extraction, sandbox, animated remix engine, style generator, renderer |
 | `app.js` | Explore, styles, the component library, page settings |
 | `cursor.js`, `cursor.css` | the Cursor group in the full preview's Edit panel: finds what follows the pointer, changes its look, trail and hover effects, or adds a designed cursor |
+| `scenepanel.js`, `scenepanel.css` | the Scene group in both editors: variants, props (mode, font, weight, size, hue, saturation, brightness) and a scene's words |
+| `scenetext.js` | words over a scene, words the page's scripts rewrite, and words drawn on a canvas |
+| `sceneletters.js` | words built from one 3D object per letter, found and changed as one word (three.js) |
 | `builder.js`, `builder.css` | component page; `composeDoc` builds the finished page |
 | `studio.js`, `studio.css` | Studio stage: drag-and-drop with live preview, placing + Undo, hover toolbar, filmstrip; the in-page runtime |
 | `shell.js` | the three tabs, Library, ⚙ sheet, the app wearing your style, grab-from-a-page, icon zips |
