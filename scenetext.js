@@ -41,7 +41,9 @@
       var p = el.parentElement, t = el.textContent.trim(), k = p && p.children;
       if (!p || p === document.body || k.length < 3 || k.length > 200 || t.length > 24) break;
       var lone = [].every.call(k, function (c) { return /^(span|i|b|em|strong|div)$/.test(c.localName) && c.textContent.trim().length <= 24 && !c.querySelector('a,button,img,input'); });
-      var letters = lone && [].filter.call(k, function (c) { return c.textContent.trim().length <= 2; }).length >= k.length * .7;
+      // letters stand close together, on one line. A calendar or a keypad doesn't.
+      var em = parseFloat(getComputedStyle(el).fontSize) * .5, close = [].every.call(k, function (c, j) { if (!j) return true; var a = k[j - 1].getBoundingClientRect(), b = c.getBoundingClientRect(); return b.top >= a.bottom - 2 || Math.abs(b.left - a.right) < em; });
+      var letters = lone && close && /[^\d\s]{2}/.test(p.textContent.replace(/\s/g, '')) && [].filter.call(k, function (c) { return c.textContent.trim().length <= 2; }).length >= k.length * .7;
       var words = lone && i > 0 && /^inline/.test(getComputedStyle(el).display);
       if (!letters && !words) break;
       el = p;
@@ -67,26 +69,29 @@
       if (s.text && (last == null || now - last > 400) && Object.keys(s.texts).length < 20) s.texts[s.text] = 1;
       s.text = norm(el.textContent); s.at.push(now); if (s.at.length > 12) s.at.shift();
     };
+    var tries = new WeakMap();   // a page that insists on its own words wins after a few goes, or the two would take turns forever
+    var may = function (el) { var now = performance.now(), t = (tries.get(el) || []).filter(function (x) { return now - x < 2000; }); if (t.length >= 8) return false; t.push(now); tries.set(el, t); return true; };
     var fix = function () {
       var b = busy && busy();
-      get().forEach(function (o) {
+      var all = get(); all.forEach(function (o, i) {
+        if (all.some(function (x, j) { return j > i && x.path === o.path && x.was === o.was && x.slot === o.slot; })) return;   // typed over again since
         if (!o.was || norm(o.was) === norm(o.text)) return;
         var el = at(o.path);
-        if (el && el !== b && norm(el.textContent) === norm(o.was)) put(o, el);
+        if (el && el !== b && norm(el.textContent) === norm(o.was) && may(el)) put(o, el);
       });
     };
     var mo = new MutationObserver(function (records) {
-      var done = [];
+      var done = new Set();
       records.forEach(function (r) {
         var el = r.type === 'characterData' ? r.target.parentElement : r.target;
-        if (!el || el.nodeType !== 1 || el === document.body || done.indexOf(el) >= 0) return;
+        if (!el || el.nodeType !== 1 || el === document.body || done.has(el)) return;
         if (r.type === 'childList' && ![].some.call(r.addedNodes, function (n) { return n.nodeType === 3 || n.nodeType === 1 && !n.hasAttribute('data-ee-ui'); })) return;
-        done.push(el);
+        done.add(el);
         if (!onWrite) return;
         note(el, r.type === 'characterData' ? norm(r.oldValue || '') : norm([].map.call(r.removedNodes, function (n) { return n.textContent; }).join('')));
         onWrite(el);
       });
-      if (done.length) { fix(); mo.takeRecords(); }
+      if (done.size) { fix(); mo.takeRecords(); }
     });
     mo.observe(document.body, { childList: true, characterData: true, characterDataOldValue: true, subtree: true });
     fix();
@@ -162,7 +167,8 @@
     return new RegExp('(["\'`])' + norm(words).split('').map(one).join('') + '\\1', 'g');
   }
   const literal = (q, words) => q + words.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029').replace(/</g, '\\x3c')
-    .replace(new RegExp(q === '`' ? '`|\\$(?=\\{)' : q, 'g'), '\\$&') + q;
+    .replace(/["'`]|\$(?=\{)/g, '\\$&') + q;   // every kind of quote: these words may sit inside a longer string
+  const parses = code => { try { new Function(code); return true; } catch (e) { return false; } };   // read, never run
   const CODE = /(<script\b(?![^>]*\ssrc\s*=)(?![^>]*\btype\s*=\s*["']?(?!module\b|text\/javascript|application\/javascript))(?![^>]*\sdata-(?:rk|easy|ee)-)[^>]*>)([\s\S]*?)(<\/script>)/gi;
   // edits marked deep: words that a script splits into pieces or scrambles. Only whole sentences: one word could be a name in the code.
   function prepare(html, ops) {
@@ -171,7 +177,7 @@
     const again = /__NEXT_DATA__|self\.__next_f|data-reactroot|__NUXT__|data-server-rendered|data-sveltekit/i.test(html);   // a framework checks the markup against its own copy
     for (const o of deep) {
       const was = norm(o.was), re = literalRe(was);
-      html = html.replace(CODE, (m, a, code, z) => a + code.replace(re, (m0, q) => literal(q, o.text)) + z);
+      html = html.replace(CODE, (m, a, code, z) => { const now = code.replace(re, (m0, q) => literal(q, o.text)); return now === code || !/module/i.test(a) && !parses(now) && parses(code) ? m : a + now + z; });
       if (again) continue;
       // the same words in the markup, between two tags
       const t = was.split(' ').map(w => reEsc(esc(w)).replace(/&quot;|&#39;/g, c => '(?:' + c + '|' + (c === '&quot;' ? '"' : "'") + ')')).join('\\s+');

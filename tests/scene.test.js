@@ -49,3 +49,9 @@ test('the tag is one script that parses, and a download opened again gives its e
   assert.equal(back.html, '<head><title>x</title></head>');
   assert.deepEqual(plain(back.ops), ops);
 });
+
+test('words inside a longer string stay a valid script whatever is typed', () => {
+  const html = `<script>var tip="Press 'start the game' to play";window.tip=tip</script>`;
+  const code = /<script>([\s\S]*?)<\/script>/.exec(T.prepare(html, deep('start the game', `say "go" or 'stop'`)))[1];
+  assert.equal(new Function('window', code + ';return tip')({}), `Press 'say "go" or 'stop'' to play`);
+});

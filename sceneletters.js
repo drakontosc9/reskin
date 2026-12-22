@@ -339,9 +339,11 @@
     }
     function boxOf(w) { var b = null; w.list.forEach(function (p) { var q = where(p, w.scene); if (q && q[2] - q[0] > .5) b = b ? [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[2]), Math.max(b[3], q[3])] : q; }); return b; }
     var real = function (w) { var k = kept.get(w.list[0].o); return k && k.word || w; };
+    // a shape can be read a little differently next time; another word altogether is not the one that was changed
+    var alike = function (a, b) { var n = 0; a = a.toUpperCase(); b = b.toUpperCase(); for (var i = 0; i < b.length; i++) if (a[i] === b[i]) n++; return n >= b.length * .6; };
     function find(e) {
       var ws = words().map(real), hit = ws.filter(function (w) { return w.was === e.was; });
-      return hit.filter(function (w) { return w.at === e.at; })[0] || hit[0] || ws.filter(function (w) { return w.at === e.at && w.n === e.n; })[0];
+      return hit.filter(function (w) { return w.at === e.at; })[0] || hit[0] || ws.filter(function (w) { return w.at === e.at && w.n === e.n && alike(w.was, e.was); })[0];
     }
     var want = [], look = {}, lookOf = function (w) { var s = w.scene.__rkShot, f = L.lookFor; return f ? f(s && s.el) || {} : look; };
     function tick() {

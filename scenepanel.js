@@ -212,7 +212,7 @@ function takeScene(html) {
 // host: { ops(), act(op, label), send(data), reload() }. Returns { el, message(data), draw(), focus(word) }
 function scenePanel(host) {
   const box = document.createElement('div'); box.className = 'sp';
-  let info = null, at = null, shot = {}, words = [];
+  let info = null, at = null, shot = {}, words = [], drew = false;
   const look = () => ({ ...(sceneCfg(host.ops()).looks[at] || {}) });
   const seg = (k, label, list, on) => `<div class="sp-row"><span>${label}</span><div class="sp-seg" role="group" aria-label="${label}">${list.map(([v, t]) => `<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${on === v}" class="${on === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`;
   const slide = (k, label, lo, hi, step, v) => `<label class="sp-row sp-slide"><span>${label}</span><input type="range" data-k="${k}" min="${lo}" max="${hi}" step="${step}" value="${v}"><output>${k === 'hue' ? Math.round(v) : (+v).toFixed(2)}</output></label>`;
@@ -238,7 +238,10 @@ function scenePanel(host) {
     }
     words = [...info.words.map(w => ({ ...w, t: 'word3' })), ...info.drawn.map(([was, now]) => ({ t: 'drawn', was, now }))];
     if (words.length) h += `<h5 class="rk-sub">Words in the scene</h5><div class="sp-words">${words.map((w, i) => `<input type="text" data-w="${i}" maxlength="200" value="${esc(w.now)}" aria-label="${esc('Words: ' + w.was)}">`).join('')}</div>`;
+    // the panel is drawn afresh; the control being used keeps the keyboard focus
+    const a = box.contains(document.activeElement) ? document.activeElement.dataset : null, key = a && ['var', 'k', 'v', 'w', 'at', 'reset'].filter(k => k in a).map(k => `[data-${k}="${CSS.escape(a[k])}"]`).join('');
     box.innerHTML = h;
+    if (key) box.querySelector(key)?.focus({ preventScroll: true });
   }
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !info) return;
@@ -258,11 +261,11 @@ function scenePanel(host) {
   });
   function setWord(w, now) {
     w.now = now; const op = w.t === 'word3' ? { t: 'word3', was: w.was, at: w.at, n: w.n, now } : { t: 'drawn', was: w.was, now };
-    host.send({ rkSceneSet: op }); host.act(op, 'Words changed');
+    drew = op.t === 'drawn'; host.send({ rkSceneSet: op }); host.act(op, 'Words changed');
   }
   function message(d) {
     d = d && d.rkScene; if (!d) return;
-    if (d.redraw) return host.reload();
+    if (d.redraw) { if (drew) { drew = false; host.reload(); } return; }   // only right after words drawn by code were changed here
     if (d.pick) { const i = words.findIndex(w => w.t === d.pick.t && w.was === d.pick.was && (w.t === 'drawn' || w.at === d.pick.at)), f = box.querySelector(`[data-w="${i}"]`); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); f.select(); } return; }
     if (typeof d.shot === 'string' && typeof d.at === 'string') { if (!/^data:image\/jpeg;base64,[a-z0-9+/=]{1,200000}$/i.test(d.shot)) return; shot[d.at] = d.shot; return idle(); }
     if (!Array.isArray(d.scenes) || !Array.isArray(d.words) || !Array.isArray(d.drawn)) return;
@@ -292,7 +295,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && document
 
   // the full preview's group
   if (window.editPanel) {
-    PAGE_PASSES.push((html, s) => { const tag = s?.live ? sceneTag(opsOf(s), false) : ''; return tag ? injectHeadStart(takeScene(html).html, tag) : html; });
+    PAGE_PASSES.push((html, s) => { const tag = s?.live ? sceneTag(opsOf(s), false) : ''; if (!s?.live) return html; const bare = takeScene(html).html; return tag ? injectHeadStart(bare, tag) : bare; });
     const p = scenePanel({ ops: () => opsOf(state.current), send: d => editPanel.send(d), reload: () => editPanel.remount(), act: op => { (state.current.edits ??= []).push({ scene: op }); editPanel.save(); } });
     const el = document.createElement('details'); el.className = 'rk-grp rk-cur'; el.id = 'rkScene'; el.open = true; el.innerHTML = '<summary><h4>Scene</h4></summary><div class="rk-cur-in"></div>'; el.lastElementChild.append(p.el);
     editPanel.add({

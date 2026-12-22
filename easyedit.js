@@ -45,6 +45,7 @@
     for (var k = 0; k < ops.length; k++) {
       var o = ops[k];
       if (!o || again && !REPEAT[o.t]) continue;
+      if (o.t === 'html' && o.was != null && ops.some(function (x, j) { return j > k && x && x.t === 'html' && x.path === o.path && x.was === o.was; })) continue;   // typed over again since
       try {
         if (o.t === 'fonts') {
           var st = doc.querySelector('style[data-ee-fonts]');
@@ -378,7 +379,7 @@
     // A page without them that needs the script for a colour gets the same.
     apply(doc, ops.filter(o => o.t === 'title' || o.t === 'desc'), false);
     const s = doc.createElement('script'); s.setAttribute('data-easy-edits', '');
-    s.textContent = '(' + runtime + ')(' + apply + ',' + jsonForScript(ops) + ',' + sceneText.watch + ')';
+    s.textContent = '(' + runtime + ')(' + apply + ',' + jsonForScript(ops) + (ops.some(o => o.t === 'html' && o.was) ? ',' + sceneText.watch : '') + ')';
     (doc.body || doc.documentElement).appendChild(s);
     return prepared((dt ? dt[1] : '<!DOCTYPE html>') + '\n' + doc.documentElement.outerHTML, ops, false);
   }

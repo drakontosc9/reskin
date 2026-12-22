@@ -992,6 +992,7 @@
     }
     if(!Object.keys(css).length && item.words==null&&!item.image)return;
     (state.current.edits??=[]).push(item);
+    if(item.was!=null){fullText=item.text;slot[1]=item.words}   // the next Apply starts from these words
     save();send({preview:item});send({scan:true});
     if(item.image)setTimeout(()=>send({layers:true}),350);
     status('Applied. It is included in Copy HTML and Download.');
