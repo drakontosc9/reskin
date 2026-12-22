@@ -26,6 +26,8 @@
       if (o <= 0.15 || cs.visibility === 'hidden') continue;
       var t = textOf(el);
       if (t) return t;
+      // the page's own cursor sits right where the click is
+      if (cs.pointerEvents === 'none' && el.offsetWidth <= 160 && el.offsetHeight <= 160) continue;
       // something solid: whatever is under it can't be seen
       if (/^(img|video|iframe)$/i.test(el.localName)) return null;
       if (el.localName === 'canvas') { if (W.__rkScene && W.__rkScene.solid(el)) return null; continue; }

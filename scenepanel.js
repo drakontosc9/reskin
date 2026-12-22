@@ -212,7 +212,7 @@ function takeScene(html) {
 // host: { ops(), act(op, label), send(data), reload() }. Returns { el, message(data), draw(), focus(word) }
 function scenePanel(host) {
   const box = document.createElement('div'); box.className = 'sp';
-  let info = null, at = null, shot = {}, words = [], drew = false;
+  let info = null, at = null, shot = {}, words = [], drew = false, drawing = false, due = false;
   const look = () => ({ ...(sceneCfg(host.ops()).looks[at] || {}) });
   const seg = (k, label, list, on) => `<div class="sp-row"><span>${label}</span><div class="sp-seg" role="group" aria-label="${label}">${list.map(([v, t]) => `<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${on === v}" class="${on === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>`;
   const slide = (k, label, lo, hi, step, v) => `<label class="sp-row sp-slide"><span>${label}</span><input type="range" data-k="${k}" min="${lo}" max="${hi}" step="${step}" value="${v}"><output>${k === 'hue' ? Math.round(v) : (+v).toFixed(2)}</output></label>`;
@@ -228,7 +228,7 @@ function scenePanel(host) {
     if (s) {
       const pic = shot[s.at] ? `<img alt="" src="${shot[s.at]}">` : '', v = l.variant || '';
       h += info.scenes.length > 1 ? `<label class="sp-row"><span>Scene</span><select data-at>${info.scenes.map((x, i) => `<option value="${esc(x.at)}" ${x === s ? 'selected' : ''}>${esc(x.name || 'Scene ' + (i + 1))}</option>`).join('')}</select></label>` : '';
-      h += `<div class="sp-vars" role="group" aria-label="Variants">${[['', 'As made'], ...Object.entries(SCENE_VARIANTS)].map(([k, t]) => `<button type="button" data-var="${k}" aria-pressed="${v === k}" class="${v === k ? 'on' : ''}"><span class="sp-pic"><span class="sp-fx" ${k ? `style="filter:${esc(SCENE_FX[k][0])}"` : ''}>${pic}${s.head ? `<b${s.light ? ' class="ink"' : ''}>${esc(s.head)}</b>` : ''}${k && SCENE_FX[k][1] ? `<i style="${esc(SCENE_FX[k][1])}"></i>` : ''}</span></span>${t}</button>`).join('')}</div>`;
+      h += `<div class="sp-vars" role="group" aria-label="Variants">${[['', 'As made'], ...Object.entries(SCENE_VARIANTS)].map(([k, t]) => `<button type="button" data-var="${k}" aria-pressed="${v === k}" class="${v === k ? 'on' : ''}"><span class="sp-pic${s.light ? ' light' : ''}"><span class="sp-fx" ${k ? `style="filter:${esc(SCENE_FX[k][0])}"` : ''}>${pic}${s.head ? `<b${s.light ? ' class="ink"' : ''}>${esc(s.head)}</b>` : ''}${k && SCENE_FX[k][1] ? `<i style="${esc(SCENE_FX[k][1])}"></i>` : ''}</span></span>${t}</button>`).join('')}</div>`;
       const dark = !s.light, isDark = l.flip ? !dark : dark;
       h += `<h5 class="rk-sub">Props</h5>` + seg('mode', 'Mode', [['dark', 'Dark'], ['light', 'Light']], isDark ? 'dark' : 'light')
         + seg('font', 'Font', Object.entries(SCENE_FONTS).map(([k, f]) => [k, f[0]]), l.font || '')
@@ -240,7 +240,7 @@ function scenePanel(host) {
     if (words.length) h += `<h5 class="rk-sub">Words in the scene</h5><div class="sp-words">${words.map((w, i) => `<input type="text" data-w="${i}" maxlength="200" value="${esc(w.now)}" aria-label="${esc('Words: ' + w.was)}">`).join('')}</div>`;
     // the panel is drawn afresh; the control being used keeps the keyboard focus
     const a = box.contains(document.activeElement) ? document.activeElement.dataset : null, key = a && ['var', 'k', 'v', 'w', 'at', 'reset'].filter(k => k in a).map(k => `[data-${k}="${CSS.escape(a[k])}"]`).join('');
-    box.innerHTML = h;
+    drawing = true; due = false; box.innerHTML = h; drawing = false;   // taking the old control away is not someone leaving it
     if (key) box.querySelector(key)?.focus({ preventScroll: true });
   }
   box.addEventListener('click', e => {
@@ -278,8 +278,8 @@ function scenePanel(host) {
     info = next; idle();
   }
   // don't pull a field out from under someone typing or dragging
-  const idle = () => { if (!(box.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName))) draw(); };
-  box.addEventListener('focusout', () => setTimeout(idle, 50));
+  const idle = () => { if (box.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) due = true; else draw(); };
+  box.addEventListener('focusout', () => { if (!drawing) setTimeout(() => { if (due) idle(); }, 50); });
   function clear() { info = null; at = null; shot = {}; draw(); }
   draw();
   return { el: box, message, draw: idle, clear, setWord };
