@@ -609,7 +609,7 @@ const cssUrl = s => String(s).replace(/['"()\\\s]/g, c => encodeURIComponent(c))
 // pictures it can't find: say so once, with the one thing that fixes it
 function lostPictures() {
   const lost = state.base ? 0 : state.model.images.filter(i => i && i.src && !/^(data:|blob:|https?:|\/\/)/i.test(i.src)).length;
-  if (lost) pushToast({ text: `${lost} picture${lost > 1 ? 's are' : ' is'} missing: the page doesn’t say where ${lost > 1 ? 'they are' : 'it is'}`, ms: 12000, more: [{ label: 'Add my site’s link', run: () => { setView('all'); $('base').focus(); $('base').scrollIntoView({ block: 'center' }); } }] });
+  if (lost) pushToast({ text: `${lost} picture${lost > 1 ? 's are' : ' is'} missing: the page doesn’t say where ${lost > 1 ? 'they are' : 'it is'}`, ms: 12000, more: [{ label: 'Add my site’s link', run: () => { setView('all'); if (!document.querySelector('.intro.st-open')) document.querySelector('.st-more')?.click(); $('base').focus(); $('base').scrollIntoView({ block: 'center' }); } }] });
 }
 const resolveSrc = src => {
   if (/^(data:|blob:|https?:)/i.test(src)) return src;

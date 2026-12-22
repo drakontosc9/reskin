@@ -167,8 +167,9 @@
         return {i,x,y,z,r:Math.max(dist(project(.03,0)),dist(project(0,.03)))};
       }).filter(p=>p.z>=-1&&p.z<=1&&p.r>3);
     }
+    let off=false;   // Use page, or done editing: clicks are the page's own again
     function hit(e){
-      return centers().filter(p=>Math.hypot(p.x-e.clientX,p.y-e.clientY)<p.r+4).sort((a,b)=>a.z-b.z)[0];
+      return !off&&centers().filter(p=>Math.hypot(p.x-e.clientX,p.y-e.clientY)<p.r+4).sort((a,b)=>a.z-b.z)[0];
     }
     const badge=document.createElement('div');
     badge.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #ff5b37;border-radius:50%;display:none;color:white;font:bold 13px system-ui;text-shadow:0 1px 3px black';
@@ -186,7 +187,9 @@
       e.preventDefault();e.stopImmediatePropagation();parent.postMessage({rkCoin:p.i},'*');
     },true);
     addEventListener('message',e=>{
-      if(e.source===parent && e.data?.rkFace)replace(e.data.rkFace.coin,e.data.rkFace.image);
+      if(e.source!==parent)return;
+      if(e.data?.rkFace)replace(e.data.rkFace.coin,e.data.rkFace.image);
+      if(e.data&&'interact' in e.data){off=e.data.interact;if(off)badge.style.display='none';}
     });
   }
   function coins(html,edits,editing){
@@ -765,7 +768,7 @@
     status(usePage?USE_MSG:'');
     frame=document.createElement('iframe');
     frame.title='Edit text and motion';
-    frame.setAttribute('sandbox','allow-scripts');
+    frame.setAttribute('sandbox','allow-scripts allow-popups allow-popups-to-escape-sandbox');   // links still work after Done
     const nonce=crypto.getRandomValues(new Uint32Array(4)).join('');
     let html=injectPreviewCss(MPICK.html);
     if(MPICK.s.live && html.includes('shards-petals-coins.ktx2')){   // adapter: coin ring
@@ -781,11 +784,12 @@
       // page media: the hook is already there when there are media edits; it just needs to report to this panel
       const hook=html.includes('data-rk-media')?'<script>window.__rkMediaWatch=1</script>':mediaTags({edits:[]},true);
       html=injectHeadStart(html,SRCDOC_SHIM+'<script>('+frameClock+')()</script>'+hook);
-      needRuntime(s,()=>{save();mount()});
+      needRuntime(s,()=>{if(!panel.hidden){save();mount()}else setModalDoc(renderPage(viewModel(),s,{preview:true,base:state.base}),s)});
     }
     else html=injectHeadStart(html,'<meta http-equiv="Content-Security-Policy" content="script-src \'nonce-'+nonce+'\'">');
     frame.srcdoc=injectEnd(html,'<script nonce="'+nonce+'">('+inspector+')('+apply+')</script>');
-    frame.onload=()=>send({interact:usePage});   // keep the mode across re-mounts
+    const f=frame;
+    f.onload=()=>f.contentWindow?.postMessage({interact:panel.hidden||usePage},'*');   // keep the mode across re-mounts, and a Done pressed while loading
     $('mStage').replaceChildren(frame);
   }
   function end(){
@@ -805,7 +809,7 @@
   }
   edit.onclick=()=>{
     // Done keeps the page where it is: the same frame stays, it just stops editing (reloading it lost your place)
-    if(!panel.hidden){send({interact:true});end();if(!edit.dataset.quiet)toast('Done. Your edits are kept.');delete edit.dataset.quiet;return}
+    if(!panel.hidden){send({interact:true});if(play.dataset.on==='false')send({transport:'play'});end();if(!edit.dataset.quiet)toast('Done. Your edits are kept.');delete edit.dataset.quiet;return}
     closeModalPick();
     edit.textContent='Done';$('modal').classList.add('editing');panel.hidden=timeline.hidden=false;
     filter='All';search.value='';usePage=false;syncUse();syncSeg();mount();

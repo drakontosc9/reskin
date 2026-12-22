@@ -10,7 +10,7 @@
     ['file', 'Edit an HTML file', 'Change its words, pictures and sections. Its design and code stay as they are.'],
     ['tpl', 'Start from a template', 'A finished page to make your own.'],
   ];
-  box.innerHTML = CHOICES.map(([k, t, d]) => `<button type="button" data-start="${k}"${k === 'site' ? ' aria-pressed="true" class="on"' : ''}><b>${t}</b><span>${d}</span></button>`).join('');
+  box.innerHTML = CHOICES.map(([k, t, d]) => `<button type="button" data-start="${k}"${k === 'site' ? ' class="on"' : ''}><b>${t}</b><span>${d}</span></button>`).join('');
   inputs.before(box);
   box.addEventListener('click', e => {
     const b = e.target.closest('[data-start]'); if (!b) return;
@@ -21,7 +21,7 @@
   });
 
   // the optional parts, folded away
-  const more = document.createElement('button'); more.type = 'button'; more.className = 'st-more'; more.setAttribute('aria-expanded', 'false');
+  const more = document.createElement('button'); more.type = 'button'; more.className = 'st-more'; more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-controls', 'tgtCard base');
   more.textContent = 'More options: match a design you like, or add your site’s address so its pictures load';
   inputs.after(more);
   const used = () => !!state.tgt || !!$('base').value.trim();

@@ -94,7 +94,7 @@ function tagAt(t) {
 
   /* the steps */
   const STEP = 1500, REST = 450;   // ms
-  let busy = false, rested = 0;
+  let busy = false, rested = 0, carried = null;
   const tween = (ms, draw) => new Promise(done => { let from = 0; requestAnimationFrame(function next(now) { from = from || now; const p = Math.min(1, (now - from) / ms); draw(slow(p)); if (p < 1) requestAnimationFrame(next); else done(); }); });
   const wanted = el => {
     const y = scrollY, most = root.scrollHeight - innerHeight, box = el.closest('.land-slot') || el;
@@ -145,6 +145,8 @@ function tagAt(t) {
   }
   async function build() {
     if (built) { if (turnedUp(turn, scrollY, innerHeight)) due = true; if (!due) return; }
+    // reached while another part is still being carried in: simply there
+    if (busy && !built && onPage()) steps.forEach(el => { if (el !== carried && !el.classList.contains('in') && wanted(el)) el.classList.add('in'); });
     if (busy || !onPage()) return;
     busy = true;
     try {
@@ -155,7 +157,7 @@ function tagAt(t) {
         const next = steps.filter(el => !el.classList.contains('in') && wanted(el)); if (!next.length) break;
         next.slice(1).forEach(el => el.classList.add('in'));
         // the same pace every time, even when several are waiting, and a moment to see each one before the next
-        away(); if (await bring(next[0], STEP) && onPage()) await new Promise(r => setTimeout(r, REST));
+        away(); if (await bring(carried = next[0], STEP) && onPage()) await new Promise(r => setTimeout(r, REST));
       }
       if (!built && steps.every(el => el.classList.contains('in'))) { built = true; turn.y = scrollY; }
       while (due && onPage()) { due = false; await restyle(); }
@@ -199,7 +201,7 @@ function tagAt(t) {
   field.addEventListener('blur', () => { paused = pausedBefore; field.classList.remove('bad'); field.placeholder = 'Your site’s link, like mysite.com'; });
   const open = () => {
     const link = onlyLink(field.value);
-    if (!link) { field.classList.add('bad'); field.value = ''; field.placeholder = 'That isn’t a link. Try mysite.com'; return; }
+    if (!link) { field.classList.add('bad'); field.value = ''; field.placeholder = 'That isn’t a link. Try mysite.com'; field.focus(); return; }
     $('src').value = link; state.srcName = ''; state.srcAssets = new Map(); state.srcKey = null; $('srcInfo').hidden = true;
     field.value = ''; field.blur();
     history.pushState(null, '', '#start'); showStart(); generate();

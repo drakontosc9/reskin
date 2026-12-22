@@ -27,8 +27,6 @@ html:not(.at-tool) .intro,html.at-tool .land,.intro[hidden]+.land{display:none}
 .tag-pause{display:none;align-self:flex-start;margin-left:-12px;min-height:32px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--muted);font-size:13px}
 .tag-pause:hover{color:var(--ink);background:var(--chip)}
 .land-anim .tag-pause{display:block}
-/* the headline is a paste box: click it and it becomes a field */
-
 .land-does{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px clamp(24px,5vw,80px);align-items:start}
 .land-lead{font-size:clamp(17px,1.4vw,21px);line-height:1.45;max-width:27em;text-wrap:pretty}
 .land-skip{display:inline-flex;align-items:center;min-height:44px;margin-top:20px;padding:0 20px;border-radius:999px;border:1px solid var(--soft);color:var(--ink);text-decoration:none;font-weight:500}
@@ -36,8 +34,8 @@ html:not(.at-tool) .intro,html.at-tool .land,.intro[hidden]+.land{display:none}
 .land-alt{display:flex;width:max-content;align-items:center;min-height:44px;margin:6px 0 0;padding:0;color:var(--muted);font-weight:500;text-decoration:underline;text-underline-offset:4px}
 .land-alt:hover{color:var(--ink)}
 .land-alt:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:6px}
-.land-link{display:flex;gap:8px;max-width:460px;margin-top:22px}
-.land-link input{flex:1;min-width:0;min-height:44px;padding:0 14px;border:1px solid var(--line,#d8d4cc);border-radius:999px;background:var(--panel,#fff);color:var(--ink);font:inherit}
+.land-link{display:flex;flex-wrap:wrap;gap:8px;max-width:460px;margin-top:22px}
+.land-link input{flex:1 1 200px;min-width:0;min-height:44px;padding:0 14px;border:1px solid var(--line,#d8d4cc);border-radius:999px;background:var(--panel,#fff);color:var(--ink);font:inherit}
 .land-link input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
 .land-link input.bad{border-color:#d93a2b;box-shadow:0 0 0 3px rgba(217,58,43,.25)}
 .land-link button{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink,#fff);font:inherit;font-weight:500;cursor:pointer}
@@ -144,7 +142,7 @@ html:not(.at-tool) .intro,html.at-tool .land,.intro[hidden]+.land{display:none}
 @media (max-width:1000px){.land-info{grid-template-columns:repeat(2,minmax(0,1fr))}.land-info>:last-child{grid-column:1/-1}}
 @media (max-width:820px){
   .land-hero{min-height:calc(100svh - 124px)}
-  .land-does{grid-template-columns:1fr}
+  .land-does{grid-template-columns:minmax(0,1fr)}
   .land-facts b{font-size:17px;margin-top:10px}
 }
 @media (max-width:560px){
